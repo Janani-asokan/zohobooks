@@ -13,7 +13,7 @@ import { forgetLogin, lastLogin, rememberLogin } from '@/lib/lastLogin';
 import { FullPageSpinner } from '@/components/ProtectedRoute';
 import { LANGS } from '@/i18n';
 import { AuthShell } from './AuthShell';
-import { OtpSignIn } from './OtpSignIn';
+import { OtpSignIn, ResetBySms } from './OtpSignIn';
 import { GoogleButton, useGoogleSignIn } from '@/components/GoogleButton';
 import type { Me } from '@/api/types';
 
@@ -45,6 +45,7 @@ export default function Login() {
     return () => clearTimeout(t);
   }, [loading]);
   const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotBy, setForgotBy] = useState<'email' | 'sms'>('email');
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotTouched, setForgotTouched] = useState(false);
   const [forgotBusy, setForgotBusy] = useState(false);
@@ -134,7 +135,7 @@ export default function Login() {
         <Field label={t('login.email')} required error={touched.email ? emailErr : ''}>
           <div className="input-group">
             <span className="lead"><Mail size={16} /></span>
-            <input className={`input ${touched.email && emailErr ? 'invalid' : ''}`} type="email" autoComplete="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => setTouched((x) => ({ ...x, email: true }))} style={{ height: 40 }} autoFocus={!known} />
+            <input className={`input ${touched.email && emailErr ? 'invalid' : ''}`} type="email" autoComplete="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => { if (email) setTouched((x) => ({ ...x, email: true })); }} style={{ height: 40 }} autoFocus={!known} />
           </div>
           {known && email === known.email && (
             <div className="small muted login-known">
@@ -193,9 +194,9 @@ export default function Login() {
         open={forgotOpen}
         onClose={() => setForgotOpen(false)}
         title="Reset your password"
-        subtitle="We’ll email you a secure link that’s valid for 30 minutes."
+        subtitle={forgotBy === 'sms' ? 'We’ll send a code by SMS to the mobile number on your login.' : 'We’ll email you a secure link that’s valid for 30 minutes.'}
         footer={
-          devLink ? (
+          forgotBy === 'sms' ? undefined : devLink ? (
             <button className="btn btn-primary" onClick={() => setForgotOpen(false)}>Done</button>
           ) : (
             <>
@@ -205,7 +206,15 @@ export default function Login() {
           )
         }
       >
-        {devLink ? (
+        {otpOn && !devLink && (
+          <div className="segmented" style={{ marginBottom: 14 }} role="tablist">
+            <button type="button" className={forgotBy === 'email' ? 'active' : ''} onClick={() => setForgotBy('email')}>Email link</button>
+            <button type="button" className={forgotBy === 'sms' ? 'active' : ''} onClick={() => setForgotBy('sms')}>SMS code</button>
+          </div>
+        )}
+        {forgotBy === 'sms' && otpOn ? (
+          <ResetBySms onDone={(masked) => { setForgotOpen(false); setForgotBy('email'); setPassword(''); toast('success', 'Password changed', `Sign in with your new password${masked ? ` (${masked})` : ''}.`); }} />
+        ) : devLink ? (
           <div className="stack" style={{ gap: 10 }}>
             <p className="small muted">Email isn’t configured on this server (development mode), so here’s the link that would have been emailed:</p>
             <Link to={devLink.replace(/^https?:\/\/[^/]+/, '')} className="btn btn-secondary" onClick={() => setForgotOpen(false)}>Open reset link</Link>

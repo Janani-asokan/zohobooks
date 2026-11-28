@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { app, freshDb, login } from './helpers';
 import { query } from '../src/db';
+import { hashPassword } from '../src/auth';
 
 let calls: string[] = [];
 /** MSG91's OTP API: send → success; verify → success only for 123456. */
@@ -72,6 +73,21 @@ describe('sign in with a mobile OTP (MSG91)', () => {
     expect((await post(a, '/api/auth/otp/send', { phone: '9840012345' })).status).toBe(200);
     for (let i = 0; i < 5; i++) expect((await post(a, '/api/auth/otp/verify', { phone: '9840012345', otp: '11111' + i })).status).toBe(401);
     expect((await post(a, '/api/auth/otp/verify', { phone: '9840012345', otp: '123456' })).status).toBe(429);
+  });
+
+  it('resets a forgotten password with the SMS code, and signs out everywhere', async () => {
+    await query("DELETE FROM login_otps");
+    msg91();
+    const before = await login('owner@shop.com', 'owner123');
+    const a = agent();
+    expect((await post(a, '/api/auth/otp/send', { phone: '9840012345' })).status).toBe(200);
+    expect((await post(a, '/api/auth/otp/reset', { phone: '9840012345', otp: '123456', password: 'short' })).status).toBe(400);
+    expect((await post(a, '/api/auth/otp/reset', { phone: '9840012345', otp: '000000', password: 'NewPass2026' })).status).toBe(401);
+    const ok = await post(a, '/api/auth/otp/reset', { phone: '9840012345', otp: '123456', password: 'NewPass2026' });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect((await before.get('/api/auth/me')).status).toBe(401);
+    expect((await post(agent(), '/api/auth/login', { email: 'owner@shop.com', password: 'NewPass2026' })).status).toBe(200);
+    await query("UPDATE users SET password_hash = $1 WHERE email = 'owner@shop.com'", [await hashPassword('owner123')]);
   });
 
   it('keeps one mobile per login, and the owner can set their own number', async () => {

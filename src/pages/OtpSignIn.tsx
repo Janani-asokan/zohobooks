@@ -3,6 +3,8 @@ import { AlertCircle, ArrowRight, Loader2, MessageSquareText, Smartphone } from 
 import { api, ApiError } from '@/api/client';
 import { Field } from '@/components/ui';
 import type { Me } from '@/api/types';
+import { PasswordInput } from '@/components/PasswordInput';
+import { isStrongPassword, PASSWORD_RULE } from '../../shared/permissions';
 
 const tenDigits = (v: string) => {
   const d = v.replace(/\D/g, '');
@@ -77,6 +79,64 @@ export function OtpSignIn({ remember, onSignedIn, onUseEmail }: { remember: bool
       <div className="row between small">
         <button type="button" className="btn btn-ghost btn-sm" disabled={busy || wait > 0} onClick={() => void send()}>{wait > 0 ? `Resend in ${wait}s` : 'Resend OTP'}</button>
         <a href="#" onClick={(e) => { e.preventDefault(); onUseEmail(); }}>Use email instead</a>
+      </div>
+    </form>
+  );
+}
+
+/** Forgot password, by SMS: mobile → code → new password. */
+export function ResetBySms({ onDone }: { onDone: (maskedEmail: string) => void }) {
+  const [phone, setPhone] = useState('');
+  const [sentTo, setSentTo] = useState('');
+  const [otp, setOtp] = useState('');
+  const [pw, setPw] = useState('');
+  const [wait, setWait] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait((w) => w - 1), 1000); return () => clearTimeout(t); }, [wait]);
+  const send = async () => {
+    setError('');
+    const m = tenDigits(phone);
+    if (!m) { setError('Enter your 10-digit mobile number.'); return; }
+    setBusy(true);
+    try { const r = await api.post<{ wait: number }>('/auth/otp/send', { phone: m }); setSentTo(m); setWait(r.wait ?? 30); setOtp(''); }
+    catch (err) { setError(err instanceof ApiError ? err.message : 'Couldn’t send the code. Try again.'); }
+    finally { setBusy(false); }
+  };
+  const reset = async () => {
+    setError('');
+    if (!/^\d{4,8}$/.test(otp)) { setError('Enter the 6-digit code from the SMS.'); return; }
+    if (!isStrongPassword(pw)) { setError(PASSWORD_RULE); return; }
+    setBusy(true);
+    try { const r = await api.post<{ email: string }>('/auth/otp/reset', { phone: sentTo, otp, password: pw }); onDone(r.email); }
+    catch (err) { setError(err instanceof ApiError ? err.message : 'Couldn’t change the password. Try again.'); }
+    finally { setBusy(false); }
+  };
+  const alert = error && <div className="login-alert" role="alert"><AlertCircle size={17} style={{ flexShrink: 0, marginTop: 1 }} /><span>{error}</span></div>;
+  if (!sentTo) {
+    return (
+      <form className="stack" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); void send(); }} noValidate>
+        <Field label="Mobile number" required hint="The number on your Corpus360 login">
+          <input className="input" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} autoFocus />
+        </Field>
+        {alert}
+        <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? <Loader2 size={15} className="spin" /> : <MessageSquareText size={15} />} Send code by SMS</button>
+      </form>
+    );
+  }
+  return (
+    <form className="stack" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); void reset(); }} noValidate>
+      <p className="small muted" style={{ margin: 0 }}>If this number is on a login, a code is on its way to <strong>+91 {sentTo.slice(0, 5)} {sentTo.slice(5)}</strong>. <a href="#" onClick={(e) => { e.preventDefault(); setSentTo(''); setError(''); }}>Change</a></p>
+      <Field label="Code from the SMS" required>
+        <input className="input" style={{ letterSpacing: 6, textAlign: 'center', fontSize: 18 }} inputMode="numeric" autoComplete="one-time-code" maxLength={8} placeholder="••••••" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} autoFocus />
+      </Field>
+      <Field label="New password" required hint={PASSWORD_RULE}>
+        <PasswordInput value={pw} onChange={setPw} autoComplete="new-password" meter />
+      </Field>
+      {alert}
+      <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="btn btn-ghost btn-sm" disabled={busy || wait > 0} onClick={() => void send()}>{wait > 0 ? `Resend in ${wait}s` : 'Resend code'}</button>
+        <button className="btn btn-primary" type="submit" disabled={busy}>{busy && <Loader2 size={15} className="spin" />} Save new password</button>
       </div>
     </form>
   );
