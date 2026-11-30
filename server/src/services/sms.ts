@@ -16,6 +16,8 @@ export interface SmsSettings {
   authKey: string; templateId: string; enabled: boolean; dailyPerShop: number;
   /** Sign-in OTP: the DLT-approved template in MSG91 → OTP → Templates ("##OTP## is your OTP to log in …"). */
   otpTemplateId?: string; otpEnabled?: boolean;
+  /** Punch SMS to the shop owner: the DLT-approved attendance template and which MSG91 variable holds which value. */
+  attendance?: AttendanceSmsTemplate;
   vars: { name: string; shop: string; bill: string; amount: string; code: string };
 }
 export const DEFAULT_VARS: SmsSettings['vars'] = { name: 'var1', shop: 'var2', bill: 'var3', amount: 'var4', code: 'var5' };
@@ -99,4 +101,42 @@ export async function verifyLoginOtp(mobile10: string, otp: string, set: { authK
   if (body?.type === 'success' && /verified/i.test(body.message ?? '') && !/already/i.test(body.message ?? '')) return true;
   if (!res.ok && res.status >= 500) throw new HttpError(502, 'The OTP service isn’t answering. Try again, or sign in with your email.', 'sms_failed');
   return false;
+}
+
+/* ---------- Attendance: SMS to the owner when staff punch in / out ---------- */
+
+/** Values an attendance SMS can carry; each is mapped to a variable of the MSG91 template ('' = not in the template). */
+export const ATTENDANCE_VALUES = ['staff', 'action', 'time', 'date', 'shop'] as const;
+export type AttendanceValue = typeof ATTENDANCE_VALUES[number];
+export interface AttendanceSmsTemplate { templateId: string; enabled: boolean; vars: Record<AttendanceValue, string> }
+export const DEFAULT_ATTENDANCE_VARS: Record<AttendanceValue, string> = { staff: 'var1', action: 'var2', time: 'var3', date: 'var4', shop: 'var5' };
+
+export async function attendanceSmsTemplate(): Promise<(AttendanceSmsTemplate & { authKey: string }) | null> {
+  const [r] = await query<{ sms: SmsSettings | null }>('SELECT sms FROM platform_config WHERE id = 1');
+  const s = r?.sms;
+  const a = s?.attendance;
+  return s?.authKey && a?.templateId && a.enabled ? { ...a, vars: { ...DEFAULT_ATTENDANCE_VARS, ...a.vars }, authKey: s.authKey } : null;
+}
+
+export interface Punch { staff: string; kind: 'in' | 'out'; at: Date; shop: string }
+
+/** The values as the SMS shows them: "IN"/"OUT", 09:05 AM, 30-11-2026 (India time). */
+export function punchValues(p: Punch): Record<AttendanceValue, string> {
+  const ist = new Date(p.at.getTime() + 330 * 60_000);
+  const hh = ist.getUTCHours(); const mm = String(ist.getUTCMinutes()).padStart(2, '0');
+  const time = `${String(hh % 12 || 12).padStart(2, '0')}:${mm} ${hh < 12 ? 'AM' : 'PM'}`;
+  const date = `${String(ist.getUTCDate()).padStart(2, '0')}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${ist.getUTCFullYear()}`;
+  return { staff: cut(p.staff), action: p.kind === 'in' ? 'IN' : 'OUT', time, date, shop: cut(p.shop) };
+}
+
+export async function sendAttendanceSms(to10: string, p: Punch, t: AttendanceSmsTemplate & { authKey: string }, feature = 'sms_attendance') {
+  const recipient: Record<string, string> = { mobiles: `91${to10}` };
+  const v = punchValues(p);
+  for (const k of ATTENDANCE_VALUES) if (t.vars[k]) recipient[t.vars[k]] = v[k];
+  const res = await trackedFetch('msg91', feature, 'https://control.msg91.com/api/v5/flow', {
+    method: 'POST', headers: { authkey: t.authKey, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ template_id: t.templateId, short_url: '0', recipients: [recipient] }), signal: AbortSignal.timeout(15_000),
+  });
+  const body = await res.json().catch(() => null) as { type?: string; message?: string } | null;
+  if (!res.ok || body?.type === 'error') throw new HttpError(502, `MSG91 didn’t send it: ${body?.message || `HTTP ${res.status}`}`, 'sms_failed');
 }

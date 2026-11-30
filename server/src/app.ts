@@ -10,6 +10,7 @@ import { errorHandler, HttpError } from './http';
 import { auditWrites } from './audit';
 import { authRouter } from './routes/auth';
 import { platformRouter } from './routes/platform';
+import { kioskRouter } from './routes/kiosk';
 import { publicRouter } from './routes/public';
 import { idempotency } from './idempotency';
 import { smsRouter } from './routes/shop/sms';
@@ -117,7 +118,7 @@ export function createApp() {
     if (o && config.appOrigins.includes(o)) {
       res.setHeader('Access-Control-Allow-Origin', o);
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Headers', 'content-type, x-requested-with, authorization, x-client, idempotency-key, x-made-offline-at');
+      res.setHeader('Access-Control-Allow-Headers', 'content-type, x-requested-with, authorization, x-client, idempotency-key, x-made-offline-at, x-kiosk-key');
       // The app compares its clock with the server's (offline bills are dated by the device clock).
       res.setHeader('Access-Control-Expose-Headers', 'Date');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
@@ -129,6 +130,7 @@ export function createApp() {
   app.use('/api', loadSession, csrfGuard);
   app.use('/api/auth', authRouter);
   app.use('/api/public', publicRouter);
+  app.use('/api/kiosk', kioskRouter);
   app.use('/api/platform', platformRouter);
   app.use('/api/billing', requireShopUser({ allowExpired: true }), billingRouter);
   app.use('/api/shop', requireShopUser(), idempotency, featureGate, aiContext, shopOutboundCtx, auditWrites, featuresRouter, coreRouter, catalogRouter, labelsRouter, appDevicesRouter, supportRouter, licensesRouter, transfersRouter, salesRouter, moneyRouter, purchasingRouter, reportsRouter, filesRouter, challansRouter, offersRouter, dataRouter, fieldRouter, attendanceRouter, gstinRouter, smsRouter, briefingRouter, inventoryRouter, accountingRouter, adminRouter);

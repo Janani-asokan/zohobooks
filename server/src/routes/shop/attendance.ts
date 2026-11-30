@@ -10,6 +10,10 @@ import { istDate } from '../../../../shared/support';
 import { attendanceSummary, type Mark } from '../../../../shared/attendance';
 import { km } from './field';
 import { T, allowed } from './ctx';
+import { notifyPunch, attendanceSmsSetting, punchSmsTo } from '../../services/punchSms';
+import { attendanceSmsTemplate } from '../../services/sms';
+import { randomToken, sha256 } from '../../auth';
+import { newEnrolCode } from '../kiosk';
 
 /*
  * Staff attendance (add-on). Each person checks in and out from their own phone or laptop. What a check-in must
@@ -20,6 +24,8 @@ import { T, allowed } from './ctx';
 export const attendanceRouter = Router();
 
 const today = () => istDate(new Date());
+/** Runs after the request's transaction has committed (the SMS must not hold up or roll back a mark). */
+export const afterCommit = (fn: () => Promise<unknown>) => { setTimeout(() => { void fn(); }, 0); };
 const canManage = (c: UserCtx) => allowed(c, 'attendance.manage');
 const level = async (req: any) => (await entitlementsOf(req)).attendance ?? 'manual';
 const needs = (lvl: string) => ({ selfie: lvl === 'face' || lvl === 'biometric', biometric: lvl === 'biometric' });
@@ -150,6 +156,7 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
   [c.shopId, c.id, c.name, br?.id ?? null, b.kind, today(), b.lat, b.lng, b.accuracy, distance, outside, selfie, method, deviceId, note]);
   await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind: b.kind, method, outside });
+  afterCommit(() => notifyPunch(c.shopId, { staff: c.name, kind: b.kind, at: new Date() }, row!.id));
   return markOut((await one(db, `${MARK_SQL} WHERE m.id = $1`, [row!.id]))!);
 }));
 
@@ -211,6 +218,7 @@ attendanceRouter.post('/attendance/manual', T(async (db, req, c) => {
   const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, at, method, marked_by, note)
       VALUES ($1,$2,$3,$4,$5,$6,$7,'manual',$8,$9) RETURNING id`, [c.shopId, u.id, u.name, br?.id ?? null, b.kind, day, at, c.id, `${b.note} (marked by ${c.name})`]);
   await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind: b.kind, manual: true, for: u.name });
+  afterCommit(() => notifyPunch(c.shopId, { staff: u.name, kind: b.kind, at }, row!.id));
   return markOut((await one(db, `${MARK_SQL} WHERE m.id = $1`, [row!.id]))!);
 }));
 
@@ -231,3 +239,95 @@ attendanceRouter.put('/attendance/branches/:id', T(async (db, req, c) => {
   return { ok: true };
 }));
 
+
+/* ---------- Punch SMS to the owner ---------- */
+
+attendanceRouter.get('/attendance/sms', T(async (_db, _req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const set = await attendanceSmsSetting(c.shopId);
+  return { ...set, available: !!(await attendanceSmsTemplate()), sendsTo: await punchSmsTo(c.shopId, set) };
+}));
+attendanceRouter.put('/attendance/sms', T(async (db, req, c) => {
+  if (c.role !== 'Owner') throw forbidden('Only the owner can change where punch SMS go');
+  const b = parse(z.object({ on: z.boolean(), to: z.string().trim().max(20).default('') }), req.body);
+  let to = '';
+  if (b.to) {
+    const d = b.to.replace(/\D/g, '');
+    to = d.length === 12 && d.startsWith('91') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d;
+    if (!/^[6-9]\d{9}$/.test(to)) throw badRequest('Enter a 10-digit mobile number', { to: 'Enter a 10-digit mobile number' });
+  }
+  await db.query('UPDATE shops SET attendance_sms = $2 WHERE id = $1', [c.shopId, JSON.stringify({ on: b.on, to })]);
+  await audit(db, req, c.shopId, 'update', 'attendance_sms', c.shopId, { on: b.on, to: to ? `••••••${to.slice(6)}` : 'owner' });
+  const set = { on: b.on, to };
+  return { ...set, available: !!(await attendanceSmsTemplate()), sendsTo: await punchSmsTo(c.shopId, set) };
+}));
+
+/* ---------- Thumb scanner kiosks ---------- */
+
+attendanceRouter.get('/attendance/kiosks', T(async (db, _req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const rows = await many(db, `SELECT k.id, k.label, k.branch_id, b.name AS branch, k.created_at, k.last_seen_at FROM attendance_kiosks k
+      LEFT JOIN branches b ON b.id = k.branch_id WHERE k.shop_id = $1 AND k.revoked_at IS NULL ORDER BY k.created_at`, [c.shopId]);
+  return rows.map((k) => ({ id: k.id, label: k.label, branchId: k.branch_id, branch: k.branch, createdAt: k.created_at, lastSeenAt: k.last_seen_at }));
+}));
+
+/** A new kiosk: the key is shown once, as a link to open on the tablet or PC with the scanner. */
+attendanceRouter.post('/attendance/kiosks', T(async (db, req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const b = parse(z.object({ label: z.string().trim().min(1, 'Name it, e.g. “Front door tablet”').max(60), branchId: z.string().uuid().nullable().default(null) }), req.body);
+  if (b.branchId && !(await one(db, 'SELECT 1 FROM branches WHERE shop_id = $1 AND id = $2', [c.shopId, b.branchId]))) throw notFound('Branch');
+  const n = await one(db, 'SELECT count(*)::int AS n FROM attendance_kiosks WHERE shop_id = $1 AND revoked_at IS NULL', [c.shopId]);
+  if (n!.n >= 10) throw badRequest('You already have 10 kiosks. Remove one first.');
+  const key = `ak_${randomToken()}`;
+  const row = await one(db, 'INSERT INTO attendance_kiosks (shop_id, branch_id, label, key_hash, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+    [c.shopId, b.branchId, b.label, sha256(key), c.id]);
+  await audit(db, req, c.shopId, 'create', 'attendance_kiosk', row!.id, { label: b.label });
+  return { id: row!.id, key };
+}));
+
+attendanceRouter.delete('/attendance/kiosks/:id', T(async (db, req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const r = await db.query('UPDATE attendance_kiosks SET revoked_at = now() WHERE shop_id = $1 AND id = $2 AND revoked_at IS NULL', [c.shopId, req.params.id]);
+  if (!r.rowCount) throw notFound('Kiosk');
+  await audit(db, req, c.shopId, 'delete', 'attendance_kiosk', req.params.id, {});
+  return { ok: true };
+}));
+
+/* ---------- Staff thumbs (links between a person and the scanner) ---------- */
+
+attendanceRouter.get('/attendance/thumbs', T(async (db, _req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  return (await many(db, `SELECT t.id, t.user_id, u.name, t.scanner_id, t.finger, t.template IS NOT NULL AS has_template, t.created_at
+      FROM attendance_thumbs t JOIN users u ON u.id = t.user_id WHERE t.shop_id = $1 AND t.removed_at IS NULL ORDER BY u.name, t.created_at`, [c.shopId]))
+    .map((t) => ({ id: t.id, userId: t.user_id, name: t.name, scannerId: t.scanner_id, finger: t.finger, hasTemplate: t.has_template, createdAt: t.created_at }));
+}));
+
+/** Links a staff member to the ID their finger has in the scanner (scanners that recognise the finger themselves). */
+attendanceRouter.post('/attendance/thumbs', T(async (db, req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const b = parse(z.object({ userId: z.string().uuid(), scannerId: z.string().trim().regex(/^[A-Za-z0-9_-]{1,40}$/, 'The scanner ID is letters and numbers, as the scanner shows it'), finger: z.string().trim().max(30).default('') }), req.body);
+  const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [c.shopId, b.userId]);
+  if (!u) throw notFound('Staff member');
+  const taken = await one(db, 'SELECT u.name FROM attendance_thumbs t JOIN users u ON u.id = t.user_id WHERE t.shop_id = $1 AND t.scanner_id = $2 AND t.removed_at IS NULL', [c.shopId, b.scannerId]);
+  if (taken) throw conflict(`Scanner ID ${b.scannerId} is already ${taken.name}’s.`);
+  const row = await one(db, 'INSERT INTO attendance_thumbs (shop_id, user_id, scanner_id, finger) VALUES ($1,$2,$3,$4) RETURNING id', [c.shopId, u.id, b.scannerId, b.finger]);
+  await audit(db, req, c.shopId, 'create', 'attendance_thumb', row!.id, { for: u.name, scannerId: b.scannerId });
+  return { id: row!.id };
+}));
+
+attendanceRouter.delete('/attendance/thumbs/:id', T(async (db, req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const r = await db.query('UPDATE attendance_thumbs SET removed_at = now(), template = NULL WHERE shop_id = $1 AND id = $2 AND removed_at IS NULL', [c.shopId, req.params.id]);
+  if (!r.rowCount) throw notFound('Thumb');
+  await audit(db, req, c.shopId, 'delete', 'attendance_thumb', req.params.id, {});
+  return { ok: true };
+}));
+
+/** A 6-digit code, valid 15 minutes, to enrol this person's finger on the kiosk itself (scanners that need it). */
+attendanceRouter.post('/attendance/thumbs/enrol-code', T(async (db, req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const b = parse(z.object({ userId: z.string().uuid(), finger: z.string().trim().max(30).default('') }), req.body);
+  const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [c.shopId, b.userId]);
+  if (!u) throw notFound('Staff member');
+  return { code: newEnrolCode(c.shopId, u.id, b.finger), name: u.name, minutes: 15 };
+}));

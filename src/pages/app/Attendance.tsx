@@ -1,4 +1,5 @@
 import '@/styles/attendance.css';
+import { ThumbScanner } from './ThumbScanner';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Camera, CheckCircle2, Fingerprint, Loader2, LocateFixed, LogIn, LogOut, MapPin, PenLine, RotateCcw, Smartphone, Trash2, UserRound } from 'lucide-react';
@@ -14,30 +15,30 @@ import type { ReportTable } from '@/lib/report';
 import { hoursText, type DaySummary } from '../../../shared/attendance';
 import { istTime } from '../../../shared/support';
 
-interface MarkRow { id: string; userId: string; userName: string; kind: 'in' | 'out'; day: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; distanceM: number | null; outside: boolean; hasSelfie: boolean; method: 'biometric' | 'selfie' | 'location' | 'manual'; manual: boolean; note: string; deviceLabel: string | null }
+interface MarkRow { id: string; userId: string; userName: string; kind: 'in' | 'out'; day: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; distanceM: number | null; outside: boolean; hasSelfie: boolean; method: 'biometric' | 'selfie' | 'location' | 'manual' | 'thumb'; manual: boolean; note: string; deviceLabel: string | null }
 interface Me {
   level: 'manual' | 'face' | 'biometric'; needs: { selfie: boolean; biometric: boolean }; canManage: boolean; day: string; state: 'in' | 'out'; marks: MarkRow[];
   branch: { id: string; name: string; located: boolean; radiusM: number } | null;
   devices: Array<{ id: string; credentialId: string; label: string; createdAt: string; lastUsedAt: string | null }>;
 }
-const METHOD: Record<MarkRow['method'], string> = { biometric: 'Fingerprint', selfie: 'Selfie', location: 'Location', manual: 'By hand' };
+const METHOD: Record<MarkRow['method'], string> = { biometric: 'Fingerprint', selfie: 'Selfie', location: 'Location', manual: 'By hand', thumb: 'Thumb scanner' };
 
 /** Staff attendance: check in / out with location, a selfie and the device's fingerprint; the register for managers. */
 export default function Attendance() {
   const me = useQuery({ queryKey: ['attendance', 'me'], queryFn: () => api.get<Me>('/shop/attendance/me') });
-  const [tab, setTab] = useState<'me' | 'today' | 'month' | 'places'>('me');
+  const [tab, setTab] = useState<'me' | 'today' | 'month' | 'places' | 'thumb'>('me');
   const d = me.data;
   return (
     <div className="page">
       <PageHeader title="Attendance" subtitle={d ? `${d.level === 'biometric' ? 'Fingerprint / face unlock, selfie and location' : d.level === 'face' ? 'Selfie and location' : 'Location'} at every check-in` : ' '} />
       {d?.canManage && (
         <div className="tabs" style={{ marginBottom: 16 }}>
-          {([['me', 'My attendance'], ['today', 'Today'], ['month', 'Monthly report'], ['places', 'Shop locations']] as const).map(([k, l]) => (
+          {([['me', 'My attendance'], ['today', 'Today'], ['month', 'Monthly report'], ['thumb', 'Thumb scanner'], ['places', 'Shop locations']] as const).map(([k, l]) => (
             <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{l}</button>
           ))}
         </div>
       )}
-      {!d ? <div className="skeleton" style={{ height: 240 }} /> : tab === 'me' ? <MyAttendance me={d} /> : tab === 'today' ? <Today /> : tab === 'month' ? <Month /> : <Places />}
+      {!d ? <div className="skeleton" style={{ height: 240 }} /> : tab === 'me' ? <MyAttendance me={d} /> : tab === 'today' ? <Today /> : tab === 'month' ? <Month /> : tab === 'thumb' ? <ThumbScanner /> : <Places />}
     </div>
   );
 }

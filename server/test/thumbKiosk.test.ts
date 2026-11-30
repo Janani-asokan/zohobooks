@@ -1,0 +1,122 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import request from 'supertest';
+import { app, freshDb, login } from './helpers';
+import { query } from '../src/db';
+
+let shopId = '';
+let calls: Array<{ url: string; body: any }> = [];
+const msg91 = () => vi.stubGlobal('fetch', vi.fn(async (u: string, init: RequestInit) => {
+  calls.push({ url: String(u), body: JSON.parse(String(init.body)) });
+  return new Response(JSON.stringify({ type: 'success', message: 'ok' }), { status: 200, headers: { 'content-type': 'application/json' } });
+}));
+const kiosk = (key: string) => ({
+  get: (u: string) => request(app).get(`/api/kiosk${u}`).set('X-Kiosk-Key', key),
+  post: (u: string, b: object) => request(app).post(`/api/kiosk${u}`).set('X-Kiosk-Key', key).set('X-Requested-With', 'ledgerly').send(b),
+});
+const settle = () => new Promise((r) => setTimeout(r, 150));
+
+beforeAll(async () => {
+  await freshDb();
+  shopId = (await query("SELECT shop_id FROM users WHERE email = 'owner@shop.com'"))[0].shop_id;
+  await query("DELETE FROM shop_features WHERE shop_id = $1 AND feature_key = 'attendance'", [shopId]);
+  await query(`INSERT INTO shop_features (shop_id, feature_key, level, status, source, starts_on, monthly_price, decided_by) VALUES ($1, 'attendance', 'manual', 'active', 'paid', current_date, 0, 'test')`, [shopId]);
+  await query("UPDATE users SET phone = '9840012345' WHERE email = 'owner@shop.com'");
+});
+afterEach(() => { vi.unstubAllGlobals(); calls = []; });
+
+describe('thumb scanner kiosk', () => {
+  let key = '';
+  let salesId = '';
+  it('the owner makes a kiosk (key shown once) and links staff to scanner IDs', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const k = await owner.post('/api/shop/attendance/kiosks').send({ label: 'Front door tablet' });
+    expect(k.status, JSON.stringify(k.body)).toBe(200);
+    key = k.body.key;
+    expect(key).toMatch(/^ak_/);
+    expect(JSON.stringify((await owner.get('/api/shop/attendance/kiosks')).body)).not.toContain(key);
+    salesId = (await query("SELECT id FROM users WHERE email = 'sales@shop.com'"))[0].id;
+    expect((await owner.post('/api/shop/attendance/thumbs').send({ userId: salesId, scannerId: '7', finger: 'Right thumb' })).status).toBe(200);
+    expect((await owner.post('/api/shop/attendance/thumbs').send({ userId: salesId, scannerId: '7' })).status).toBe(409);
+    // Sales staff can't manage the scanner.
+    const sales = await login('sales@shop.com', 'sales123');
+    expect((await sales.get('/api/shop/attendance/kiosks')).status).toBe(403);
+  });
+
+  it('a finger punches in, then out; a quick second touch is ignored; unknown fingers are refused', async () => {
+    expect((await kiosk('ak_wrongwrongwrongwrongwrong').get('/me')).status).toBe(401);
+    const me = await kiosk(key).get('/me');
+    expect(me.body).toMatchObject({ label: 'Front door tablet', enrolled: 1 });
+    expect((await kiosk(key).post('/punch', { scannerId: '99' })).status).toBe(404);
+    const a = await kiosk(key).post('/punch', { scannerId: '7' });
+    expect(a.status, JSON.stringify(a.body)).toBe(200);
+    expect(a.body).toMatchObject({ name: 'Vignesh R', kind: 'in' });
+    expect((await kiosk(key).post('/punch', { scannerId: '7' })).status).toBe(409);
+    await query("UPDATE attendance_marks SET at = at - interval '5 minutes' WHERE shop_id = $1 AND user_id = $2", [shopId, salesId]);
+    const b = await kiosk(key).post('/punch', { scannerId: '7' });
+    expect(b.body.kind).toBe('out');
+    const [m] = await query("SELECT method, kiosk_id, lat FROM attendance_marks WHERE shop_id = $1 AND user_id = $2 ORDER BY at LIMIT 1", [shopId, salesId]);
+    expect(m.method).toBe('thumb');
+    expect(m.kiosk_id).toBeTruthy();
+    expect(m.lat).toBeNull();
+  });
+
+  it('enrols a finger on the kiosk with the owner’s one-time code', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const managerId = (await query("SELECT id FROM users WHERE email = 'manager@shop.com'"))[0].id;
+    const code = (await owner.post('/api/shop/attendance/thumbs/enrol-code').send({ userId: managerId, finger: 'Left thumb' })).body.code;
+    expect(code).toMatch(/^\d{6}$/);
+    expect((await kiosk(key).post('/enrol', { code: '000000', scannerId: '12' })).status).toBe(400);
+    const ok = await kiosk(key).post('/enrol', { code, scannerId: '12' });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body.name).toBe('Meena Krishnan');
+    expect((await kiosk(key).post('/enrol', { code, scannerId: '13' })).status).toBe(400); // used up
+    expect((await kiosk(key).post('/punch', { scannerId: '12' })).body.name).toBe('Meena Krishnan');
+  });
+
+  it('a removed kiosk stops working', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const k = await owner.post('/api/shop/attendance/kiosks').send({ label: 'Old PC' });
+    expect((await kiosk(k.body.key).get('/me')).status).toBe(200);
+    await owner.del(`/api/shop/attendance/kiosks/${k.body.id}`);
+    expect((await kiosk(k.body.key).get('/me')).status).toBe(401);
+  });
+});
+
+describe('punch SMS to the owner', () => {
+  it('sends the attendance template to the owner when switched on, with the values in their variables', async () => {
+    const admin = await login('admin@ledgerly.in', 'admin123');
+    const saved = await admin.put('/api/platform/sms').send({ authKey: 'k-9', attendance: { templateId: 'att_t', enabled: true, vars: { staff: 'name', action: 'status', time: 'time', date: '', shop: 'shop' } } });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const owner = await login('owner@shop.com', 'owner123');
+    expect((await owner.get('/api/shop/attendance/sms')).body).toMatchObject({ on: false, available: true, sendsTo: '9840012345' });
+    const manager = await login('manager@shop.com', 'manager123');
+    expect((await manager.put('/api/shop/attendance/sms').send({ on: true })).status).toBe(403); // owner only
+    expect((await owner.put('/api/shop/attendance/sms').send({ on: true })).body.on).toBe(true);
+
+    msg91();
+    await query("UPDATE attendance_marks SET at = at - interval '5 minutes' WHERE shop_id = $1", [shopId]);
+    const key = (await owner.post('/api/shop/attendance/kiosks').send({ label: 'Counter PC' })).body.key;
+    const r = await kiosk(key).post('/punch', { scannerId: '12' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe('https://control.msg91.com/api/v5/flow');
+    const rec = calls[0]!.body.recipients[0];
+    expect(calls[0]!.body.template_id).toBe('att_t');
+    expect(rec).toMatchObject({ mobiles: '919840012345', name: 'Meena Krishnan', status: r.body.kind === 'in' ? 'IN' : 'OUT' });
+    expect(rec.time).toMatch(/^\d{2}:\d{2} (AM|PM)$/);
+    expect(rec).not.toHaveProperty('var4');
+
+    // Switched off: no SMS.
+    await owner.put('/api/shop/attendance/sms').send({ on: false });
+    await query("UPDATE attendance_marks SET at = at - interval '5 minutes' WHERE shop_id = $1", [shopId]);
+    expect((await kiosk(key).post('/punch', { scannerId: '12' })).status).toBe(200);
+    await settle();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('the phone app may use OTP sign-in and the kiosk from its own origin', async () => {
+    const r = await request(app).post('/api/auth/otp/send').set('Origin', 'https://localhost').set('X-Requested-With', 'ledgerly').send({ phone: '9000000001' });
+    expect(r.status).not.toBe(403);
+  });
+});

@@ -1,0 +1,142 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Fingerprint, KeyRound, Loader2, LogIn, LogOut, Maximize, XCircle } from 'lucide-react';
+import { API_BASE } from '@/lib/platform';
+import { driverByKey, type ScanHit } from '@/lib/thumbScanner';
+import '@/styles/kiosk.css';
+
+/**
+ * The attendance kiosk: opened once on the shop's tablet or PC with the kiosk link (…/kiosk#k=ak_…), which is kept on
+ * this device. It is not signed in as anyone: the kiosk key can only punch staff in / out and enrol a finger with the
+ * owner's code. Big, glanceable, works with the scanner and no mouse.
+ */
+const KEY = 'c360.kiosk.key';
+const DRIVER = 'c360.kiosk.driver';
+const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string | null) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* */ } } };
+
+async function call<T>(key: string, path: string, body?: object): Promise<T> {
+  const r = await fetch(`${API_BASE}/api/kiosk${path}`, {
+    method: body ? 'POST' : 'GET', credentials: 'omit',
+    headers: { 'X-Kiosk-Key': key, 'X-Requested-With': 'ledgerly', ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error ?? 'Something went wrong. Try again.'), { status: r.status, code: j.code });
+  return j as T;
+}
+
+type Info = { label: string; shop: string; branch: string | null; enrolled: number };
+type Result = { ok: boolean; title: string; sub: string; kind?: 'in' | 'out' };
+
+export default function Kiosk() {
+  const [key, setKey] = useState<string | null>(() => {
+    const fromLink = /[#&]k=(ak_[A-Za-z0-9_-]+)/.exec(window.location.hash)?.[1];
+    if (fromLink) { store.set(KEY, fromLink); history.replaceState(null, '', window.location.pathname); return fromLink; }
+    return store.get(KEY);
+  });
+  const [info, setInfo] = useState<Info | null>(null);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<Result | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(new Date());
+  const [enrol, setEnrol] = useState<{ code: string; waiting: boolean } | null>(null);
+  const enrolRef = useRef(enrol);
+  enrolRef.current = enrol;
+  const driver = driverByKey(store.get(DRIVER));
+  const clearTimer = useRef<number>();
+
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 15_000); return () => clearInterval(t); }, []);
+  const load = useCallback(() => {
+    if (!key) return;
+    call<Info>(key, '/me').then((i) => { setInfo(i); setError(''); }).catch((e: Error & { status?: number }) => { setError(e.message); if (e.status === 401) { store.set(KEY, null); setKey(null); } });
+  }, [key]);
+  useEffect(() => { load(); const t = setInterval(load, 5 * 60_000); return () => clearInterval(t); }, [load]);
+
+  const show = (r: Result) => {
+    setResult(r);
+    window.clearTimeout(clearTimer.current);
+    clearTimer.current = window.setTimeout(() => setResult(null), r.ok ? 4000 : 6000);
+    try { navigator.vibrate?.(r.ok ? 80 : [60, 60, 60]); } catch { /* */ }
+  };
+
+  const onHit = useCallback(async (hit: ScanHit) => {
+    if (!key || busy) return;
+    setBusy(true);
+    try {
+      const e = enrolRef.current;
+      if (e?.waiting) {
+        const r = await call<{ name: string }>(key, '/enrol', { code: e.code, ...hit });
+        setEnrol(null); load();
+        show({ ok: true, title: `${r.name}, your thumb is registered`, sub: 'Next time, just place it on the scanner to punch in or out.' });
+      } else {
+        const r = await call<{ name: string; kind: 'in' | 'out'; at: string }>(key, '/punch', hit);
+        const t = new Date(r.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+        show({ ok: true, kind: r.kind, title: r.kind === 'in' ? `Welcome, ${r.name}` : `Bye, ${r.name}`, sub: `Punched ${r.kind === 'in' ? 'IN' : 'OUT'} at ${t}` });
+      }
+    } catch (err) {
+      show({ ok: false, title: 'Not marked', sub: (err as Error).message });
+    } finally { setBusy(false); }
+  }, [key, busy, load]);
+
+  useEffect(() => {
+    if (!key) return;
+    return driver.listen((h) => void onHit(h), (m) => show({ ok: false, title: 'Scanner problem', sub: m }));
+  }, [key, driver, onHit]);
+
+  if (!key) {
+    return (
+      <div className="kiosk kiosk-setup">
+        <KeyRound size={42} />
+        <h1>Set up this attendance kiosk</h1>
+        <p>On the owner’s phone or computer, open <strong>Attendance → Thumb scanner</strong>, tap <strong>Add kiosk</strong>, and open the kiosk link on this tablet or PC.</p>
+        {error && <p className="kiosk-err">{error}</p>}
+      </div>
+    );
+  }
+  return (
+    <div className={`kiosk ${result ? (result.ok ? (result.kind === 'out' ? 'is-out' : 'is-ok') : 'is-bad') : ''}`}>
+      <header className="kiosk-top">
+        <div><strong>{info?.shop ?? '…'}</strong>{info?.branch ? ` · ${info.branch}` : ''}<div className="kiosk-sub">{info?.label}</div></div>
+        <div className="kiosk-clock">{now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}<div className="kiosk-sub">{now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</div></div>
+      </header>
+      <main className="kiosk-main" aria-live="assertive">
+        {result ? (
+          <>
+            {result.ok ? (result.kind === 'out' ? <LogOut size={120} /> : result.kind === 'in' ? <LogIn size={120} /> : <CheckCircle2 size={120} />) : <XCircle size={120} />}
+            <h1>{result.title}</h1>
+            <p>{result.sub}</p>
+          </>
+        ) : enrol?.waiting ? (
+          <>
+            <Fingerprint size={140} className="kiosk-pulse" />
+            <h1>Place the new thumb on the scanner</h1>
+            <p>Enrolling with code {enrol.code}. <button className="kiosk-link" onClick={() => setEnrol(null)}>Cancel</button></p>
+          </>
+        ) : (
+          <>
+            {busy ? <Loader2 size={140} className="spin" /> : <Fingerprint size={140} className="kiosk-pulse" />}
+            <h1>{driver.hint}</h1>
+            <p>to punch in or out</p>
+            {error && <p className="kiosk-err">{error}</p>}
+          </>
+        )}
+      </main>
+      <footer className="kiosk-foot">
+        {enrol && !enrol.waiting ? (
+          <form className="kiosk-enrol" onSubmit={(e) => { e.preventDefault(); if (/^\d{6}$/.test(enrol.code)) setEnrol({ ...enrol, waiting: true }); }}>
+            <input inputMode="numeric" maxLength={6} autoFocus placeholder="6-digit code from the owner" value={enrol.code} onChange={(e) => setEnrol({ code: e.target.value.replace(/\D/g, ''), waiting: false })} />
+            <button type="submit" disabled={!/^\d{6}$/.test(enrol.code)}>Next</button>
+            <button type="button" className="kiosk-link" onClick={() => setEnrol(null)}>Cancel</button>
+          </form>
+        ) : !enrol && (
+          <>
+            <span>{info ? `${info.enrolled} thumb${info.enrolled === 1 ? '' : 's'} registered` : ''}</span>
+            <span className="row" style={{ gap: 14 }}>
+              <button className="kiosk-link" onClick={() => setEnrol({ code: '', waiting: false })}>Register a thumb</button>
+              <button className="kiosk-link" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => {})} title="Full screen"><Maximize size={16} /></button>
+            </span>
+          </>
+        )}
+      </footer>
+    </div>
+  );
+}

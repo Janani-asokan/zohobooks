@@ -13,6 +13,7 @@ import AppLayout from './layouts/AppLayout';
 import SettingsLayout from './layouts/SettingsLayout';
 import { IS_APP } from './lib/platform';
 import { PublicHelp } from './components/PublicHelp';
+const Kiosk = lazy(() => import('./pages/Kiosk'));
 
 // Route-level code splitting keeps the first load small. In the CorpusLite phone app (IS_APP, a build-time constant)
 // the web-only pages are left out of the package altogether, which keeps the app small.
@@ -106,6 +107,7 @@ export default function App() {
         <Route path="/signup" element={<Signup />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/share/:token" element={<PublicInvoice />} />
+        <Route path="/kiosk" element={<Kiosk />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
         <Route path="/delete-account" element={<DeleteAccountHelp />} />
