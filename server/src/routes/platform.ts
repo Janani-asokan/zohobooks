@@ -241,9 +241,11 @@ const smsView = async () => {
   return { configured: !!(s?.authKey && s.templateId), keyEnd: s?.authKey ? s.authKey.slice(-4) : '', templateId: s?.templateId ?? '', enabled: !!s?.enabled,
     dailyPerShop: s?.dailyPerShop ?? 200, vars: { ...DEFAULT_VARS, ...(s?.vars ?? {}) },
     otpConfigured: !!(s?.authKey && s.otpTemplateId), otpTemplateId: s?.otpTemplateId ?? '', otpEnabled: !!s?.otpEnabled,
-    attendance: { templateId: s?.attendance?.templateId ?? '', enabled: !!s?.attendance?.enabled, vars: { ...DEFAULT_ATTENDANCE_VARS, ...(s?.attendance?.vars ?? {}) } } };
+    attendance: { templateId: s?.attendance?.templateId ?? '', enabled: !!s?.attendance?.enabled, vars: { ...DEFAULT_ATTENDANCE_VARS, ...(s?.attendance?.vars ?? {}) },
+      outTemplateId: s?.attendance?.outTemplateId ?? '', outVars: { ...DEFAULT_ATTENDANCE_VARS, ...(s?.attendance?.outVars ?? s?.attendance?.vars ?? {}) } } };
 };
 platformRouter.get('/sms', h(async (_req, res) => res.json(await smsView())));
+const attVars = z.object(Object.fromEntries(ATTENDANCE_VALUES.map((k) => [k, z.string().trim().regex(/^[A-Za-z0-9_]{0,40}$/, 'Use the variable name from the MSG91 template').default('')])) as Record<typeof ATTENDANCE_VALUES[number], z.ZodDefault<z.ZodString>>);
 platformRouter.put('/sms', h(async (req, res) => {
   const name = z.string().trim().regex(/^[A-Za-z0-9_]{1,40}$/, 'Use the variable name from the MSG91 template (letters, numbers, _)');
   const b = parse(z.object({
@@ -253,16 +255,20 @@ platformRouter.put('/sms', h(async (req, res) => {
     otpTemplateId: z.string().trim().max(100).default(''), otpEnabled: z.boolean().default(false),
     attendance: z.object({
       templateId: z.string().trim().max(100).default(''), enabled: z.boolean().default(false),
-      vars: z.object(Object.fromEntries(ATTENDANCE_VALUES.map((k) => [k, z.string().trim().regex(/^[A-Za-z0-9_]{0,40}$/, 'Use the variable name from the MSG91 template')])) as Record<typeof ATTENDANCE_VALUES[number], z.ZodString>).default(DEFAULT_ATTENDANCE_VARS),
-    }).default({ templateId: '', enabled: false, vars: DEFAULT_ATTENDANCE_VARS }),
+      vars: attVars.default(DEFAULT_ATTENDANCE_VARS),
+      outTemplateId: z.string().trim().max(100).default(''),
+      outVars: attVars.default(DEFAULT_ATTENDANCE_VARS),
+    }).default({ templateId: '', enabled: false, vars: DEFAULT_ATTENDANCE_VARS, outTemplateId: '', outVars: DEFAULT_ATTENDANCE_VARS }),
   }), req.body);
   const [row] = await query('SELECT sms FROM platform_config WHERE id = 1');
   const authKey = b.authKey || (row?.sms?.authKey ?? '');
   if (!authKey) throw badRequest('Enter the MSG91 auth key');
   if (!b.templateId && !b.otpTemplateId && !b.attendance.templateId) throw badRequest('Enter at least one template ID (bill, OTP or attendance)');
   if (b.attendance.enabled && !b.attendance.templateId) throw badRequest('Add the attendance template ID before switching on punch SMS');
-  const used = Object.values(b.attendance.vars).filter(Boolean);
-  if (new Set(used).size !== used.length) throw badRequest('Each attendance value needs its own MSG91 variable');
+  for (const v of [b.attendance.vars, ...(b.attendance.outTemplateId ? [b.attendance.outVars] : [])]) {
+    const used = Object.values(v).filter(Boolean);
+    if (new Set(used).size !== used.length) throw badRequest('Each attendance value needs its own MSG91 variable');
+  }
   if (b.enabled && !b.templateId) throw badRequest('Add the bill template ID before switching on bills by SMS');
   if (b.otpEnabled && !b.otpTemplateId) throw badRequest('Add the OTP template ID before switching on sign-in by OTP');
   if (new Set(Object.values(b.vars)).size !== 5) throw badRequest('Each value needs its own MSG91 variable');
@@ -319,12 +325,12 @@ platformRouter.get('/ga/traffic', h(async (req, res) => {
 
 /** A sample punch SMS ("Ravi Kumar punched IN at 09:05 AM …") to check the attendance template. */
 platformRouter.post('/sms/attendance-test', h(async (req, res) => {
-  const { phone } = parse(z.object({ phone: z.string().trim().max(20) }), req.body);
+  const { phone, kind } = parse(z.object({ phone: z.string().trim().max(20), kind: z.enum(['in', 'out']).default('in') }), req.body);
   const t = await attendanceSmsTemplate();
   if (!t) throw badRequest('Save the attendance template ID and switch it on first');
   const to = smsNumber(phone);
   if (!to) throw badRequest('Enter a 10-digit Indian mobile number.');
-  try { await sendAttendanceSms(to.slice(2), { staff: 'Ravi Kumar', kind: 'in', at: new Date(), shop: 'Corpus360 test' }, t, 'sms_attendance_test'); res.json({ ok: true, to }); }
+  try { await sendAttendanceSms(to.slice(2), { staff: 'Ravi Kumar', kind, at: new Date(), shop: 'Corpus360 test', location: 'Main branch' }, t, 'sms_attendance_test'); res.json({ ok: true, to }); }
   catch (e) { res.json({ ok: false, error: (e as Error).message }); }
 }));
 

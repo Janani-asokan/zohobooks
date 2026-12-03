@@ -115,6 +115,28 @@ describe('punch SMS to the owner', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('uses the separate punch OUT template, with its own variable names', async () => {
+    const admin = await login('admin@ledgerly.in', 'admin123');
+    const saved = await admin.put('/api/platform/sms').send({ authKey: 'k-9', attendance: {
+      templateId: 'in_t', enabled: true, vars: { staff: 'name', action: '', time: 'Time', date: '', shop: '', location: 'Location' },
+      outTemplateId: 'out_t', outVars: { staff: 'Name', action: '', time: 'Time', date: '', shop: '', location: 'Location' } } });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const owner = await login('owner@shop.com', 'owner123');
+    await owner.put('/api/shop/attendance/sms').send({ on: true });
+    const key = (await owner.post('/api/shop/attendance/kiosks').send({ label: 'Back door' })).body.key;
+    msg91();
+    for (let i = 0; i < 2; i++) {
+      await query("UPDATE attendance_marks SET at = at - interval '5 minutes' WHERE shop_id = $1", [shopId]);
+      expect((await kiosk(key).post('/punch', { scannerId: '12' })).status).toBe(200);
+      await settle();
+    }
+    const byTemplate = Object.fromEntries(calls.map((c) => [c.body.template_id, c.body.recipients[0]]));
+    expect(byTemplate.in_t).toMatchObject({ name: 'Meena Krishnan' });
+    expect(byTemplate.out_t).toMatchObject({ Name: 'Meena Krishnan' });
+    expect(byTemplate.out_t.Location).toBeTruthy();
+    expect(byTemplate.out_t).not.toHaveProperty('name');
+  });
+
   it('the phone app may use OTP sign-in and the kiosk from its own origin', async () => {
     const r = await request(app).post('/api/auth/otp/send').set('Origin', 'https://localhost').set('X-Requested-With', 'ledgerly').send({ phone: '9000000001' });
     expect(r.status).not.toBe(403);

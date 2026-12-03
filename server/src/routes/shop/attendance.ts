@@ -156,7 +156,7 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
   [c.shopId, c.id, c.name, br?.id ?? null, b.kind, today(), b.lat, b.lng, b.accuracy, distance, outside, selfie, method, deviceId, note]);
   await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind: b.kind, method, outside });
-  afterCommit(() => notifyPunch(c.shopId, { staff: c.name, kind: b.kind, at: new Date() }, row!.id));
+  afterCommit(() => notifyPunch(c.shopId, { staff: c.name, kind: b.kind, at: new Date(), location: br?.name ?? undefined }, row!.id));
   return markOut((await one(db, `${MARK_SQL} WHERE m.id = $1`, [row!.id]))!);
 }));
 
@@ -218,7 +218,7 @@ attendanceRouter.post('/attendance/manual', T(async (db, req, c) => {
   const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, at, method, marked_by, note)
       VALUES ($1,$2,$3,$4,$5,$6,$7,'manual',$8,$9) RETURNING id`, [c.shopId, u.id, u.name, br?.id ?? null, b.kind, day, at, c.id, `${b.note} (marked by ${c.name})`]);
   await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind: b.kind, manual: true, for: u.name });
-  afterCommit(() => notifyPunch(c.shopId, { staff: u.name, kind: b.kind, at }, row!.id));
+  afterCommit(() => notifyPunch(c.shopId, { staff: u.name, kind: b.kind, at, location: br?.name ?? undefined }, row!.id));
   return markOut((await one(db, `${MARK_SQL} WHERE m.id = $1`, [row!.id]))!);
 }));
 

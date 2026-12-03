@@ -7,9 +7,9 @@ import { useToast } from '@/context/ToastContext';
 
 type Vars = { name: string; shop: string; bill: string; amount: string; code: string };
 interface SmsView { configured: boolean; keyEnd: string; templateId: string; enabled: boolean; dailyPerShop: number; vars: Vars; otpConfigured: boolean; otpTemplateId: string; otpEnabled: boolean; attendance: Att }
-type AttVars = { staff: string; action: string; time: string; date: string; shop: string };
-type Att = { templateId: string; enabled: boolean; vars: AttVars };
-const ATT_LABELS: Array<[keyof AttVars, string, string]> = [['staff', 'Staff name', 'Ravi Kumar'], ['action', 'IN / OUT', 'IN'], ['time', 'Time', '09:05 AM'], ['date', 'Date', '30-11-2026'], ['shop', 'Shop name', 'Aravind Computer Store']];
+type AttVars = { staff: string; action: string; time: string; date: string; shop: string; location: string };
+type Att = { templateId: string; enabled: boolean; vars: AttVars; outTemplateId: string; outVars: AttVars };
+const ATT_LABELS: Array<[keyof AttVars, string, string]> = [['staff', 'Staff name', 'Ravi Kumar'], ['action', 'IN / OUT', 'IN'], ['time', 'Time', '09:05 AM'], ['date', 'Date', '30-11-2026'], ['shop', 'Shop name', 'Aravind Computer Store'], ['location', 'Location / branch', 'Head Office']];
 const VAR_LABELS: Array<[keyof Vars, string, string]> = [
   ['name', 'Customer name', 'Ravi Kumar'], ['shop', 'Shop name', 'Aravind Computer Store'], ['bill', 'Bill number', 'INV-2026-27-0019'],
   ['amount', 'Amount', '707.00'], ['code', 'Link code (after /share/)', '24 letters and numbers'],
@@ -23,7 +23,8 @@ export function SmsCard() {
   const q = useQuery({ queryKey: ['platform', 'sms'], queryFn: () => api.get<SmsView>('/platform/sms') });
   const qc = useQueryClient();
   const toast = useToast();
-  const [f, setF] = useState({ authKey: '', templateId: '', enabled: false, dailyPerShop: 200, vars: { name: 'var1', shop: 'var2', bill: 'var3', amount: 'var4', code: 'var5' } as Vars, otpTemplateId: '', otpEnabled: false, attendance: { templateId: '', enabled: false, vars: { staff: 'var1', action: 'var2', time: 'var3', date: 'var4', shop: 'var5' } } as Att });
+  const [f, setF] = useState({ authKey: '', templateId: '', enabled: false, dailyPerShop: 200, vars: { name: 'var1', shop: 'var2', bill: 'var3', amount: 'var4', code: 'var5' } as Vars, otpTemplateId: '', otpEnabled: false, attendance: { templateId: '', enabled: false, vars: { staff: 'var1', action: 'var2', time: 'var3', date: 'var4', shop: 'var5', location: '' }, outTemplateId: '', outVars: { staff: 'var1', action: 'var2', time: 'var3', date: 'var4', shop: 'var5', location: '' } } as Att });
+  const [attKind, setAttKind] = useState<'in' | 'out'>('in');
   const [attPhone, setAttPhone] = useState('');
   const [attTest, setAttTest] = useState<{ ok: boolean; error?: string; to?: string } | null>(null);
   const [otpPhone, setOtpPhone] = useState('');
@@ -40,7 +41,7 @@ export function SmsCard() {
   };
   const runAttTest = async () => {
     setBusy('att'); setAttTest(null);
-    try { setAttTest(await api.post('/platform/sms/attendance-test', { phone: attPhone })); } catch (e) { setAttTest({ ok: false, error: (e as Error).message }); } finally { setBusy(''); }
+    try { setAttTest(await api.post('/platform/sms/attendance-test', { phone: attPhone, kind: attKind })); } catch (e) { setAttTest({ ok: false, error: (e as Error).message }); } finally { setBusy(''); }
   };
   const runOtpTest = async () => {
     setBusy('otp'); setOtpTest(null);
@@ -83,12 +84,21 @@ export function SmsCard() {
         <div className="divider" />
         <div className="small strong">Staff punch in / out SMS to the owner</div>
         <div className="small muted">The DLT-approved attendance template (MSG91 → SMS → Templates). Shops switch it on in Attendance → Thumb scanner; the owner then gets an SMS at every punch. Match each value to its MSG91 variable; leave a box empty if the template doesn’t have that value.</div>
-        <Field label="Attendance template ID"><input className="input mono" style={{ width: 300, maxWidth: '100%' }} value={f.attendance.templateId} onChange={(e) => setF({ ...f, attendance: { ...f.attendance, templateId: e.target.value.trim() } })} placeholder="MSG91 template ID" /></Field>
+        <Field label="Punch IN template ID (or one template for both)"><input className="input mono" style={{ width: 300, maxWidth: '100%' }} value={f.attendance.templateId} onChange={(e) => setF({ ...f, attendance: { ...f.attendance, templateId: e.target.value.trim() } })} placeholder="MSG91 template ID" /></Field>
+        <div className="small muted">Its variables, exactly as written in the template (capital letters matter):</div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
           {ATT_LABELS.map(([k, label, eg]) => (
             <Field key={k} label={label} hint={`e.g. ${eg}`}><input className="input mono" style={{ width: 130 }} value={f.attendance.vars[k]} onChange={(e) => setF({ ...f, attendance: { ...f.attendance, vars: { ...f.attendance.vars, [k]: e.target.value.trim() } } })} /></Field>
           ))}
         </div>
+        <Field label="Punch OUT template ID (leave empty if one template does both)"><input className="input mono" style={{ width: 300, maxWidth: '100%' }} value={f.attendance.outTemplateId} onChange={(e) => setF({ ...f, attendance: { ...f.attendance, outTemplateId: e.target.value.trim() } })} placeholder="MSG91 template ID" /></Field>
+        {f.attendance.outTemplateId && (
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+            {ATT_LABELS.map(([k, label, eg]) => (
+              <Field key={k} label={`OUT: ${label}`} hint={`e.g. ${eg}`}><input className="input mono" style={{ width: 130 }} value={f.attendance.outVars[k]} onChange={(e) => setF({ ...f, attendance: { ...f.attendance, outVars: { ...f.attendance.outVars, [k]: e.target.value.trim() } } })} /></Field>
+            ))}
+          </div>
+        )}
         <Toggle checked={f.attendance.enabled} onChange={(v) => setF({ ...f, attendance: { ...f.attendance, enabled: v } })} label="Shops can switch on punch SMS" />
         <div><button className="btn btn-primary" disabled={!!busy || (!f.templateId && !f.otpTemplateId && !f.attendance.templateId) || (!f.authKey && !s?.keyEnd)} onClick={() => void save()}>{busy === 'save' ? <Loader2 size={15} className="spin" /> : <Save size={15} />} Save</button></div>
         {s?.configured && (
@@ -106,6 +116,7 @@ export function SmsCard() {
         {s?.attendance.enabled && s.attendance.templateId && (
           <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <Field label="Send a test punch SMS to"><input className="input" inputMode="tel" style={{ width: 200 }} value={attPhone} onChange={(e) => setAttPhone(e.target.value)} placeholder="98765 43210" /></Field>
+            {s.attendance.outTemplateId && <Field label="Which"><select className="select" value={attKind} onChange={(e) => setAttKind(e.target.value as 'in' | 'out')}><option value="in">Punch IN</option><option value="out">Punch OUT</option></select></Field>}
             <button className="btn btn-secondary" disabled={!attPhone || !!busy} onClick={() => void runAttTest()}>{busy === 'att' ? <Loader2 size={15} className="spin" /> : <Send size={15} />} Send test punch SMS</button>
           </div>
         )}

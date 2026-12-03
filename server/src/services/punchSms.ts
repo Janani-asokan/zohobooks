@@ -33,7 +33,7 @@ export async function notifyPunch(shopId: string, p: Omit<Punch, 'shop'>, markId
     const sent = await withTenant(shopId, (db) => smsSentToday(db, shopId));
     if (sent >= limit) return 'limit';
     const [shop] = await query<{ name: string }>('SELECT name FROM shops WHERE id = $1', [shopId]);
-    await sendAttendanceSms(to, { ...p, shop: shop?.name ?? '' }, t);
+    await sendAttendanceSms(to, { ...p, shop: shop?.name ?? '', location: p.location }, t);
     await withTenant(shopId, (db) => audit(db, null, shopId, 'sms_sent', 'attendance_mark', markId, { to: `••••••${to.slice(6)}`, kind: p.kind }));
     return 'sent';
   } catch (e) {

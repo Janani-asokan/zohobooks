@@ -72,7 +72,7 @@ kioskRouter.post('/punch', rateLimit('kiosk-punch', 120, 60_000), h(async (req, 
     await audit(db, null, k.shop_id, 'create', 'attendance_mark', row!.id, { kind, method: 'thumb', kiosk: k.label, for: t.name });
     return { markId: row!.id as string, name: t.name as string, kind, at: row!.at as Date };
   });
-  setTimeout(() => { void notifyPunch(k.shop_id, { staff: out.name, kind: out.kind, at: new Date(out.at) }, out.markId); }, 0);
+  setTimeout(() => { void notifyPunch(k.shop_id, { staff: out.name, kind: out.kind, at: new Date(out.at), location: k.branch ?? undefined }, out.markId); }, 0);
   res.json({ name: out.name, kind: out.kind, at: out.at });
 }));
 
