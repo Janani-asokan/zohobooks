@@ -74,6 +74,8 @@ export function createApp() {
           'https://*.google-analytics.com', 'https://www.googletagmanager.com'],
         // The Corpus360 Print Helper on the shop's own PC (label printing straight to the printer).
         connectSrc: ["'self'", 'blob:', 'https://api.razorpay.com', 'https://lumberjack.razorpay.com', 'http://127.0.0.1:17361',
+          // Mantra MFS100 / MFS110 thumb scanner service on the attendance kiosk PC (src/lib/thumbScanner.ts).
+          'http://localhost:8004', 'http://127.0.0.1:8004',
           // Google Analytics (website only; src/lib/analytics.ts).
           'https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://www.googletagmanager.com',
           // Sign in with Google (Google Identity Services).

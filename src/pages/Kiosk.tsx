@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Fingerprint, KeyRound, Loader2, LogIn, LogOut, Maximize, XCircle } from 'lucide-react';
 import { API_BASE } from '@/lib/platform';
-import { driverByKey, type ScanHit } from '@/lib/thumbScanner';
+import { DRIVERS, driverByKey, type ScanHit } from '@/lib/thumbScanner';
 import '@/styles/kiosk.css';
 
 /**
@@ -24,7 +24,7 @@ async function call<T>(key: string, path: string, body?: object): Promise<T> {
   return j as T;
 }
 
-type Info = { label: string; shop: string; branch: string | null; enrolled: number };
+type Info = { label: string; shop: string; branch: string | null; enrolled: number; templates: Array<{ thumbId: string; template: string }> };
 type Result = { ok: boolean; title: string; sub: string; kind?: 'in' | 'out' };
 
 export default function Kiosk() {
@@ -41,7 +41,11 @@ export default function Kiosk() {
   const [enrol, setEnrol] = useState<{ code: string; waiting: boolean } | null>(null);
   const enrolRef = useRef(enrol);
   enrolRef.current = enrol;
-  const driver = driverByKey(store.get(DRIVER));
+  const [driverKey, setDriverKey] = useState(() => store.get(DRIVER));
+  const driver = driverByKey(driverKey);
+  const [scannerError, setScannerError] = useState('');
+  const infoRef = useRef(info);
+  infoRef.current = info;
   const clearTimer = useRef<number>();
 
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 15_000); return () => clearInterval(t); }, []);
@@ -62,24 +66,34 @@ export default function Kiosk() {
     if (!key || busy) return;
     setBusy(true);
     try {
+      setScannerError('');
       const e = enrolRef.current;
+      const gallery = infoRef.current?.templates ?? [];
       if (e?.waiting) {
+        if (hit.template && driver.match && (await driver.match(hit.template, gallery))) throw new Error('This finger is already registered.');
         const r = await call<{ name: string }>(key, '/enrol', { code: e.code, ...hit });
         setEnrol(null); load();
         show({ ok: true, title: `${r.name}, your thumb is registered`, sub: 'Next time, just place it on the scanner to punch in or out.' });
       } else {
-        const r = await call<{ name: string; kind: 'in' | 'out'; at: string }>(key, '/punch', hit);
+        let body: object = hit;
+        if (hit.template) {
+          const thumbId = driver.match ? await driver.match(hit.template, gallery) : null;
+          if (!thumbId) throw new Error('This finger isn’t registered. Ask the owner to add it in Attendance → Thumb scanner.');
+          body = { thumbId };
+        }
+        const r = await call<{ name: string; kind: 'in' | 'out'; at: string }>(key, '/punch', body);
         const t = new Date(r.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
         show({ ok: true, kind: r.kind, title: r.kind === 'in' ? `Welcome, ${r.name}` : `Bye, ${r.name}`, sub: `Punched ${r.kind === 'in' ? 'IN' : 'OUT'} at ${t}` });
       }
     } catch (err) {
       show({ ok: false, title: 'Not marked', sub: (err as Error).message });
     } finally { setBusy(false); }
-  }, [key, busy, load]);
+  }, [key, busy, load, driver]);
 
   useEffect(() => {
     if (!key) return;
-    return driver.listen((h) => void onHit(h), (m) => show({ ok: false, title: 'Scanner problem', sub: m }));
+    setScannerError('');
+    return driver.listen((h) => void onHit(h), (m) => setScannerError(m));
   }, [key, driver, onHit]);
 
   if (!key) {
@@ -117,6 +131,7 @@ export default function Kiosk() {
             <h1>{driver.hint}</h1>
             <p>to punch in or out</p>
             {error && <p className="kiosk-err">{error}</p>}
+            {scannerError && <p className="kiosk-err">{scannerError}</p>}
           </>
         )}
       </main>
@@ -131,6 +146,9 @@ export default function Kiosk() {
           <>
             <span>{info ? `${info.enrolled} thumb${info.enrolled === 1 ? '' : 's'} registered` : ''}</span>
             <span className="row" style={{ gap: 14 }}>
+              <select className="kiosk-select" aria-label="Scanner type" value={driver.key} onChange={(e) => { store.set(DRIVER, e.target.value); setDriverKey(e.target.value); }}>
+                {DRIVERS.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}
+              </select>
               <button className="kiosk-link" onClick={() => setEnrol({ code: '', waiting: false })}>Register a thumb</button>
               <button className="kiosk-link" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => {})} title="Full screen"><Maximize size={16} /></button>
             </span>

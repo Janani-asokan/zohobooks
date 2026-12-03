@@ -18,8 +18,12 @@ export interface ThumbDriver {
   name: string;
   /** Short help shown on the kiosk while waiting. */
   hint: string;
+  /** What has to be installed on the kiosk device, shown when the scanner can't be reached. */
+  setup?: string;
   /** Starts listening; calls onHit for each finger read. Returns a stop function. */
   listen(onHit: (hit: ScanHit) => void, onError: (message: string) => void): () => void;
+  /** Template scanners: which of the enrolled templates (if any) is the same finger. */
+  match?(probe: string, gallery: Array<{ thumbId: string; template: string }>): Promise<string | null>;
 }
 
 /**
@@ -54,5 +58,61 @@ export const keyboardDriver: ThumbDriver = {
   },
 };
 
-export const DRIVERS: ThumbDriver[] = [keyboardDriver];
+/*
+ * Mantra MFS100 / MFS110 (and scanners with the same "MFS100 client service"): the most common ₹2,000 USB scanners in
+ * India. On the Windows PC, Mantra's free "MFS100 Driver" + "MFS100 Client Service" (from download.mantratecapp.com)
+ * runs a small local web service at localhost:8004 that this page talks to. The scanner gives an ISO fingerprint
+ * template; the kiosk matches it against the shop's enrolled templates with the same service, so no fingerprint image
+ * is ever stored or sent.
+ */
+const MANTRA = 'http://localhost:8004/mfs100/';
+async function mantra<T>(path: string, body?: object, timeoutMs = 20_000): Promise<T> {
+  const r = await fetch(MANTRA + path, {
+    method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json; charset=utf-8' } : {},
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
+  });
+  return r.json() as Promise<T>;
+}
+type MantraCapture = { ErrorCode: string; ErrorDescription?: string; IsoTemplate?: string; Quality?: number };
+
+export const mantraDriver: ThumbDriver = {
+  key: 'mantra',
+  name: 'Mantra MFS100 / MFS110 (Windows)',
+  hint: 'Place your thumb on the scanner',
+  setup: 'Install Mantra’s MFS100 driver and “MFS100 Client Service” on this PC, plug the scanner in, then reload this page.',
+  listen(onHit, onError) {
+    let stopped = false;
+    let failures = 0;
+    const loop = async () => {
+      while (!stopped) {
+        try {
+          const r = await mantra<MantraCapture>('capture', { Quality: 60, TimeOut: 10 }, 15_000);
+          failures = 0;
+          if (stopped) return;
+          if (r.ErrorCode === '0' && r.IsoTemplate) { onHit({ template: r.IsoTemplate }); await new Promise((res) => setTimeout(res, 2500)); }
+          else if (!/time ?out|-1140/i.test(`${r.ErrorCode} ${r.ErrorDescription ?? ''}`)) {
+            onError(r.ErrorDescription || `Scanner error ${r.ErrorCode}`); await new Promise((res) => setTimeout(res, 3000));
+          }
+        } catch {
+          if (stopped) return;
+          if (++failures === 1 || failures % 10 === 0) onError(`Can’t reach the scanner. ${mantraDriver.setup}`);
+          await new Promise((res) => setTimeout(res, 5000));
+        }
+      }
+    };
+    void loop();
+    return () => { stopped = true; };
+  },
+  async match(probe, gallery) {
+    for (const g of gallery) {
+      try {
+        const r = await mantra<{ ErrorCode: string; Status?: boolean }>('verify', { ProbTemplate: probe, GalleryTemplate: g.template, BioType: 'FMR' }, 8000);
+        if (r.ErrorCode === '0' && r.Status) return g.thumbId;
+      } catch { /* try the next one */ }
+    }
+    return null;
+  },
+};
+
+export const DRIVERS: ThumbDriver[] = [keyboardDriver, mantraDriver];
 export const driverByKey = (k: string | null | undefined) => DRIVERS.find((d) => d.key === k) ?? keyboardDriver;

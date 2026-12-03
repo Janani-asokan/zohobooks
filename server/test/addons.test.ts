@@ -37,7 +37,8 @@ describe('microfinance is removed', () => {
     const trial = (await query("SELECT feature_key FROM shop_features f JOIN shops s ON s.id = f.shop_id WHERE s.name = 'New Trial Shop'")).map((x) => x.feature_key);
     expect(trial).not.toContain('microfinance');
     expect(trial).not.toContain('extra_stores');
-    expect(trial).toContain('pos');
+    expect(trial).not.toContain('pos'); // core now, not an add-on
+    expect(trial).toContain('attendance');
   });
 });
 

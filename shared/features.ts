@@ -63,14 +63,6 @@ export const FEATURES: FeatureDef[] = [
     defaultMonthly: { standard: 49 },
   },
   {
-    key: 'pos', name: 'Counter billing (POS)', group: 'Sales',
-    summary: 'Fast counter billing with barcode scanner, weighing scale and thermal receipts.',
-    includes: ['Touch and barcode billing', 'Weighing scale reading', '58mm and 80mm thermal receipts', 'Split payments'],
-    levels: one('One counter screen per staff login'), available: true,
-    api: [/^\/pos(\/|$)/], pages: [/^\/app\/pos(\/|$)/],
-    defaultMonthly: { standard: 199 },
-  },
-  {
     key: 'offers_loyalty', name: 'Offers & loyalty points', group: 'Sales',
     summary: 'Run festival offers that apply by themselves at the counter, and reward regular customers with points.',
     includes: ['Festival and sale offers with start and end dates', 'Offer on items, categories or the whole bill', 'Offer message printed on the bill', 'Loyalty points earned and used at billing'],
@@ -200,7 +192,14 @@ export const featureByKey = (key: string) => FEATURES.find((f) => f.key === key)
 export type Entitlements = Record<string, string>;
 
 /** True when the shop has the feature at `minLevel` or above (any level when not given). */
+/**
+ * Part of the core billing every shop gets (no longer an add-on): counter billing (POS) moved here so it can't vanish
+ * from a shop when a trial ends. Old shop_features rows for these keys are simply ignored.
+ */
+export const CORE_FEATURES = new Set(['pos']);
+
 export function hasFeature(ent: Entitlements, key: string, minLevel?: string) {
+  if (CORE_FEATURES.has(key)) return true;
   const level = ent[key];
   if (!level) return false;
   if (!minLevel) return true;

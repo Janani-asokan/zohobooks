@@ -24,18 +24,18 @@ beforeAll(async () => {
 describe('dashboard tiles for the add-ons a business has bought', () => {
   it('a shop with no add-ons gets none', async () => {
     const o = await newShop('none@addons.in', []);
-    expect(await keys(o)).toEqual([]);
+    expect(await keys(o)).toEqual(['pos']); // counter billing is core: every shop sees today's counter sales
   });
 
   it('POS + field sales: each gets a tile', async () => {
-    const o = await newShop('two@addons.in', ['pos', 'field']);
-    expect(Object.keys(o.me.shop.features).sort()).toEqual(['field', 'pos']);
+    const o = await newShop('two@addons.in', ['field']);
+    expect(Object.keys(o.me.shop.features).sort()).toEqual(['field']);
     expect(await keys(o)).toEqual(['field', 'pos']);
   });
 
 
   it('counter sales today are counted on the POS tile', async () => {
-    const o = await newShop('pos@addons.in', ['pos', 'offers_loyalty']);
+    const o = await newShop('pos@addons.in', ['offers_loyalty']);
     expect(await keys(o)).toEqual(['offers_loyalty', 'pos']);
     const slab = (await o.get('/api/shop/tax-slabs')).body.find((s: any) => s.rate === 5).id;
     const item = (await o.post('/api/shop/items').send({ type: 'Goods', name: 'Tile Test Ball', cost: 40, sp1: 100, sp2: 100, sp3: 100, taxSlabId: slab, openingStock: 10 })).body;
@@ -50,9 +50,9 @@ describe('dashboard tiles for the add-ons a business has bought', () => {
     const r = await owner.get('/api/shop/dashboard/addons');
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const have = Object.keys(owner.me.shop.features);
-    expect(r.body.map((t: any) => t.key).sort()).toEqual(have.sort());
+    expect(r.body.map((t: any) => t.key).sort()).toEqual([...have, 'pos'].sort());
     for (const t of r.body) {
-      expect(FEATURES.find((f) => f.key === t.key)?.name).toBe(t.name);
+      expect(FEATURES.find((f) => f.key === t.key)?.name ?? (t.key === 'pos' ? 'Counter billing (POS)' : undefined)).toBe(t.name);
       expect(t.link).toMatch(/^\/app\//);
       for (const f of t.figures) expect(Number.isFinite(f.value), `${t.key} ${f.label}`).toBe(true);
     }

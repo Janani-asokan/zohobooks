@@ -21,3 +21,5 @@
 .kiosk-setup { align-items: center; justify-content: center; text-align: center; padding: 30px; gap: 10px; }
 .kiosk-setup p { max-width: 560px; opacity: .9; }
 @media (prefers-reduced-motion: reduce) { .kiosk-pulse { animation: none; } }
+.kiosk-select { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 14px; }
+.kiosk-select option { color: #111; }

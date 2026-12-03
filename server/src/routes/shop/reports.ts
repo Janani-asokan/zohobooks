@@ -295,7 +295,7 @@ reportsRouter.get(
     const sell = can('sales.write') || can('reports.read');
     const n = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
     const tiles: AddonTile[] = [];
-    const add = (key: string, link: string, figures: Fig[], note?: string) => tiles.push({ key, name: featureByKey(key)!.name, link, figures, ...(note ? { note } : {}) });
+    const add = (key: string, link: string, figures: Fig[], note?: string) => tiles.push({ key, name: featureByKey(key)?.name ?? (key === 'pos' ? 'Counter billing (POS)' : key), link, figures, ...(note ? { note } : {}) });
     // One add-on's figures failing must not hide the others: each runs in its own savepoint and is skipped on error.
     const tile = async (key: string, fn: () => Promise<void>) => {
       await db.query('SAVEPOINT addon_tile');

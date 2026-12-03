@@ -67,7 +67,8 @@ describe('a shop without add-ons', () => {
     expect(so.body.error).toMatch(/Settings → Features/);
     for (const url of ['/api/shop/vendors', '/api/shop/stock/adjustments', '/api/shop/accounting/accounts', '/api/shop/field/me', '/api/shop/recurring'])
       expect((await basic.get(url)).status, url).toBe(403);
-    expect((await basic.post('/api/shop/pos/sale').send({})).status).toBe(403);
+    // Counter billing (POS) is core: every shop has it.
+    expect((await basic.post('/api/shop/pos/sale').send({})).status).not.toBe(403);
   });
 
   it('does not use AI: the status says off and uploads use the offline reader', async () => {
@@ -137,11 +138,11 @@ describe('declining a request', () => {
   it('closes only the request: a feature the shop already has stays on', async () => {
     const owner = await login('owner@shop.com', 'owner123');
     const shopId = owner.me.shop.id;
-    await query("INSERT INTO shop_features (shop_id, feature_key, level, status, source, requested_by) VALUES ($1, 'pos', 'standard', 'requested', 'request', 'test')", [shopId]);
-    expect((await sa.post(`/api/platform/shops/${shopId}/features/pos/decline`).send({})).status).toBe(200);
-    expect((await owner.get('/api/shop/pos/sale')).status).not.toBe(403);
-    expect((await login('owner@shop.com', 'owner123')).me.shop.features.pos).toBe('standard');
-    expect((await sa.post(`/api/platform/shops/${shopId}/features/pos/decline`).send({})).status).toBe(404);
+    await query("INSERT INTO shop_features (shop_id, feature_key, level, status, source, requested_by) VALUES ($1, 'purchases', 'standard', 'requested', 'request', 'test')", [shopId]);
+    expect((await sa.post(`/api/platform/shops/${shopId}/features/purchases/decline`).send({})).status).toBe(200);
+    expect((await owner.get('/api/shop/vendors')).status).not.toBe(403);
+    expect((await login('owner@shop.com', 'owner123')).me.shop.features.purchases).toBe('standard');
+    expect((await sa.post(`/api/platform/shops/${shopId}/features/purchases/decline`).send({})).status).toBe(404);
   });
 });
 
@@ -166,14 +167,14 @@ describe('recurring invoices follow the feature', () => {
 
 describe('prices', () => {
   it('the platform sets a price, shops see it, and a request keeps the price it was made at', async () => {
-    const put = await sa.put('/api/platform/features/prices').send({ prices: [{ feature: 'pos', level: 'standard', monthly: 250 }] });
+    const put = await sa.put('/api/platform/features/prices').send({ prices: [{ feature: 'recurring', level: 'standard', monthly: 250 }] });
     expect(put.status).toBe(200);
-    expect(put.body.find((p: { feature: string }) => p.feature === 'pos')).toMatchObject({ monthly: 250, yearly: 2500, custom: true });
-    const pos = (await basic.get('/api/shop/features')).body.features.find((f: { key: string }) => f.key === 'pos');
-    expect(pos.levels[0].monthly).toBe(250);
-    await basic.post('/api/shop/features/pos/request').send({ level: 'standard' });
-    await sa.put('/api/platform/features/prices').send({ prices: [{ feature: 'pos', level: 'standard', monthly: 300 }] });
-    const r = (await sa.get('/api/platform/features')).body.requests.find((x: { shopId: string; feature: string }) => x.shopId === basicId && x.feature === 'pos');
+    expect(put.body.find((p: { feature: string }) => p.feature === 'recurring')).toMatchObject({ monthly: 250, yearly: 2500, custom: true });
+    const rec = (await basic.get('/api/shop/features')).body.features.find((f: { key: string }) => f.key === 'recurring');
+    expect(rec.levels[0].monthly).toBe(250);
+    await basic.post('/api/shop/features/recurring/request').send({ level: 'standard' });
+    await sa.put('/api/platform/features/prices').send({ prices: [{ feature: 'recurring', level: 'standard', monthly: 300 }] });
+    const r = (await sa.get('/api/platform/features')).body.requests.find((x: { shopId: string; feature: string }) => x.shopId === basicId && x.feature === 'recurring');
     expect(r.monthlyPrice).toBe(250);
   });
 });
@@ -188,8 +189,8 @@ describe('new shops', () => {
   });
 
   it('get the chosen features until the licence ends', async () => {
-    const { id, owner } = await newShop('chosen@shop.in', ['pos', 'purchases']);
-    expect(owner.me.shop.features).toEqual({ pos: 'standard', purchases: 'standard' });
+    const { id, owner } = await newShop('chosen@shop.in', ['recurring', 'purchases']);
+    expect(owner.me.shop.features).toEqual({ recurring: 'standard', purchases: 'standard' });
     const [row] = await query("SELECT max(f.ends_on) = s.license_end AS same FROM shop_features f JOIN shops s ON s.id = f.shop_id WHERE f.shop_id = $1 GROUP BY s.license_end", [id]);
     expect(row.same).toBe(true);
   });

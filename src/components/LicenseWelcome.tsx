@@ -7,7 +7,7 @@ import { useShopUser } from '@/context/AuthContext';
 import '@/styles/license.css';
 
 /** Everything every licence includes, whatever add-ons come with it. */
-export const CORE_INCLUDES = ['GST invoices, bill of supply and credit notes', 'Customers, payments received and dues', 'Items, stock and low-stock alerts', 'Sales, profit and GST reports (GSTR-1, GSTR-3B)', 'Banking and cash', 'WhatsApp sharing, UPI QR and printing', 'Staff logins with roles'];
+export const CORE_INCLUDES = ['GST invoices, bill of supply and credit notes', 'Counter billing (POS) with barcode scanner and thermal receipts', 'Customers, payments received and dues', 'Items, stock and low-stock alerts', 'Sales, profit and GST reports (GSTR-1, GSTR-3B)', 'Banking and cash', 'WhatsApp sharing, UPI QR and printing', 'Staff logins with roles'];
 
 export const licenseOf = (me: ReturnType<typeof useShopUser>): LicenseInfo => ({
   shopId: me.shop.id, shopName: me.shop.name, planId: me.shop.planId, planName: me.shop.planName, licenseStart: me.shop.licenseStart, licenseEnd: me.shop.licenseEnd,

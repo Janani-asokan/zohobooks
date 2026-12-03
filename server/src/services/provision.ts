@@ -44,6 +44,8 @@ export interface NewShop {
 }
 
 export const FEATURE_TRIAL_DAYS = 14;
+/** Tried by every new shop whatever its trade (on top of the trade's own add-ons). */
+export const TRIAL_FOR_EVERY_TRADE = ['attendance'];
 
 /**
  * Creates the shop record (platform), its isolated workspace (tenant rows) and the owner login —
@@ -73,7 +75,7 @@ export async function provisionShop(req: Request | null, s: NewShop) {
     const features = s.features ?? 'trial';
     const template = s.businessType ? templateByKey(s.businessType) : undefined;
     if (s.businessType && !template) throw badRequest('Unknown business type');
-    if (features === 'trial') await grantTrial(db, shop.id, FEATURE_TRIAL_DAYS, by, template?.features);
+    if (features === 'trial') await grantTrial(db, shop.id, FEATURE_TRIAL_DAYS, by, template ? [...template.features, ...TRIAL_FOR_EVERY_TRADE] : undefined);
     else {
       const keys = features === 'all' ? FEATURES.filter((f) => f.available && !f.retired && !f.capacity).map((f) => f.key) : features;
       for (const key of keys) {
