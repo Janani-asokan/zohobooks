@@ -232,3 +232,4 @@
   .lx-banner { font-size: 13px; padding: 8px 40px 8px 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .lx-progress { animation: none; width: 100%; } .lx *, .lx *::before { transition: none !important; } }
+.lx-foot .lx-apps a, .lx-foot .lx-apps button { color: rgba(255, 255, 255, .85) !important; }

@@ -2,7 +2,7 @@ import { openHelpDesk } from '@/components/PublicHelp';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight, BarChart3, Barcode, Check, ChevronDown, CloudUpload, Cloudy, FileText, Globe2, Headset, Lock, Mic, Play,
+  ArrowRight, BarChart3, Barcode, Check, ChevronDown, Cloudy, FileText, Globe2, Headset, Lock, Mic, Play,
   RefreshCw, ShieldCheck, Smile, Sparkles, TrendingUp, Users, Wallet, X, Zap, type LucideIcon,
 } from 'lucide-react';
 import { AppDownloads } from '@/components/AppDownloads';
@@ -118,7 +118,7 @@ export default function Landing() {
               <div className="lx-assure"><span>No credit card required</span><span>Free 14-day trial</span><span>Setup in minutes</span></div>
               <div className="lx-apps"><AppDownloads variant="hero" /></div>
             </div>
-            <img className="lx-hero-img" src="/landing/hero-office.webp" width={911} height={643} alt="A shop owner checking sales on Corpus360 Lite" fetchPriority="high" />
+            <img className="lx-hero-img" src="/landing/hero-office.webp" width={911} height={643} alt="A shop owner checking sales on Corpus360 Lite" {...{ fetchpriority: "high" }} />
           </div>
         </section>
 
@@ -270,7 +270,7 @@ export default function Landing() {
             {!allFaq && <div className="lx-center"><button type="button" className="lx-btn lx-btn-ghost" onClick={() => setAllFaq(true)}>View more FAQs <ChevronDown size={16} /></button></div>}
             <div className="lx-center lx-final">
               <Link to="/signup" className="lx-btn lx-btn-orange">Start free trial <ArrowRight size={17} /></Link>
-              <button type="button" className="lx-btn lx-btn-ghost" onClick={openHelpDesk}><CloudUpload size={15} /> Talk to our team</button>
+              <button type="button" className="lx-btn lx-btn-ghost" onClick={openHelpDesk}><Headset size={15} /> Talk to our team</button>
             </div>
           </div>
         </section>
