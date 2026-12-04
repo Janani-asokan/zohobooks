@@ -79,6 +79,17 @@ function createWindow() {
   win.webContents.on('did-fail-load', (_e, code, _desc, url, isMain) => {
     if (isMain && code !== -3 && isOurs(url)) showOffline();
   });
+  // Our address showing a page that isn't Corpus360 (the domain briefly pointed elsewhere, or an old cached copy):
+  // clear the cached pages once and load it fresh. Unsent offline bills (local storage) are kept.
+  let healed = false;
+  win.webContents.on('did-finish-load', async () => {
+    const url = win.webContents.getURL();
+    if (healed || !isOurs(url)) return;
+    try {
+      const ours = await win.webContents.executeJavaScript("!!document.querySelector('meta[name=\"corpus360\"]')");
+      if (!ours) { healed = true; await freshStart(); }
+    } catch { /* page still loading */ }
+  });
 
   // Right-click: cut, copy, paste and spelling suggestions (Electron has no menu of its own).
   win.webContents.on('context-menu', (_e, p) => {
@@ -98,6 +109,15 @@ function createWindow() {
   });
 
   win.loadURL(SITE + '/app');
+}
+
+/** Clears cached pages, the service worker and remembered addresses, then reloads. Unsent offline bills stay. */
+async function freshStart() {
+  const ses = session.defaultSession;
+  await ses.clearCache();
+  await ses.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] });
+  await ses.clearHostResolverCache();
+  if (win) win.loadURL(SITE + '/app');
 }
 
 app.whenReady().then(() => {
@@ -125,7 +145,7 @@ app.whenReady().then(() => {
     { label: 'View', submenu: [
       { label: 'Back', accelerator: 'Alt+Left', click: () => win && win.webContents.navigationHistory.canGoBack() && win.webContents.navigationHistory.goBack() },
       { label: 'Forward', accelerator: 'Alt+Right', click: () => win && win.webContents.navigationHistory.canGoForward() && win.webContents.navigationHistory.goForward() },
-      { role: 'reload' }, { type: 'separator' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+      { role: 'reload' }, { label: 'Clear cache and reload', accelerator: 'Ctrl+Shift+R', click: () => void freshStart() }, { type: 'separator' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Help', submenu: [{ label: 'Customer support', click: go('/app/support') }, { label: 'Open in browser', click: () => shell.openExternal(win ? (isOurs(win.webContents.getURL()) ? win.webContents.getURL() : SITE) : SITE) }, { type: 'separator' }, { label: `About CorpusLite ${app.getVersion()}`, click: () => dialog.showMessageBox(win, { message: `CorpusLite ${app.getVersion()}`, detail: 'GST billing by Corpus360.\nThe app always opens the latest version of corpus360lite.com.' }) }] },
   ]));
 
