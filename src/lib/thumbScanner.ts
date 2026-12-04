@@ -65,9 +65,19 @@ export const keyboardDriver: ThumbDriver = {
  * template; the kiosk matches it against the shop's enrolled templates with the same service, so no fingerprint image
  * is ever stored or sent.
  */
-const MANTRA = 'http://localhost:8004/mfs100/';
+const MANTRA_BASES = ['http://localhost:8004/mfs100/', 'https://localhost:8003/mfs100/', 'http://127.0.0.1:8004/mfs100/'];
+let mantraBase: string | null = null;
+/** The address of Mantra's client service on this PC (it differs by version); found once, then remembered. */
+async function findMantra(): Promise<string> {
+  if (mantraBase) return mantraBase;
+  for (const b of MANTRA_BASES) {
+    try { await fetch(b + 'info', { signal: AbortSignal.timeout(3000) }); mantraBase = b; return b; } catch { /* next */ }
+  }
+  throw new Error('not found');
+}
 async function mantra<T>(path: string, body?: object, timeoutMs = 20_000): Promise<T> {
-  const r = await fetch(MANTRA + path, {
+  const base = await findMantra();
+  const r = await fetch(base + path, {
     method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json; charset=utf-8' } : {},
     body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
   });
@@ -95,6 +105,7 @@ export const mantraDriver: ThumbDriver = {
           }
         } catch {
           if (stopped) return;
+          mantraBase = null;
           if (++failures === 1 || failures % 10 === 0) onError(`Can’t reach the scanner. ${mantraDriver.setup}`);
           await new Promise((res) => setTimeout(res, 5000));
         }
