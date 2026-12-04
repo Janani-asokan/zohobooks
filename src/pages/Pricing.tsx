@@ -1,0 +1,89 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowRight, Check, Crown, Headset, Sparkles } from 'lucide-react';
+import { api } from '@/api/client';
+import { openHelpDesk } from '@/components/PublicHelp';
+import { LxFooter, LxHeader } from './LandingChrome';
+import '@/styles/landing-lx.css';
+
+type Plan = { id: string; name: string; pricePerYear: number; trialDays: number | null; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null };
+type Addon = { key: string; name: string; summary: string; capacity: boolean; levels: Array<{ key: string; name: string; monthly: number | null }> };
+const inr = (n: number) => n.toLocaleString('en-IN');
+const CORE = ['GST invoices, credit notes and bill of supply', 'Counter billing (POS) with barcode scanner', 'Items, stock and low-stock alerts', 'Customers, payments and dues', 'GSTR-1, GSTR-3B, P&L and balance sheet', 'WhatsApp sharing with UPI QR', 'Works offline; Android and Windows apps'];
+
+/** Pricing: the plans and add-on prices the platform really charges (Super admin → Plans and Features). */
+export default function Pricing() {
+  const q = useQuery({ queryKey: ['public-pricing'], queryFn: () => api.get<{ plans: Plan[]; addons: Addon[] }>('/public/pricing'), staleTime: 5 * 60_000 });
+  const [yearly, setYearly] = useState(true);
+  useEffect(() => { document.title = 'Pricing — Corpus360Lite'; if (window.location.hash === '#addons') setTimeout(() => document.getElementById('addons')?.scrollIntoView(), 300); }, []);
+  const plans = q.data?.plans ?? [];
+  const paid = plans.filter((p) => !p.trialDays);
+  const trial = plans.find((p) => p.trialDays);
+  const popular = paid[0]?.id;
+  return (
+    <div className="lx">
+      <LxHeader />
+      <main>
+        <section className="lx-sec lx-pricing">
+          <div className="lx-wrap">
+            <div className="lx-head"><span className="lx-chip"><Sparkles size={13} /> Simple, transparent pricing</span><h1>Plans that <span className="lx-blue">grow</span> with your business</h1>
+              <p>Every plan includes the full core billing. Start with a free {trial?.trialDays ?? 14}-day trial of every feature — no card needed.</p>
+              <div className="lx-toggle" role="group" aria-label="Billing period"><button className={!yearly ? 'on' : ''} onClick={() => setYearly(false)}>Monthly</button><button className={yearly ? 'on' : ''} onClick={() => setYearly(true)}>Yearly</button></div>
+            </div>
+            {q.isLoading && <div className="lx-plans">{[0, 1, 2].map((i) => <div key={i} className="lx-plan lx-skel" />)}</div>}
+            <div className="lx-plans">
+              {trial && (
+                <div className="lx-plan">
+                  <h3>{trial.name}</h3><p className="lx-plan-sub">Try everything, free.</p>
+                  <div className="lx-price"><b>₹0</b><span>for {trial.trialDays} days</span></div>
+                  <Link to="/signup" className="lx-btn lx-btn-blue lx-block">Sign up for free</Link>
+                  <ul className="lx-checks">
+                    <li><Check size={14} /> Every feature and add-on</li>
+                    <li><Check size={14} /> {trial.maxUsers} users · {trial.maxBranches} branch{trial.maxBranches > 1 ? 'es' : ''}</li>
+                    {trial.maxInvoicesPerMonth && <li><Check size={14} /> Up to {trial.maxInvoicesPerMonth} invoices a month</li>}
+                    <li><Check size={14} /> Free setup help</li>
+                  </ul>
+                </div>
+              )}
+              {paid.map((p) => {
+                const monthly = Math.round(p.pricePerYear / 12);
+                return (
+                  <div key={p.id} className={`lx-plan ${p.id === popular ? 'pop' : ''}`}>
+                    {p.id === popular && <span className="lx-pop">Most popular</span>}
+                    <h3><Crown size={18} /> {p.name}</h3><p className="lx-plan-sub">{p.id === popular ? 'For a growing shop.' : 'For bigger businesses and chains.'}</p>
+                    <div className="lx-price">{yearly ? <><b>₹{inr(p.pricePerYear)}</b><span>/year</span></> : <><b>₹{inr(monthly)}</b><span>/month, billed yearly</span></>}</div>
+                    <Link to="/signup" className={`lx-btn ${p.id === popular ? 'lx-btn-orange' : 'lx-btn-blue'} lx-block`}>Start free trial</Link>
+                    <ul className="lx-checks">
+                      <li><Check size={14} /> {p.maxUsers} users · {p.maxBranches} branch{p.maxBranches > 1 ? 'es' : ''}</li>
+                      <li><Check size={14} /> {p.maxInvoicesPerMonth ? `Up to ${p.maxInvoicesPerMonth} invoices a month` : 'Unlimited invoices'}</li>
+                      {CORE.map((c) => <li key={c}><Check size={14} /> {c}</li>)}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="lx-addons" id="addons">
+              <h2>Add-ons <span className="lx-blue">you choose</span></h2>
+              <p>Turn on only what your shop needs, from Settings → Features. Prices per month; pay yearly and get two months free.</p>
+              <div className="lx-addon-grid">
+                {(q.data?.addons ?? []).filter((a) => !a.capacity).map((a) => {
+                  const prices = a.levels.map((l) => l.monthly).filter((m): m is number => m != null && m > 0);
+                  const from = prices.length ? Math.min(...prices) : null;
+                  return (
+                    <div key={a.key} className="lx-addon"><b>{a.name}</b><p>{a.summary}</p><span>{from != null ? `${a.levels.length > 1 ? 'from ' : ''}₹${inr(from)}/month` : 'Included'}</span></div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="lx-cta-band">
+              <div><h3>Not sure which plan fits?</h3><p>Talk to our team — we’ll suggest the right plan and set up your shop for free.</p></div>
+              <div className="lx-cta-row"><button type="button" className="lx-btn lx-btn-white" onClick={openHelpDesk}><Headset size={15} /> Talk to sales</button><Link to="/signup" className="lx-btn lx-btn-orange">Start free trial <ArrowRight size={16} /></Link></div>
+            </div>
+          </div>
+        </section>
+      </main>
+      <LxFooter />
+    </div>
+  );
+}

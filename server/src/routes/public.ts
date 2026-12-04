@@ -1,4 +1,6 @@
 import { appsInfo } from '../services/appDownloads';
+import { priceList } from '../services/features';
+import { FEATURES } from '../../../shared/features';
 import { Router } from 'express';
 import { rateLimit } from '../auth';
 import { query, withTenant } from '../db';
@@ -84,6 +86,19 @@ publicRouter.get(
  * nothing is saved.
  */
 /** Apps to download from the website (landing page buttons). */
+/** Plans and add-on prices for the public Pricing page (no shop data). */
+publicRouter.get('/pricing', h(async (_req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  const plans = (await query('SELECT id, name, price_per_year, trial_days, max_users, max_branches, max_invoices_per_month FROM plans ORDER BY sort'))
+    .map((p) => ({ id: p.id, name: p.name, pricePerYear: Number(p.price_per_year), trialDays: p.trial_days, maxUsers: p.max_users, maxBranches: p.max_branches, maxInvoicesPerMonth: p.max_invoices_per_month }));
+  const prices = await priceList();
+  const addons = FEATURES.filter((f) => f.available && !f.retired).map((f) => ({
+    key: f.key, name: f.name, summary: f.summary, capacity: !!f.capacity,
+    levels: f.levels.map((l) => ({ key: l.key, name: l.name, monthly: prices.find((p) => p.feature === f.key && p.level === l.key)?.monthly ?? f.defaultMonthly[l.key] ?? null })),
+  }));
+  res.json({ plans, addons });
+}));
+
 publicRouter.get('/apps', h(async (_req, res) => { res.setHeader('Cache-Control', 'public, max-age=300'); res.json(await appsInfo()); }));
 
 publicRouter.post(

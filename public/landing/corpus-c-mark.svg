@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="603 128 483 474" role="img" aria-label="Corpus360Lite logo mark"><title>Corpus360Lite</title><defs>
+<linearGradient id="a" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#72eaff"/><stop offset=".45" stop-color="#039fe5"/><stop offset="1" stop-color="#00347d"/></linearGradient>
+<linearGradient id="b" x2=".9" y2=".8"><stop stop-color="#0069af"/><stop offset=".5" stop-color="#001947"/><stop offset="1" stop-color="#00aff5"/></linearGradient>
+<linearGradient id="c" x2=".7" y2="1"><stop stop-color="#00509c"/><stop offset="1" stop-color="#001641"/></linearGradient>
+<linearGradient id="e" x2=".55" y2="1"><stop stop-color="#a2efff"/><stop offset=".6" stop-color="#24baf9"/><stop offset="1" stop-color="#0075bf"/></linearGradient>
+</defs>
+<path fill="url(#a)" d="M1051 251C1031 187 950 138 858 140C731 140 627 241 627 367C627 491 722 591 855 591C934 591 1000 557 1043 495C1076 443 1022 394 978 422C961 433 954 446 941 454C888 493 815 487 768 444C715 396 726 321 776 277C831 227 903 234 957 282C1014 333 1063 286 1051 251Z"/>
+<path fill="url(#b)" d="M729 380C713 330 741 263 792 227C863 177 980 179 1044 237C1068 270 1041 306 1007 305C977 305 963 286 936 268C886 232 826 234 781 271C746 298 730 336 736 381Z"/>
+<path fill="url(#a)" d="M733 377C706 326 708 276 734 223C761 172 811 144 856 141C926 138 1001 173 1042 234C976 177 877 181 805 216C756 241 719 302 733 377Z"/>
+<path fill="url(#c)" d="M628 339C635 422 705 482 798 487C861 490 913 474 950 446C914 507 851 546 778 544C683 540 613 460 628 339Z"/>
+<path fill="url(#e)" d="M681 510C736 558 813 569 876 537C910 519 935 483 952 447C970 412 1006 405 1031 423C1056 439 1060 468 1043 495C1000 558 931 592 855 591C786 591 723 561 681 510Z"/>
+</svg>
