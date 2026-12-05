@@ -3,11 +3,11 @@ const WORD_D = 'M30.42 1.12L30.42 1.12Q22.46 1.12 16.60-2.42Q10.74-5.96 7.54-12.
 export const WORD_VIEW = { w: 493.58, h: 94.14, tx: -4.35, ty: 73.73 };
 export const MARK_PATHS = ["M20.21 9.80 A8.5 8.5 0 1 1 14.20 3.79","M7.6 11.6 11.4 15.4 21 5.8"];
 
-/** The ring mark: an open ring and a rising tick. Single colour (currentColor). */
+/** The ring mark: an open ring (navy, or the text colour) and a rising tick in emerald. */
 export function BrandMark({ size = 20, stroke = 2.6, title = 'Corpus360' }: { size?: number; stroke?: number; title?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={title} style={{ flexShrink: 0 }}>
-      {MARK_PATHS.map((p) => <path key={p} d={p} fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="butt" strokeLinejoin="miter" />)}
+      {MARK_PATHS.map((p, i) => <path key={p} d={p} fill="none" stroke={i === 1 ? 'var(--emerald, #15966a)' : 'currentColor'} strokeWidth={stroke} strokeLinecap="butt" strokeLinejoin="miter" />)}
     </svg>
   );
 }

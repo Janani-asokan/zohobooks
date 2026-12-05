@@ -418,3 +418,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .google-btn { width: 100%; }
 .or-line { display: flex; align-items: center; gap: 10px; color: var(--ink-500); font-size: var(--fs-12); margin: 2px 0; }
 .or-line::before, .or-line::after { content: ''; flex: 1; height: 1px; background: var(--ink-100); }
+/* Sign-in / sign-up: Google, then Email | Mobile OTP */
+.auth-methods { display: grid; gap: 12px; margin-bottom: 6px; }
+.auth-switch { display: flex; width: 100%; margin: 4px 0 16px; }
+.auth-switch button { flex: 1; height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }

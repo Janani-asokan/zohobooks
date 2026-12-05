@@ -89,6 +89,10 @@ describe('sign-up confirms the mobile by SMS when OTP is on', () => {
     expect(ok.status, JSON.stringify(ok.body)).toBe(201);
     const [u] = await query("SELECT phone FROM users WHERE email = 'sms.owner@shop.in'");
     expect(u.phone).toBe('9700022233');
+    // Mobile sign-up needs no password when SMS codes are on.
+    msg91();
+    const nopw = await post(request.agent(app), '/api/auth/signup', { ...form, email: 'mobile.only@shop.in', phone: '9700099911' });
+    expect(nopw.status, JSON.stringify(nopw.body)).toBe(202);
     // The same mobile can't start a second shop.
     expect((await post(request.agent(app), '/api/auth/signup', { ...form, email: 'again@shop.in', phone: '9700022233', password: 'Strong123' })).status).toBe(409);
   });

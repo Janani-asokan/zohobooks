@@ -128,6 +128,19 @@ export default function Login() {
       <h1>{t('login.title')}</h1>
       <p className="lead">{mode === 'otp' && otpOn ? 'We’ll send a 6-digit code by SMS to the mobile number on your login.' : t('login.lead')}</p>
 
+      {/* Three ways in: Google, email and password, or a code by SMS. */}
+      {google.on && (
+        <div className="auth-methods">
+          <GoogleButton clientId={google.clientId} text="signin_with" onCredential={(c) => void withGoogle(c)} />
+          <div className="or-line">or</div>
+        </div>
+      )}
+      {otpOn && (
+        <div className="segmented auth-switch" role="tablist" aria-label="Sign-in method">
+          <button type="button" role="tab" aria-selected={mode === 'email'} className={mode === 'email' ? 'active' : ''} onClick={() => { setError(''); setMode('email'); }}><Mail size={15} /> Email</button>
+          <button type="button" role="tab" aria-selected={mode === 'otp'} className={mode === 'otp' ? 'active' : ''} onClick={() => { setError(''); setMode('otp'); }}><Smartphone size={15} /> Mobile OTP</button>
+        </div>
+      )}
       {mode === 'otp' && otpOn ? (
         <OtpSignIn remember={remember} onUseEmail={() => setMode('email')} onSignedIn={async (p, o, r) => { const m = await loginWithOtp(p, o, r); signedIn(m); return m; }} />
       ) : (
@@ -164,13 +177,6 @@ export default function Login() {
           {loading ? <><Loader2 size={18} className="spin" /> {t('login.signingIn')}</> : <>{t('login.submit')} <ArrowRight size={18} /></>}
         </button>
         {slowLogin && <p className="small muted" role="status" style={{ textAlign: 'center', margin: 0 }}>Signing in is taking longer than usual. Check your internet connection.</p>}
-        {(google.on || otpOn) && <div className="or-line">or</div>}
-        {google.on && <GoogleButton clientId={google.clientId} text="signin_with" onCredential={(c) => void withGoogle(c)} />}
-        {otpOn && (
-          <button type="button" className="btn btn-secondary btn-block" onClick={() => { setError(''); setMode('otp'); }}>
-            <Smartphone size={17} /> Sign in with mobile OTP
-          </button>
-        )}
         <p className="small muted" style={{ textAlign: 'center', margin: 0 }}>New to Corpus360? <Link to="/signup" style={{ fontWeight: 600 }}>Create your shop, free</Link></p>
       </form>
       )}

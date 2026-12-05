@@ -1,12 +1,12 @@
-/* Public landing + pricing (Corpus360Lite design): blue, Roboto, clean cards. Everything is scoped under .lx. */
-/* Roboto is added by LandingChrome (a <link>, so it doesn't block the rest of the app's CSS). */
+/* Pricing page parts (lx-*), coloured only through the brand tokens; header and footer come from site.css. */
 
 .lx {
-  --lx-blue: #2874f0; --lx-blue-d: #1a5fd0; --lx-navy: #172338; --lx-ink: #1c2434; --lx-sub: #5b6577; --lx-line: #e3e8f0;
-  --lx-bg: #f1f3f6; --lx-ice: #f5f8fe; --lx-orange: #c2410c; --lx-yellow: #ffd60a;
-  font-family: Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--lx-ink); background: var(--lx-bg); min-height: 100vh; overflow-x: hidden;
+  /* Mapped onto the brand tokens (tokens.css): emerald actions, navy headings, slate text. */
+  --lx-blue: var(--accent); --lx-blue-d: var(--accent-hover); --lx-navy: var(--navy); --lx-ink: var(--navy); --lx-sub: var(--slate); --lx-line: var(--border);
+  --lx-bg: var(--white, #fff); --lx-ice: var(--light-grey); --lx-orange: var(--accent); --lx-yellow: #f5c542;
+  font-family: var(--font); color: var(--slate); background: var(--lx-bg); min-height: 100vh; overflow-x: hidden;
 }
-.lx h1, .lx h2, .lx h3, .lx h4 { font-family: Roboto, system-ui, sans-serif; color: var(--lx-ink); letter-spacing: -.01em; }
+.lx h1, .lx h2, .lx h3, .lx h4 { font-family: var(--font); color: var(--lx-ink); letter-spacing: -.01em; }
 .lx a { text-decoration: none; }
 .lx-wrap { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
 .lx-narrow { max-width: 860px; }
@@ -43,10 +43,10 @@
 .lx-burger { display: none; margin-left: auto; background: none; border: 0; color: #fff; padding: 8px; cursor: pointer; }
 
 /* Buttons */
-.lx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 24px; border-radius: 4px; font-weight: 700; font-size: 15px; text-transform: uppercase; letter-spacing: .02em; border: 1px solid transparent; cursor: pointer; transition: transform .15s, box-shadow .15s, background .15s; white-space: nowrap; font-family: inherit; }
+.lx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 24px; border-radius: 8px; font-weight: 600; font-size: 15px;  border: 1px solid transparent; cursor: pointer; transition: transform .15s, box-shadow .15s, background .15s; white-space: nowrap; font-family: inherit; }
 .lx-btn:hover { transform: translateY(-1px); }
-.lx-btn-orange { background: var(--lx-orange); color: #fff; box-shadow: 0 8px 18px rgba(194, 65, 12, .28); }
-.lx-btn-orange:hover { color: #fff; background: #ad3a0b; }
+.lx-btn-orange { background: var(--lx-orange); color: #fff;  }
+.lx-btn-orange:hover { color: #fff; background: var(--accent-hover); }
 .lx-btn-blue { background: var(--lx-blue); color: #fff; }
 .lx-btn-blue:hover { color: #fff; background: var(--lx-blue-d); }
 .lx-btn-ghost { background: #fff; color: var(--lx-blue); border-color: var(--lx-line); }

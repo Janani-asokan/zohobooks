@@ -359,7 +359,9 @@ authRouter.post(
     const b = parse(signupBody, req.body);
     if (b.website) throw new HttpError(400, 'Could not create the account', 'rejected');
     const google = b.googleCredential ? await googleUser(b.googleCredential) : null;
-    if (!google && !b.password) throw badRequest(PASSWORD_RULE, { password: PASSWORD_RULE });
+    const smsOn = !!(await otpSettings())?.enabled;
+    // A password is optional when signing up with Google or with the mobile (SMS code); they sign in the same way.
+    if (!google && !b.password && !smsOn) throw badRequest(PASSWORD_RULE, { password: PASSWORD_RULE });
     const email = google ? google.email : b.email.toLowerCase();
     if (await emailTaken(email)) throw new HttpError(409, 'An account with this email already exists. Sign in, or use “Forgot password”.', 'email_taken');
     if (b.businessType && !BUSINESS_TEMPLATES.some((t) => t.key === b.businessType)) throw new HttpError(400, 'Choose a business type from the list', 'bad_request');

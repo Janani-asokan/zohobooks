@@ -91,7 +91,7 @@ export default function ScannerCheck() {
           {busy ? <Loader2 size={64} className="spin" /> : <Fingerprint size={64} />}
           <p style={{ fontSize: 18 }}>{prompt ? <strong>👉 {prompt}</strong> : 'Plug in the scanner, then press Start. You’ll be asked to place a thumb three times.'}</p>
           <button className="kiosk-enrol" style={{ display: 'inline-block', width: 'auto' }} disabled={busy} onClick={() => void run()}>
-            <span style={{ display: 'inline-block', background: '#fff', color: '#0b3d40', borderRadius: 12, padding: '12px 26px', fontWeight: 700 }}>{busy ? 'Checking…' : 'Start check'}</span>
+            <span style={{ display: 'inline-block', background: '#fff', color: '#142d4e', borderRadius: 12, padding: '12px 26px', fontWeight: 700 }}>{busy ? 'Checking…' : 'Start check'}</span>
           </button>
         </div>
         <div style={{ textAlign: 'left', marginTop: 18, fontSize: 15, lineHeight: 1.6 }}>

@@ -53,7 +53,7 @@
   .btn:active:not(:disabled) { transform: scale(.98); }
   .btn-primary { background: var(--accent-grad); color: var(--accent-ink); box-shadow: var(--shadow-rose); }
   .btn-primary::after { display: none; }
-  .btn-primary:hover:not(:disabled) { background: var(--accent-grad); filter: brightness(1.18); transform: none; box-shadow: 0 10px 24px rgba(1, 110, 115, .30); }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-grad); filter: brightness(1.18); transform: none; box-shadow: 0 10px 24px rgba(17, 122, 87, .30); }
   .btn-primary:active:not(:disabled) { transform: scale(.98); filter: brightness(1.05); }
   .qc-btn { background: var(--accent-grad); box-shadow: var(--shadow-rose); }
   .qc-btn:hover { background: var(--accent-grad); filter: brightness(1.18); transform: none; }
@@ -97,7 +97,7 @@
   /* "Sent" and other in-progress states: warm and neutral (waiting, not wrong), never red like Overdue. */
   .badge-blue { background: #e6eeec; color: #3f5556; }
 
-  ::selection { background: rgba(1, 143, 150, .20); color: var(--ink-900); }
+  ::selection { background: rgba(21, 150, 106, .20); color: var(--ink-900); }
 }
 
 /* Dark mode: the rail stays the darkest surface, and light teal becomes the action colour. */

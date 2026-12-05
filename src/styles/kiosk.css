@@ -1,6 +1,6 @@
 /* Attendance kiosk: full screen, readable from a step away, on a tablet or a PC by the door. */
 .kiosk h1, .kiosk h2, .kiosk strong { color: #fff; }
-.kiosk { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--brand-900, #0b3d40); color: #fff; transition: background .25s; font-size: 18px; }
+.kiosk { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--brand-900, #142d4e); color: #fff; transition: background .25s; font-size: 18px; }
 .kiosk.is-ok { background: #116b47; }
 .kiosk.is-out { background: #23507a; }
 .kiosk.is-bad { background: #8a2c2c; }
@@ -16,7 +16,7 @@
 .kiosk-link { background: none; border: 0; color: #fff; text-decoration: underline; font: inherit; cursor: pointer; padding: 6px; display: inline-flex; align-items: center; }
 .kiosk-enrol { display: flex; gap: 10px; width: 100%; flex-wrap: wrap; }
 .kiosk-enrol input { flex: 1; min-width: 200px; height: 46px; border-radius: 12px; border: 0; padding: 0 14px; font-size: 20px; letter-spacing: 4px; }
-.kiosk-enrol button[type=submit] { height: 46px; padding: 0 22px; border-radius: 12px; border: 0; background: #fff; color: var(--brand-900, #0b3d40); font-weight: 700; font-size: 17px; }
+.kiosk-enrol button[type=submit] { height: 46px; padding: 0 22px; border-radius: 12px; border: 0; background: #fff; color: var(--brand-900, #142d4e); font-weight: 700; font-size: 17px; }
 .kiosk-err { color: #ffd7d7; font-size: 16px !important; }
 .kiosk-setup { align-items: center; justify-content: center; text-align: center; padding: 30px; gap: 10px; }
 .kiosk-setup p { max-width: 560px; opacity: .9; }

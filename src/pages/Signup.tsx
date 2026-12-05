@@ -42,6 +42,8 @@ export default function Signup() {
     return g ? { ...g, at: Date.now() } : null;
   });
   const [f, setF] = useState(() => (google ? { ...blank, email: google.email, ownerName: google.name } : blank));
+  // Email + password, or mobile number + SMS code (no password needed); Google is the third way, above.
+  const [method, setMethod] = useState<'email' | 'mobile'>('email');
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,7 +66,7 @@ export default function Signup() {
     ownerName: f.ownerName.trim().length < 2 ? 'Enter your name' : '',
     email: !google && !EMAIL_RE.test(f.email.trim()) ? 'Enter a valid email address' : '',
     phone: f.phone.replace(/\D/g, '').length < 10 ? 'Enter a valid 10-digit mobile number' : '',
-    password: !google && !isStrongPassword(f.password) ? PASSWORD_RULE : '',
+    password: !google && !(method === 'mobile' && info.data?.verifyPhone) && !isStrongPassword(f.password) ? PASSWORD_RULE : '',
   };
   const e = (k: keyof typeof errs) => (touched ? errs[k] : '');
   const needsCode = !!info.data?.verifyPhone || (!!info.data?.verifyEmail && !google);
@@ -78,7 +80,7 @@ export default function Signup() {
     try {
       const body = google
         ? { ...f, password: undefined, email: google.email, googleCredential: google.credential, shopName: f.shopName.trim(), ownerName: f.ownerName.trim() }
-        : { ...f, shopName: f.shopName.trim(), ownerName: f.ownerName.trim(), email: f.email.trim() };
+        : { ...f, password: method === 'mobile' && info.data?.verifyPhone && !f.password ? undefined : f.password, shopName: f.shopName.trim(), ownerName: f.ownerName.trim(), email: f.email.trim() };
       const r = await api.post<(Me & { token?: string }) | Pending>('/auth/signup', body);
       if ('verify' in r && r.verify) { setPending(r); setCode(''); setWait(r.resendInSeconds); }
       else await finish(r as Me & { token?: string });
@@ -180,25 +182,37 @@ export default function Signup() {
           <div className="or-line">or fill in the form</div>
         </div>
       )}
+      {!google && info.data?.verifyPhone && (
+        <div className="segmented auth-switch" role="tablist" aria-label="Sign-up method">
+          <button type="button" role="tab" aria-selected={method === 'email'} className={method === 'email' ? 'active' : ''} onClick={() => setMethod('email')}><Mail size={15} /> Email</button>
+          <button type="button" role="tab" aria-selected={method === 'mobile'} className={method === 'mobile' ? 'active' : ''} onClick={() => setMethod('mobile')}><Phone size={15} /> Mobile OTP</button>
+        </div>
+      )}
       <form className="login-form" onSubmit={submit} noValidate>
+        {method === 'mobile' && !google && (
+          <Field label="Mobile number" required error={e('phone')} hint="We’ll send a 6-digit code by SMS. You can sign in with it later, no password needed.">
+            <div className="input-group"><span className="lead"><Phone size={16} /></span>
+              <input className={`input ${e('phone') ? 'invalid' : ''}`} type="tel" inputMode="tel" value={f.phone} onChange={(x) => set('phone')(x.target.value)} placeholder="98765 43210" autoComplete="tel" autoFocus style={{ height: 40 }} /></div>
+          </Field>
+        )}
         <Field label="Business name" required error={e('shopName')}>
           <div className="input-group"><span className="lead"><Store size={16} /></span>
-            <input className={`input ${e('shopName') ? 'invalid' : ''}`} value={f.shopName} onChange={(x) => set('shopName')(x.target.value)} placeholder="e.g. Aravind Computer Store" autoComplete="organization" autoFocus style={{ height: 40 }} /></div>
+            <input className={`input ${e('shopName') ? 'invalid' : ''}`} value={f.shopName} onChange={(x) => set('shopName')(x.target.value)} placeholder="e.g. Aravind Computer Store" autoComplete="organization" autoFocus={method !== 'mobile'} style={{ height: 40 }} /></div>
         </Field>
         <Field label="Your name" required error={e('ownerName')}>
           <div className="input-group"><span className="lead"><UserRound size={16} /></span>
             <input className={`input ${e('ownerName') ? 'invalid' : ''}`} value={f.ownerName} onChange={(x) => set('ownerName')(x.target.value)} placeholder="Full name" autoComplete="name" style={{ height: 40 }} /></div>
         </Field>
         <div className="form-grid">
-          <Field label="Email" required error={e('email')} hint={google ? <>From Google · <a href="#" onClick={(x) => { x.preventDefault(); setGoogle(null); setF((v) => ({ ...v, email: '' })); }}>use another email</a></> : undefined}>
+          <Field label={method === 'mobile' && !google ? 'Email (for invoices and receipts)' : 'Email'} required error={e('email')} hint={google ? <>From Google · <a href="#" onClick={(x) => { x.preventDefault(); setGoogle(null); setF((v) => ({ ...v, email: '' })); }}>use another email</a></> : undefined}>
             <div className="input-group"><span className="lead">{google ? <GoogleMark size={16} /> : <Mail size={16} />}</span>
               <input className={`input ${e('email') ? 'invalid' : ''}`} type="email" value={f.email} readOnly={!!google} onChange={(x) => set('email')(x.target.value)} placeholder="you@company.com" autoComplete="email" style={{ height: 40 }} /></div>
             {!google && <EmailFix value={f.email} onChange={(v) => set('email')(v)} />}
           </Field>
-          <Field label="Mobile number" required error={e('phone')} hint={info.data?.verifyPhone ? 'We’ll send a code by SMS' : undefined}>
+          {(method !== 'mobile' || google) && <Field label="Mobile number" required error={e('phone')} hint={info.data?.verifyPhone ? 'We’ll send a code by SMS' : undefined}>
             <div className="input-group"><span className="lead"><Phone size={16} /></span>
               <input className={`input ${e('phone') ? 'invalid' : ''}`} type="tel" inputMode="tel" value={f.phone} onChange={(x) => set('phone')(x.target.value)} placeholder="98765 43210" autoComplete="tel" style={{ height: 40 }} /></div>
-          </Field>
+          </Field>}
           <Field label="City">
             <div className="input-group"><span className="lead"><MapPin size={16} /></span>
               <input className="input" value={f.city} onChange={(x) => set('city')(x.target.value)} placeholder="e.g. Chennai" autoComplete="address-level2" style={{ height: 40 }} /></div>
@@ -209,7 +223,7 @@ export default function Signup() {
             </select>
           </Field>
         </div>
-        {!google && (
+        {!google && !(method === 'mobile' && info.data?.verifyPhone) && (
         <Field label="Password" required error={e('password')} hint={!e('password') ? PASSWORD_RULE : undefined}>
           <PasswordInput value={f.password} onChange={set('password')} invalid={!!e('password')} autoComplete="new-password" meter />
         </Field>

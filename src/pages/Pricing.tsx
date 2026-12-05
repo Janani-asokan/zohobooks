@@ -22,9 +22,9 @@ export default function Pricing() {
   const trial = plans.find((p) => p.trialDays);
   const popular = paid[0]?.id;
   return (
-    <div className="lx">
+    <div className="lx st">
       <LxHeader />
-      <main>
+      <main id="main">
         <section className="lx-sec lx-pricing">
           <div className="lx-wrap">
             <div className="lx-head"><span className="lx-chip"><Sparkles size={13} /> Simple, transparent pricing</span><h1>Plans that <span className="lx-blue">grow</span> with your business</h1>

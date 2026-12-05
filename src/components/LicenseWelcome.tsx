@@ -29,7 +29,7 @@ export function LicenseIncludes({ l }: { l: LicenseInfo }) {
   );
 }
 
-const COLORS = ['#0f5a5e', '#1f8a86', '#f2b84b', '#e2725b', '#7c9a6d', '#c9a24b'];
+const COLORS = ['#1d3c66', '#1f8a86', '#f2b84b', '#e2725b', '#7c9a6d', '#c9a24b'];
 
 /**
  * The moment a licence starts or is renewed (paid online, or recorded by the sales team): the card rises in with a

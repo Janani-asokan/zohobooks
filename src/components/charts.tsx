@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-export const SERIES = ['#01666b', '#6fbfb5'] as const;
+export const SERIES = ['#15966a', '#142d4e'] as const;
 
 interface Series {
   name: string;
