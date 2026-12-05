@@ -15,7 +15,7 @@ export interface Mail {
   shopId?: string | null;
 }
 
-let transport: nodemailer.Transporter | null = null;
+let transport: ReturnType<typeof nodemailer.createTransport> | null = null;
 const outbox: Mail[] = []; // kept for tests / dev inspection when no mail provider is configured
 
 /** Splits "Shop Name <billing@shop.in>" into its parts. */
@@ -73,7 +73,7 @@ async function viaSmtp(mail: Mail, smtp: NonNullable<typeof config.mail.smtp>, f
   try {
     const { kind: _k, shopId: _s, ...m } = mail;
     const info = await trackedCall('smtp', mail.kind ?? 'other', `${smtp.host}:${smtp.port}`, () => transport!.sendMail({ from, ...m }));
-    return String(info.messageId ?? '');
+    return String((info as { messageId?: string })?.messageId ?? '');
   } catch (e) {
     const err = e as Error & { code?: string };
     if (err.code === 'ETIMEDOUT' || err.code === 'ECONNECTION' || /timeout/i.test(err.message)) {

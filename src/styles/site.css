@@ -25,8 +25,8 @@
 /* Brand */
 .st-brand { display: inline-flex; align-items: center; gap: 10px; color: #fff; font-weight: 700; font-size: 20px; letter-spacing: -0.01em; }
 .st-brand-mark { width: 34px; height: 34px; border-radius: 8px; background: #fff; color: var(--navy); display: grid; place-items: center; }
-.st-brand-name span { color: var(--emerald); font-weight: 600; margin-left: 1px; }
-.st-brand.dark .st-brand-name span { color: #5fd3a7; }
+.st-brand-name span { color: var(--emerald-on-navy); font-weight: 600; margin-left: 1px; }
+.st-brand.dark .st-brand-name span { color: var(--emerald-on-navy); }
 
 /* Navigation */
 .st-nav { position: sticky; top: 0; z-index: 40; background: var(--navy); transition: box-shadow .2s, background .2s; }
@@ -64,10 +64,22 @@
 .st-tag { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 99px; background: var(--brand-50); color: var(--accent); font-weight: 600; font-size: 13px; }
 
 /* Hero */
-.st-hero { position: relative; padding: 72px 0 88px; background: linear-gradient(180deg, #fff 0%, var(--light-grey) 100%); border-bottom: 1px solid var(--border); }
+.st-hero { position: relative; padding: 72px 0 96px; background: radial-gradient(900px 480px at 85% 10%, rgba(21, 150, 106, .16), transparent 60%), var(--navy); color: rgba(255, 255, 255, .82); }
+.st-hero h1 { color: #fff; }
+.st-hero .st-eyebrow { display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 99px; background: rgba(21, 150, 106, .16); border: 1px solid rgba(21, 150, 106, .45); color: var(--brand-200); }
+.st-hero .st-lead { color: rgba(255, 255, 255, .84); }
+.st-hero .st-assure { color: rgba(255, 255, 255, .88); } .st-hero .st-assure svg { color: var(--emerald-on-navy); }
+.st-hero .st-btn-secondary { background: transparent; color: #fff; border-color: rgba(255, 255, 255, .45); }
+.st-hero .st-btn-secondary:hover { border-color: #fff; color: #fff; background: rgba(255, 255, 255, .06); }
+.st-hero .st-scene-line { color: rgba(255, 255, 255, .78); }
+.st-hero .st-scenes button { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .18); color: rgba(255, 255, 255, .86); }
+.st-hero .st-scenes button:hover { border-color: rgba(255, 255, 255, .4); color: #fff; }
+.st-hero .st-scenes button.on { background: #fff; border-color: #fff; color: var(--navy); }
+.st-hero .lp-pill-win { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, .45); box-shadow: none; }
+.st-hero .mk { box-shadow: 0 30px 70px rgba(0, 0, 0, .35); border-color: rgba(255, 255, 255, .12); }
 .st-hero-grid { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: 56px; align-items: center; }
-.st-hero h1 { font-size: clamp(38px, 5vw, 62px); line-height: 1.04; font-weight: 800; margin: 14px 0 20px; }
-.st-hero h1 span { color: var(--accent); }
+.st-hero h1 { font-size: clamp(38px, 5vw, 62px); line-height: 1.04; font-weight: 700; margin: 14px 0 20px; }
+.st-hero h1 span { color: var(--emerald-on-navy); }
 .st-lead { font-size: 19px; line-height: 1.6; max-width: 560px; }
 .st-ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
 .st-assure { list-style: none; padding: 0; margin: 26px 0 0; display: flex; flex-wrap: wrap; gap: 10px 22px; font-weight: 600; font-size: 14px; color: var(--ink-700); }

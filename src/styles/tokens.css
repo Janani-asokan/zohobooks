@@ -26,6 +26,8 @@
   --navy: #142d4e;
   --emerald: #15966a;
   --emerald-deep: #117a57;
+  /* Emerald lifted for text on navy (also the dark-mode accent): 6.0:1 on #142D4E. */
+  --emerald-on-navy: #34c48f;
   --white: #ffffff;
   --light-grey: #f3f6f9;
   --slate: #475569;

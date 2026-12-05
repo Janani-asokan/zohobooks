@@ -48,7 +48,7 @@ export function HeroArt() {
           </g>
         ))}
         <rect x="200" y="346" width="148" height="30" rx="10" fill="url(#ha-sage)" />
-        <text x="274" y="366" textAnchor="middle" fontSize="13" fontWeight="700" fill="#fff" fontFamily="Poppins, sans-serif">₹ 4,955.00</text>
+        <text x="274" y="366" textAnchor="middle" fontSize="13" fontWeight="700" fill="#fff" fontFamily="Inter, sans-serif">₹ 4,955.00</text>
       </g>
       {/* coins */}
       <g className="lp-bob" style={{ animationDelay: '-2s' }}>

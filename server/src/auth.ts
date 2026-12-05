@@ -174,6 +174,8 @@ export const todayISO = () => {
 
 /** Tiny in-memory fixed-window rate limiter (per IP + key). Good enough for a single instance. */
 const buckets = new Map<string, { count: number; reset: number }>();
+// Expired windows are dropped every few minutes, so a flood of different addresses can't grow the map forever.
+setInterval(() => { const now = Date.now(); for (const [k, b] of buckets) if (b.reset < now) buckets.delete(k); }, 5 * 60_000).unref();
 export const rateLimit =
   (key: string, max: number, windowMs: number) =>
   (req: Request, _res: Response, next: NextFunction) => {

@@ -20,12 +20,6 @@ import '@fontsource/inter/latin-600.css';
 import '@fontsource/inter/latin-ext-600.css'; // ₹ and Indian names with accents
 import '@fontsource/inter/latin-700.css';
 import '@fontsource/inter/latin-ext-700.css'; // ₹ and Indian names with accents
-import '@fontsource/poppins/latin-500.css';
-import '@fontsource/poppins/latin-ext-500.css'; // ₹ and Indian names with accents
-import '@fontsource/poppins/latin-600.css';
-import '@fontsource/poppins/latin-ext-600.css'; // ₹ and Indian names with accents
-import '@fontsource/poppins/latin-700.css';
-import '@fontsource/poppins/latin-ext-700.css'; // ₹ and Indian names with accents
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/shell.css';

@@ -3,7 +3,7 @@ import path from 'node:path';
 import express from 'express';
 import compression from 'compression';
 import helmet from 'helmet';
-import { csrfGuard, loadSession, requireShopUser } from './auth';
+import { csrfGuard, loadSession, rateLimit, requireShopUser } from './auth';
 import { config } from './config';
 import { query } from './db';
 import { errorHandler, HttpError } from './http';
@@ -48,6 +48,8 @@ const shopOutboundCtx = (req: express.Request, _res: express.Response, next: exp
   const c = req.ctx as { shopId?: string; id?: string } | undefined;
   outboundStore.run({ shopId: c?.shopId ?? null, userId: c?.id ?? null }, next);
 };
+
+const apiLimit = rateLimit('api', 1200, 60_000);
 
 export function createApp() {
   const app = express();
@@ -131,6 +133,9 @@ export function createApp() {
     }
     next();
   });
+  // A ceiling for every address on the whole API (on top of the tighter per-route limits on sign-in, OTP, sign-up…):
+  // generous for a busy shop with several counters, low enough to blunt floods and scraping.
+  app.use('/api', (req, res, next) => (req.path === '/health' ? next() : apiLimit(req, res, next)));
   app.use('/api', loadSession, csrfGuard);
   app.use('/api/auth', authRouter);
   app.use('/api/public', publicRouter);

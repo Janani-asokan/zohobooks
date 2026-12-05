@@ -105,12 +105,15 @@ export async function btPrintReceipt(el: Element | null, p: BtPrinter = btPrinte
   await native('btPrint', { address: p.address, data: b64(bytes) });
 }
 
+/** The printer's Bluetooth name comes from the device: never inserted as HTML. */
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
 /** A test slip for the printer settings. */
 export async function btTestPrint(p: BtPrinter) {
   const box = document.createElement('div');
   box.style.cssText = `position:fixed;left:-10000px;top:0;width:${p.widthMm === 80 ? 72 : 48}mm;background:#fff;color:#000;font:13px/1.5 Inter,Arial,sans-serif;padding:2mm 0;`;
   box.innerHTML = `<div style="text-align:center;font-weight:700;font-size:16px">Corpus360 printer test</div>
-    <div style="text-align:center">${p.name} · ${p.widthMm} mm</div><hr style="border:0;border-top:1px dashed #000">
+    <div style="text-align:center">${esc(p.name)} · ${Number(p.widthMm)} mm</div><hr style="border:0;border-top:1px dashed #000">
     <div style="display:flex;justify-content:space-between"><span>Item</span><span>₹ 123.45</span></div>
     <div>தமிழ் · हिन्दी · ಕನ್ನಡ · తెలుగు</div>
     <div style="text-align:center;margin-top:4px">If this prints clearly, receipts will too.</div>`;
