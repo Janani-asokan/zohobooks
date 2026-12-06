@@ -69,6 +69,12 @@ export const HOWTO: HowTo[] = [
     answer: 'Inventory → Warehouse licences keeps FSSAI and other permits with reminders before expiry; a blocked licence stops invoices until renewed.', link: { label: 'Warehouse licences', to: '/app/licenses' } },
   { id: 'branch_price', title: 'Different price at a branch', keywords: ['branch price', 'seasonal price', 'location price', 'price rule', 'price at branch'],
     answer: 'Transfers → Branch pricing: location rules (always at a branch) and seasonal rules (between dates). Billing at that branch then fills in its price.', link: { label: 'Branch pricing', to: '/app/inventory/pricing' } },
+  { id: 'leave', title: 'Apply for leave or approve it', keywords: ['leave', 'apply leave', 'casual leave', 'sick leave', 'leave balance', 'approve leave', 'holiday list'],
+    answer: 'Attendance → Leave tracker → Apply leave. Pick the type and the days; weekly offs and holidays aren’t counted. Your manager (or the owner) approves it under Requests to decide.', link: { label: 'Leave tracker', to: '/app/attendance?tab=leave' } },
+  { id: 'shifts', title: 'Set shifts, weekly offs and late arrival', keywords: ['shift', 'shift timing', 'weekly off', 'late', 'grace time', 'reporting manager', 'payable hours'],
+    answer: 'Attendance → Shifts & setup. Add the timing, grace minutes, break and weekly off days, then pick each person’s shift and who they report to.', link: { label: 'Shifts & setup', to: '/app/attendance?tab=shifts' } },
+  { id: 'regularize', title: 'Fix a missed check-in or check-out', keywords: ['regularize', 'regularization', 'forgot check out', 'missed punch', 'wrong attendance', 'attendance summary'],
+    answer: 'Attendance → Attendance summary. Press Regularize on the day, give the right times and the reason; once your manager approves, the times are added.', link: { label: 'Attendance summary', to: '/app/attendance?tab=summary' } },
 ];
 
 const norm = (s: string) => s.toLowerCase().replace(/[’']/g, '').replace(/[^\p{L}\p{N}\s/-]/gu, ' ').replace(/\s+/g, ' ').trim();

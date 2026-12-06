@@ -131,6 +131,7 @@ export const FEATURE_GUIDES: FeatureGuideDef[] = [
       { label: 'Define shifts', text: 'Timings and weekly offs.', to: '/app/attendance?tab=shifts' },
       { label: 'Holidays', text: 'Your shop’s holiday list.', to: '/app/attendance?tab=holidays' },
       { label: 'Leave requests', text: 'Approve or reject leave.', to: '/app/attendance?tab=leave' },
+      { label: 'Attendance summary', text: 'Payable days and hours for salaries.', to: '/app/attendance?tab=summary' },
       { label: 'Thumb scanner', text: 'Set up the attendance kiosk.', to: '/app/attendance?tab=thumb' },
     ],
   },

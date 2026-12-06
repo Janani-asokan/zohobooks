@@ -1,0 +1,109 @@
+/**
+ * HR rules on top of attendance marks: each day's status against the person's shift, holidays and leave, and the
+ * period's totals (payable days, present, on duty, paid leave, holidays, weekend). Used by the server for the
+ * attendance summary and by the screens, so the numbers are worked out the same way everywhere.
+ */
+import type { DaySummary } from './attendance';
+
+export interface Shift { id: string; name: string; start: string; end: string; graceMin: number; breakMin: number; weeklyOff: number[] }
+export interface LeaveDay { day: string; type: string; paid: boolean; half: boolean }
+export type DayStatus = 'present' | 'late' | 'half' | 'absent' | 'weekend' | 'holiday' | 'leave' | 'today' | 'upcoming';
+
+export interface DayRow {
+  day: string; weekday: number; status: DayStatus;
+  firstIn: string | null; lastOut: string | null; minutes: number; payableMinutes: number; payable: number;
+  lateByMin: number; open: boolean; onDuty: boolean;
+  holiday: string | null; leave: LeaveDay | null; regularization: string | null;
+}
+export interface Totals {
+  days: number; payableDays: number; present: number; late: number; onDuty: number; paidLeave: number; unpaidLeave: number;
+  holidays: number; weekend: number; absent: number; minutes: number; payableMinutes: number;
+}
+
+export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+/** When a person has no shift and the shop has no default: Sunday off, no late / half-day rules. */
+export const NO_SHIFT_WEEKLY_OFF = [0];
+
+const toMin = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number) as [number, number]; return h * 60 + m; };
+/** Shift length in minutes, less the break (a shift that ends past midnight is fine). */
+export function shiftMinutes(s: Pick<Shift, 'start' | 'end' | 'breakMin'>): number {
+  let len = toMin(s.end) - toMin(s.start);
+  if (len <= 0) len += 1440;
+  return Math.max(0, len - s.breakMin);
+}
+/** Minutes after midnight, India time, of an ISO timestamp. */
+export const istMinuteOfDay = (iso: string) => Math.floor(((new Date(iso).getTime() + 330 * 60_000) % 86_400_000) / 60_000);
+export const weekdayOf = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
+
+/** Every day from `from` to `to`, inclusive (YYYY-MM-DD). */
+export function daysBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`), end = Date.parse(`${to}T00:00:00Z`); t <= end && out.length < 400; t += 86_400_000) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+
+/** Working days a leave takes: weekly offs and holidays inside it don't count; a half day is 0.5. */
+export function leaveDays(from: string, to: string, half: boolean, weeklyOff: number[], holidays: Set<string>): number {
+  const n = daysBetween(from, to).filter((d) => !weeklyOff.includes(weekdayOf(d)) && !holidays.has(d)).length;
+  return half ? (n ? 0.5 : 0) : n;
+}
+
+export interface SummaryInput {
+  days: string[]; today: string; shift: Shift | null;
+  holidays: Map<string, string>; leaves: LeaveDay[]; att: Record<string, DaySummary>;
+  onDutyDays?: Set<string>; regularizations?: Map<string, string>;
+}
+
+/** One person's days and totals for a period. Totals count only days up to today. */
+export function summarise(i: SummaryInput): { rows: DayRow[]; totals: Totals } {
+  const off = i.shift?.weeklyOff ?? NO_SHIFT_WEEKLY_OFF;
+  const len = i.shift ? shiftMinutes(i.shift) : 0;
+  const leaveOn = new Map(i.leaves.map((l) => [l.day, l]));
+  const t: Totals = { days: 0, payableDays: 0, present: 0, late: 0, onDuty: 0, paidLeave: 0, unpaidLeave: 0, holidays: 0, weekend: 0, absent: 0, minutes: 0, payableMinutes: 0 };
+  const rows = i.days.map((day): DayRow => {
+    const s = i.att[day];
+    const weekday = weekdayOf(day);
+    const holiday = i.holidays.get(day) ?? null;
+    const leave = leaveOn.get(day) ?? null;
+    const minutes = s?.minutes ?? 0;
+    const worked = !!s;
+    const payableMinutes = worked ? (i.shift ? Math.min(Math.max(0, minutes - (minutes > i.shift.breakMin ? i.shift.breakMin : 0)), len) : minutes) : 0;
+    const lateByMin = worked && s.firstIn && i.shift ? Math.max(0, istMinuteOfDay(s.firstIn) - toMin(i.shift.start) - i.shift.graceMin) : 0;
+    const onDuty = worked && !!i.onDutyDays?.has(day);
+    const row: DayRow = { day, weekday, status: 'absent', firstIn: s?.firstIn ?? null, lastOut: s?.lastOut ?? null, minutes, payableMinutes, payable: 0, lateByMin, open: !!s?.open, onDuty, holiday, leave, regularization: i.regularizations?.get(day) ?? null };
+    const past = day <= i.today;
+
+    if (holiday) { row.status = 'holiday'; row.payable = 1; if (past) t.holidays++; }
+    else if (off.includes(weekday)) { row.status = 'weekend'; row.payable = 1; if (past) t.weekend++; }
+    else if (leave && !leave.half) {
+      row.status = 'leave'; row.payable = leave.paid ? 1 : 0;
+      if (past) { if (leave.paid) t.paidLeave++; else t.unpaidLeave++; }
+    } else if (worked) {
+      const halfLeave = leave?.half ?? false;
+      const short = !halfLeave && i.shift && !s.open && day < i.today && payableMinutes < len / 2;
+      row.status = halfLeave || short ? 'half' : lateByMin > 0 ? 'late' : 'present';
+      row.payable = halfLeave ? (leave!.paid ? 1 : 0.5) : short ? 0.5 : 1;
+      if (past) {
+        t.present += halfLeave || short ? 0.5 : 1;
+        if (halfLeave) { if (leave!.paid) t.paidLeave += 0.5; else t.unpaidLeave += 0.5; }
+        if (short && !halfLeave) t.absent += 0.5;
+        if (lateByMin > 0) t.late++;
+        if (onDuty) t.onDuty++;
+      }
+    } else if (leave?.half) {
+      row.status = day < i.today ? 'half' : day === i.today ? 'today' : 'upcoming';
+      row.payable = leave.paid ? 0.5 : 0;
+      if (day < i.today) { if (leave.paid) t.paidLeave += 0.5; else t.unpaidLeave += 0.5; t.absent += 0.5; }
+    } else if (day === i.today) row.status = 'today';
+    else if (day > i.today) row.status = 'upcoming';
+    else { row.status = 'absent'; t.absent++; }
+
+    if (past) { t.days++; t.minutes += minutes; t.payableMinutes += payableMinutes; if (row.status !== 'today') t.payableDays += row.payable; }
+    return row;
+  });
+  return { rows, totals: t };
+}
+
+export const STATUS_LABEL: Record<DayStatus, string> = {
+  present: 'Present', late: 'Late', half: 'Half day', absent: 'Absent', weekend: 'Weekend', holiday: 'Holiday', leave: 'Leave', today: 'Not in yet', upcoming: '—',
+};

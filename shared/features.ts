@@ -116,7 +116,7 @@ export const FEATURES: FeatureDef[] = [
   {
     key: 'attendance', name: 'Staff attendance', group: 'Staff',
     summary: 'Staff check in and out on their own phone or laptop: location, a selfie, and their fingerprint or face unlock.',
-    includes: ['Check in / out with location (and distance from the shop)', 'Selfie at every check-in', 'Fingerprint or face unlock of their own phone or laptop', 'Who is in today, and a monthly report with hours'],
+    includes: ['Check in / out with location (and distance from the shop)', 'Selfie at every check-in', 'Fingerprint or face unlock of their own phone or laptop', 'Who is in today, and a monthly report with hours', 'Shifts, late arrival and payable hours', 'Leave requests and approvals, holidays, regularization'],
     levels: [
       { key: 'manual', name: 'Location check-in', description: 'Staff tap Check in; where they were is recorded. The owner can also mark by hand.' },
       { key: 'face', name: 'Selfie + location', description: 'Each check-in also takes a selfie.' },

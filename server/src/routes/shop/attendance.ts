@@ -55,6 +55,7 @@ attendanceRouter.get('/attendance/me', T(async (db, req, c) => {
   const b = await homeBranch(db, c.shopId, c.id);
   return {
     level: lvl, needs: needs(lvl), canManage: canManage(c), day: today(),
+    reportees: Number((await one(db, 'SELECT count(*)::int AS n FROM attendance_staff WHERE shop_id = $1 AND manager_id = $2', [c.shopId, c.id]))!.n),
     state: marks.length && marks[marks.length - 1]!.kind === 'in' ? 'in' : 'out', marks,
     branch: b && { id: b.id, name: b.name, located: b.geo_lat !== null, radiusM: b.geo_radius_m },
     devices: (await devicesOf(db, c.shopId, c.id)).map((d) => ({ id: d.id, credentialId: d.credential_id, label: d.label, createdAt: d.created_at, lastUsedAt: d.last_used_at })),

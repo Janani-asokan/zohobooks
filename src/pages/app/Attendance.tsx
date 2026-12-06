@@ -1,44 +1,67 @@
 import '@/styles/attendance.css';
 import { ThumbScanner } from './ThumbScanner';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Holidays, LeaveTracker, ShiftsSetup, Summary, TeamToday } from './HrTabs';
+import { useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Camera, CheckCircle2, Fingerprint, Loader2, LocateFixed, LogIn, LogOut, MapPin, PenLine, RotateCcw, Smartphone, Trash2, UserRound } from 'lucide-react';
 import { api, apiHeaders, type ApiError } from '@/api/client';
 import { useMut } from '@/api/hooks';
 import { useToast } from '@/context/ToastContext';
 import { Badge, EmptyState, Field, Modal, PageHeader } from '@/components/ui';
-import { ExportMenu } from '@/components/ExportMenu';
 import { getPosition, type Fix } from '@/lib/geo';
 import { API_BASE, IS_APP } from '@/lib/platform';
 import { biometricSupported, createDeviceKey, deviceLabel, signWithDevice } from '@/lib/webauthn';
-import type { ReportTable } from '@/lib/report';
 import { hoursText, type DaySummary } from '../../../shared/attendance';
 import { istTime } from '../../../shared/support';
 
 interface MarkRow { id: string; userId: string; userName: string; kind: 'in' | 'out'; day: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; distanceM: number | null; outside: boolean; hasSelfie: boolean; method: 'biometric' | 'selfie' | 'location' | 'manual' | 'thumb'; manual: boolean; note: string; deviceLabel: string | null }
 interface Me {
-  level: 'manual' | 'face' | 'biometric'; needs: { selfie: boolean; biometric: boolean }; canManage: boolean; day: string; state: 'in' | 'out'; marks: MarkRow[];
+  level: 'manual' | 'face' | 'biometric'; needs: { selfie: boolean; biometric: boolean }; canManage: boolean; reportees: number; day: string; state: 'in' | 'out'; marks: MarkRow[];
   branch: { id: string; name: string; located: boolean; radiusM: number } | null;
   devices: Array<{ id: string; credentialId: string; label: string; createdAt: string; lastUsedAt: string | null }>;
 }
 const METHOD: Record<MarkRow['method'], string> = { biometric: 'Fingerprint', selfie: 'Selfie', location: 'Location', manual: 'By hand', thumb: 'Thumb scanner' };
 
-/** Staff attendance: check in / out with location, a selfie and the device's fingerprint; the register for managers. */
+type Tab = 'me' | 'team' | 'summary' | 'leave' | 'holidays' | 'shifts' | 'thumb';
+const LEGACY: Record<string, Tab> = { today: 'team', month: 'summary', places: 'shifts', regularization: 'summary' };
+
+/**
+ * Staff attendance and HR: check in / out (location, selfie, fingerprint), the team today, the attendance summary,
+ * leave, holidays, and for managers the shifts, leave types and thumb-scanner kiosk. The tab is in the address
+ * (?tab=leave) so guides and links can open it.
+ */
 export default function Attendance() {
   const me = useQuery({ queryKey: ['attendance', 'me'], queryFn: () => api.get<Me>('/shop/attendance/me') });
-  const [tab, setTab] = useState<'me' | 'today' | 'month' | 'places' | 'thumb'>('me');
+  const [params, setParams] = useSearchParams();
   const d = me.data;
+  const approver = !!d && (d.canManage || d.reportees > 0);
+  const tabs: Array<[Tab, string]> = [
+    ['me', 'Check in'],
+    ...(approver ? [['team', d!.canManage ? 'Team today' : 'My team']] as Array<[Tab, string]> : []),
+    ['summary', 'Attendance summary'], ['leave', 'Leave tracker'], ['holidays', 'Holidays'],
+    ...(d?.canManage ? [['shifts', 'Shifts & setup'], ['thumb', 'Thumb scanner']] as Array<[Tab, string]> : []),
+  ];
+  const asked = params.get('tab') ?? 'me';
+  const want = (LEGACY[asked] ?? asked) as Tab;
+  const tab: Tab = tabs.some(([k]) => k === want) ? want : 'me';
+  const go = (t: string) => setParams(t === 'me' ? {} : { tab: t }, { replace: true });
   return (
     <div className="page">
-      <PageHeader title="Attendance" subtitle={d ? `${d.level === 'biometric' ? 'Fingerprint / face unlock, selfie and location' : d.level === 'face' ? 'Selfie and location' : 'Location'} at every check-in` : ' '} />
-      {d?.canManage && (
-        <div className="tabs" style={{ marginBottom: 16 }}>
-          {([['me', 'My attendance'], ['today', 'Today'], ['month', 'Monthly report'], ['thumb', 'Thumb scanner'], ['places', 'Shop locations']] as const).map(([k, l]) => (
-            <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{l}</button>
-          ))}
+      <PageHeader title="Attendance" subtitle={d ? `${d.level === 'biometric' ? 'Fingerprint / face unlock, selfie and location' : d.level === 'face' ? 'Selfie and location' : 'Location'} at every check-in · shifts, leave and holidays` : ' '} />
+      {d && (
+        <div className="tabs hr-tabs" role="tablist" style={{ marginBottom: 16 }}>
+          {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => go(k)}>{l}</button>)}
         </div>
       )}
-      {!d ? <div className="skeleton" style={{ height: 240 }} /> : tab === 'me' ? <MyAttendance me={d} /> : tab === 'today' ? <Today /> : tab === 'month' ? <Month /> : tab === 'thumb' ? <ThumbScanner /> : <Places />}
+      {!d ? <div className="skeleton" style={{ height: 240 }} />
+        : tab === 'me' ? <MyAttendance me={d} />
+        : tab === 'team' ? <TeamToday goTab={go}>{d.canManage && <><h3 className="hr-h" style={{ marginTop: 24 }}>Register and proof</h3><Today /></>}</TeamToday>
+        : tab === 'summary' ? <Summary canSeeOthers={approver} />
+        : tab === 'leave' ? <LeaveTracker canManage={d.canManage} goTab={go} />
+        : tab === 'holidays' ? <Holidays canManage={d.canManage} />
+        : tab === 'shifts' ? <ShiftsSetup places={<Places />} />
+        : <ThumbScanner />}
     </div>
   );
 }
@@ -289,48 +312,6 @@ function ManualMark({ person, day, onClose }: { person: Person; day: string; onC
         <Field label="Why by hand?" required className="span-all"><input className="input" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="Forgot phone, phone not working…" /></Field>
       </div>
     </Modal>
-  );
-}
-
-interface MonthPerson { id: string; name: string; role: string; daysPresent: number; minutes: number; days: Record<string, DaySummary>; outsideMarks: number; noBiometricMarks: number; manualMarks: number }
-
-function Month() {
-  const [month, setMonth] = useState(() => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7));
-  const q = useQuery({ queryKey: ['attendance', 'month', month], queryFn: () => api.get<{ month: string; from: string; to: string; people: MonthPerson[] }>(`/shop/attendance/month?month=${month}`) });
-  const days = useMemo(() => {
-    if (!q.data) return [] as string[];
-    const n = Number(q.data.to.slice(8));
-    return Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
-  }, [q.data, month]);
-  const label = new Date(`${month}-01`).toLocaleString('en-IN', { month: 'long', year: 'numeric' });
-  const table = (): ReportTable | null => q.data ? {
-    title: 'Attendance', subtitle: label, filename: `Attendance_${month}`, landscape: true,
-    columns: [{ label: 'Staff' }, { label: 'Role' }, { label: 'Days present', align: 'right' }, { label: 'Hours', align: 'right' }, { label: 'Away from shop', align: 'right' }, { label: 'No fingerprint', align: 'right' }, { label: 'Marked by hand', align: 'right' }, { label: 'Days' }],
-    rows: q.data.people.map((p) => ({ cells: [p.name, p.role, p.daysPresent, hoursText(p.minutes), p.outsideMarks, p.noBiometricMarks, p.manualMarks, days.filter((d) => p.days[d]).map((d) => Number(d.slice(8))).join(', ')] })),
-  } : null;
-  return (
-    <>
-      <div className="row" style={{ gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-        <input className="input" type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 180 }} aria-label="Month" />
-        <ExportMenu table={table} disabled={!q.data} />
-      </div>
-      <div className="card table-wrap">
-        <table className="table att-month">
-          <thead><tr><th>Staff</th><th className="num">Days</th><th className="num">Hours</th>{days.map((d) => <th key={d} className="att-day">{Number(d.slice(8))}</th>)}</tr></thead>
-          <tbody>
-            {(q.data?.people ?? []).map((p) => (
-              <tr key={p.id}>
-                <td className="strong">{p.name}{(p.outsideMarks + p.noBiometricMarks + p.manualMarks) > 0 && <div className="small muted">{[p.outsideMarks && `${p.outsideMarks} away`, p.noBiometricMarks && `${p.noBiometricMarks} no fingerprint`, p.manualMarks && `${p.manualMarks} by hand`].filter(Boolean).join(' · ')}</div>}</td>
-                <td className="num">{p.daysPresent}</td>
-                <td className="num">{hoursText(p.minutes)}</td>
-                {days.map((d) => { const s = p.days[d]; return <td key={d} className={`att-day ${s ? (s.open && s.status !== 'in' ? 'open' : 'p') : ''}`} title={s ? `${s.firstIn ? istTime(s.firstIn) : ''}–${s.lastOut ? istTime(s.lastOut) : ''} · ${hoursText(s.minutes)}` : 'Not in'}>{s ? (s.open && s.status !== 'in' ? '!' : 'P') : ''}</td>; })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="small muted">P: came that day. !: checked in but never checked out (no hours counted; mark the check-out by hand in Today).</p>
-    </>
   );
 }
 
