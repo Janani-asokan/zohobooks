@@ -110,7 +110,7 @@ export function createApp() {
   const smallJson = express.json({ limit: '3mb' });
   const uploadJson = express.json({ limit: '15mb' });
   const dataJson = express.json({ limit: '32mb' }); // Tally master exports and big item lists
-  app.use((req, res, next) => (/^\/api\/shop\/(tally\/(preview|import)|data-import)$|^\/api\/platform\/app-downloads\//.test(req.path) ? dataJson : /^\/api\/shop\/(extract|attachments)$/.test(req.path) ? uploadJson : smallJson)(req, res, next));
+  app.use((req, res, next) => (/^\/api\/shop\/(tally\/(preview|import)|data-import|support\/recordings)$|^\/api\/platform\/app-downloads\//.test(req.path) ? dataJson : /^\/api\/shop\/(extract|attachments)$/.test(req.path) ? uploadJson : smallJson)(req, res, next));
 
   app.get('/api/health', async (_req, res) => {
     await query('SELECT 1');

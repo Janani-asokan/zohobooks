@@ -64,7 +64,7 @@ export interface BarcodeSettings {
 export type InvoiceTemplate = 'standard' | 'modern' | 'compact';
 export type InvoicePaper = 'a4' | 'a5';
 export const INVOICE_FIELDS = ['logo', 'hsn', 'unit', 'discount', 'taxBreakup', 'amountInWords', 'bankDetails', 'upiQr', 'terms', 'notes', 'signature', 'shipTo', 'placeOfSupply', 'eInvoice',
-  'itemDetails', 'mrp', 'previousBalance', 'paymentStamp', 'hsnSummary'] as const;
+  'itemDetails', 'mrp', 'previousBalance', 'paymentStamp', 'hsnSummary', 'companyPhone', 'companyEmail', 'dueDate'] as const;
 export type InvoiceFieldKey = (typeof INVOICE_FIELDS)[number];
 export const INVOICE_FIELD_LABEL: Record<InvoiceFieldKey, string> = {
   logo: 'Logo', hsn: 'HSN / SAC column', unit: 'Unit column', discount: 'Discount column', taxBreakup: 'Tax breakup by rate', amountInWords: 'Amount in words',
@@ -72,7 +72,18 @@ export const INVOICE_FIELD_LABEL: Record<InvoiceFieldKey, string> = {
   shipTo: 'Ship-to address', placeOfSupply: 'Place of supply', eInvoice: 'E-invoice IRN and QR',
   itemDetails: 'Trade details under each item (purity, schedule, warranty …)', mrp: 'MRP of each item', previousBalance: 'Previous balance and total outstanding',
   paymentStamp: 'Paid / partly paid / due stamp', hsnSummary: 'HSN-wise tax summary',
+  companyPhone: 'Your phone number', companyEmail: 'Your email address', dueDate: 'Due date',
 };
+
+/** How the logo is cut on the invoice: as uploaded, or framed as a rectangle, square, rounded box, oval or circle. */
+export const LOGO_SHAPES = ['original', 'rectangle', 'square', 'rounded', 'oval', 'circle'] as const;
+export type LogoShape = (typeof LOGO_SHAPES)[number];
+export const LOGO_SHAPE_LABEL: Record<LogoShape, string> = { original: 'As uploaded', rectangle: 'Rectangle', square: 'Square', rounded: 'Rounded', oval: 'Oval', circle: 'Circle' };
+export type LogoSize = 's' | 'm' | 'l';
+/** Column headings the shop can rename on its invoices ('' = the standard word). */
+export const COLUMN_LABEL_KEYS = ['item', 'qty', 'rate', 'amount'] as const;
+export type ColumnLabelKey = (typeof COLUMN_LABEL_KEYS)[number];
+export const COLUMN_LABEL_DEFAULT: Record<ColumnLabelKey, string> = { item: 'Item', qty: 'Qty', rate: 'Rate', amount: 'Amount' };
 
 /**
  * Fields GST law requires on a tax invoice (CMP-06, -09, -12, -14). They can't be switched off: saved settings are
@@ -97,6 +108,12 @@ export interface InvoicePrintSettings {
    * choose its own (Print settings → Thermal receipts → Bills on this computer). PDFs and emails stay A4 / A5.
    */
   printAs: BillPrintAs;
+  logoShape: LogoShape;
+  logoSize: LogoSize;
+  /** A line printed under the business name, e.g. "Wholesale & retail dealers in electricals". */
+  headerText: string;
+  /** Renamed column headings, e.g. "Product" instead of "Item". */
+  columnLabels: Partial<Record<ColumnLabelKey, string>>;
 }
 export type BillPrintAs = 'a4' | 'a5' | '2in' | '3in';
 export const BILL_PRINT_AS: readonly BillPrintAs[] = ['a4', 'a5', '2in', '3in'];
@@ -131,6 +148,10 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
     signatureImage: '',
     promo: '',
     printAs: '2in',   // bills print as 58 mm receipts unless the shop or the computer chooses otherwise
+    logoShape: 'original',
+    logoSize: 'm',
+    headerText: '',
+    columnLabels: {},
   },
 };
 

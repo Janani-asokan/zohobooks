@@ -15,7 +15,7 @@ import { createOrder, razorpayEnabled, verifySignature } from '../../integration
 import { extendLicense } from '../platform';
 import { EMAIL_RE, GSTIN_RE, gstinMatchesState } from '../../../../shared/gst';
 import { isStrongPassword, PASSWORD_RULE, STAFF_ROLES } from '../../../../shared/permissions';
-import { BARCODE_FIELDS, INVOICE_FIELDS, LABEL_SIZES, MANDATORY_INVOICE_FIELDS, MAX_BARCODE_FIELDS, withPrintDefaults } from '../../../../shared/printSettings';
+import { BARCODE_FIELDS, COLUMN_LABEL_KEYS, INVOICE_FIELDS, LOGO_SHAPES, LABEL_SIZES, MANDATORY_INVOICE_FIELDS, MAX_BARCODE_FIELDS, withPrintDefaults } from '../../../../shared/printSettings';
 import { layoutProblems } from '../../../../shared/labelLayout';
 import { T, allowed } from './ctx';
 import { saveLead } from '../../services/salesLeads';
@@ -177,6 +177,10 @@ const printSchema = z.object({
       signatureImage: z.string().max(400_000).refine((v) => v === '' || /^data:image\/(png|jpeg|webp);base64,/.test(v), 'Upload a PNG, JPG or WebP image'),
       promo: z.string().trim().max(140).optional(),
       printAs: z.enum(['a4', 'a5', '2in', '3in']).optional(),
+      logoShape: z.enum(LOGO_SHAPES).optional(),
+      logoSize: z.enum(['s', 'm', 'l']).optional(),
+      headerText: z.string().trim().max(120).optional(),
+      columnLabels: z.object(Object.fromEntries(COLUMN_LABEL_KEYS.map((k) => [k, z.string().trim().max(24)])) as Record<(typeof COLUMN_LABEL_KEYS)[number], z.ZodString>).partial().optional(),
     })
     .optional(),
 });
@@ -192,7 +196,9 @@ coreRouter.put(
     const saved = savedAll.invoice;
     // Fields GST law requires stay on whatever is sent (CMP-14); fields a client doesn't know yet keep their saved value.
     const invoice = parsed.invoice
-      ? { ...parsed.invoice, promo: parsed.invoice.promo ?? saved.promo, printAs: parsed.invoice.printAs ?? saved.printAs, fields: { ...saved.fields, ...parsed.invoice.fields, ...Object.fromEntries(MANDATORY_INVOICE_FIELDS.map((k) => [k, true])) } }
+      ? { ...parsed.invoice, promo: parsed.invoice.promo ?? saved.promo, printAs: parsed.invoice.printAs ?? saved.printAs,
+          logoShape: parsed.invoice.logoShape ?? saved.logoShape, logoSize: parsed.invoice.logoSize ?? saved.logoSize,
+          headerText: parsed.invoice.headerText ?? saved.headerText, columnLabels: parsed.invoice.columnLabels ?? saved.columnLabels, fields: { ...saved.fields, ...parsed.invoice.fields, ...Object.fromEntries(MANDATORY_INVOICE_FIELDS.map((k) => [k, true])) } }
       : saved;
     const b = {
       ...parsed,

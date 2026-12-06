@@ -7,6 +7,7 @@ import { applyBillAdjustments, computeTotals, lineAmount, type BillDiscount } fr
 import { money, uid } from '@/lib/format';
 import { type Item, type LineInput, type PriceTier } from '@/api/types';
 import { ItemPicker } from './ItemPicker';
+import { AddGstinDialog } from './AddGstin';
 import { SerialField } from './SerialField';
 import { findByCode } from '../../shared/barcode';
 import { QtyInput, LooseQtyHelper } from './QtyInput';
@@ -164,17 +165,22 @@ export function LineItemsEditor({ lines, onChange, defaultTier, withGst, invalid
 }
 
 /** The global Net vs GST switch shown on invoice & sales-order forms. */
-export function TaxModeToggle({ withGst, onChange, disabled }: { withGst: boolean; onChange: (v: boolean) => void; disabled?: string }) {
-  return (
+export function TaxModeToggle({ withGst, onChange, disabled, gstinMissing }: { withGst: boolean; onChange: (v: boolean) => void; disabled?: string; gstinMissing?: boolean }) {
+  // When GST is blocked only because the GSTIN is missing, the button stays readable and opens "Add your GSTIN".
+  const [ask, setAsk] = useState(false);
+  const fixable = !!disabled && !!gstinMissing;
+  const onBlocked = () => setAsk(true);
+  return (<>
+    <AddGstinDialog open={ask} onClose={() => setAsk(false)} onAdded={() => onChange(true)} />
     <div className="segmented" role="radiogroup" aria-label="Tax calculation mode" style={{ padding: 4 }} title={disabled}>
       <button type="button" className={!withGst ? 'active' : ''} onClick={() => onChange(false)} style={{ padding: '9px 14px' }}>
         <ReceiptIndianRupee size={15} /> Calculate Net Price (No Tax)
       </button>
-      <button type="button" className={withGst ? 'active' : ''} onClick={() => !disabled && onChange(true)} style={{ padding: '9px 14px', opacity: disabled ? 0.5 : 1 }} disabled={!!disabled}>
+      <button type="button" className={withGst ? 'active' : ''} onClick={() => (disabled ? onBlocked?.() : onChange(true))} style={{ padding: '9px 14px', opacity: disabled && !fixable ? 0.6 : 1 }} disabled={!!disabled && !fixable}>
         <Percent size={15} /> Calculate with GST
       </button>
     </div>
-  );
+  </>);
 }
 
 export interface BillOptions { pricesIncludeTax: boolean; billDiscount: BillDiscount | null }

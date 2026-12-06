@@ -97,7 +97,7 @@ export function Field({
     if (el.id !== found) setFound(el.id);
   });
   return (
-    <div className={`field ${className ?? ''}`} ref={box}>
+    <div className={`field ${error ? 'has-error' : ''} ${className ?? ''}`} ref={box}>
       <label htmlFor={htmlFor ?? found}>
         {label}
         {required && <span className="req">*</span>}

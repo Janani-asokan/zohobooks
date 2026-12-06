@@ -19,7 +19,7 @@ import { rowWidthMm } from '../../../shared/labelEngine';
 import { SALES_KEYS } from '@/api/hooks';
 import { SAMPLE_LABEL_ITEM, SAMPLE_RECEIPT, ThermalReceipt, printReceipt } from '@/components/printing';
 import {
-  BARCODE_FIELD_LABEL, INVOICE_FIELDS, INVOICE_FIELD_LABEL, MANDATORY_INVOICE_FIELDS, MAX_BARCODE_FIELDS, withPrintDefaults,
+  BARCODE_FIELD_LABEL, COLUMN_LABEL_DEFAULT, COLUMN_LABEL_KEYS, LOGO_SHAPE_LABEL, LOGO_SHAPES, INVOICE_FIELDS, INVOICE_FIELD_LABEL, MANDATORY_INVOICE_FIELDS, MAX_BARCODE_FIELDS, withPrintDefaults,
   type BarcodeSettings, type InvoicePrintSettings, type InvoiceTemplate, type PrintSettings as PS, type ThermalSettings, type ThermalTheme,
 } from '../../../shared/printSettings';
 import { resolveLayout, rowWidth, type Turn } from '../../../shared/labelLayout';
@@ -203,6 +203,25 @@ export default function PrintSettings() {
                   {org.logo && <button className="btn btn-ghost btn-sm" disabled={!canEdit} onClick={() => saveLogo.mutate('')}><Trash2 size={14} /> Remove</button>}
                 </div>
                 <div className="field" style={{ marginTop: 14 }}>
+                  <label>Logo shape</label>
+                  <div className="ps-radios ps-shapes">
+                    {LOGO_SHAPES.map((sh) => (
+                      <label key={sh} className={`ps-radio ${(iv.logoShape ?? 'original') === sh ? 'active' : ''}`}>
+                        <span className={`ps-shape ps-shape-${sh}`} aria-hidden>{org.logo && <img src={org.logo} alt="" />}</span>{LOGO_SHAPE_LABEL[sh]}
+                        <input type="radio" name="logoShape" checked={(iv.logoShape ?? 'original') === sh} onChange={() => setI({ logoShape: sh })} />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div className="field" style={{ marginTop: 12 }}>
+                  <label>Logo size</label>
+                  <div className="ps-radios">
+                    {([['s', 'Small'], ['m', 'Medium'], ['l', 'Large']] as const).map(([v, l]) => (
+                      <label key={v} className={`ps-radio ${(iv.logoSize ?? 'm') === v ? 'active' : ''}`}>{l}<input type="radio" name="logoSize" checked={(iv.logoSize ?? 'm') === v} onChange={() => setI({ logoSize: v })} /></label>
+                    ))}
+                  </div>
+                </div>
+                <div className="field" style={{ marginTop: 14 }}>
                   <label htmlFor="brand-color">Brand colour</label>
                   <div className="row" style={{ gap: 8 }}>
                     <input id="brand-color" type="color" value={iv.color} onChange={(e) => setI({ color: e.target.value.toUpperCase() })} style={{ width: 40, height: 32, padding: 0, border: '1px solid var(--border-strong)', borderRadius: 6, background: 'none' }} />
@@ -211,6 +230,23 @@ export default function PrintSettings() {
                   </div>
                   <span className="field-hint">Used for the title and rules only, so invoices stay readable on black-and-white printers.</span>
                 </div>
+              </div>
+              <div className="ps-sec">
+                <h3>Header and wording</h3>
+                <div className="field">
+                  <label htmlFor="inv-header">Line under your business name</label>
+                  <input id="inv-header" className="input" maxLength={120} value={iv.headerText ?? ''} onChange={(e) => setI({ headerText: e.target.value })} placeholder="e.g. Wholesale & retail dealers in electricals" />
+                  <span className="field-hint">Leave empty for no line.</span>
+                </div>
+                <div className="ps-grid2" style={{ marginTop: 12 }}>
+                  {COLUMN_LABEL_KEYS.map((k) => (
+                    <div key={k} className="field">
+                      <label htmlFor={`col-${k}`}>“{COLUMN_LABEL_DEFAULT[k]}” column heading</label>
+                      <input id={`col-${k}`} className="input" maxLength={24} value={iv.columnLabels?.[k] ?? ''} placeholder={COLUMN_LABEL_DEFAULT[k]} onChange={(e) => setI({ columnLabels: { ...(iv.columnLabels ?? {}), [k]: e.target.value } })} />
+                    </div>
+                  ))}
+                </div>
+                <span className="field-hint">For example “Product” instead of “Item”, or “Price” instead of “Rate”. Empty keeps the standard word.</span>
               </div>
               <div className="ps-sec">
                 <h3>Show on the invoice</h3>

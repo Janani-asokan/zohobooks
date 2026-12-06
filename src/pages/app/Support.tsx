@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, CheckCircle2, Headset, Loader2, PhoneCall, XCircle } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { SalesPanel } from '@/components/SalesPanel';
 import '@/styles/sales.css';
 import { api } from '@/api/client';
@@ -49,10 +49,17 @@ export default function Support() {
     { success: (c) => `Call-back booked for ${istDay(c.slotStart)}, ${istTime(c.slotStart)}` });
   const cancel = useMut((id: string) => api.post(`/shop/support/callbacks/${id}/cancel`), [['supportCallbacks'], ['supportSlots']], { success: 'Call-back cancelled' });
   const phoneOk = phone.replace(/\D/g, '').length >= 10;
+  // Support Hub → Chat with us opens this page at the chat, with the cursor in the message box.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash !== '#help-chat') return;
+    const t = setTimeout(() => { const el = document.getElementById('help-chat'); el?.scrollIntoView({ behavior: 'smooth', block: 'start' }); el?.querySelector<HTMLElement>('input, textarea')?.focus({ preventScroll: true }); }, 200);
+    return () => clearTimeout(t);
+  }, [hash]);
 
   return (
     <div className="page">
-      <PageHeader title="Help & support" icon={Headset} subtitle={paid
+      <PageHeader title="Support Hub" icon={Headset} subtitle={paid
         ? 'Ask the help bot first. If it can’t solve it, call our support team or book a call-back: the chat goes with it.'
         : 'The help bot shows you how to do anything in the app. For plans, prices and a guided demo, talk to our sales team.'} />
       {!paid && (
@@ -65,8 +72,8 @@ export default function Support() {
           </p>
         </section>
       )}
-      <section className="card card-body" style={{ marginBottom: 16 }}>
-        <h3 style={{ margin: '0 0 10px' }}>Help chat</h3>
+      <section className="card card-body" style={{ marginBottom: 16, scrollMarginTop: 80 }} id="help-chat">
+        <h3 style={{ margin: '0 0 10px' }}>Chat with us</h3>
         <HelpChat contact={contact.data} onBook={fromChat} sales={!paid ? { name: me.shop.name, userName: me.user.name, phone: org?.phone ?? '' } : undefined} />
       </section>
       {canBook && <div className="support-grid" id="support-book">

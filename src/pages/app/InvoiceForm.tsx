@@ -14,6 +14,7 @@ import { useToast } from '@/context/ToastContext';
 import { ConfirmModal, Field, Modal, PageHeader, Toggle } from '@/components/ui';
 import { Menu } from '@/components/Menu';
 import { FullPageSpinner } from '@/components/ProtectedRoute';
+import { AddGstinDialog } from '@/components/AddGstin';
 import { BillOptionsCard, convertRates, LineItemsEditor, priceFor, TaxModeToggle, TotalsPanel, emptyLine, toDraft, toInput, useCalcLines, type BillOptions, type DraftLine } from '@/components/LineItems';
 import { useShortcuts } from '@/components/useShortcuts';
 import { SmartUpload, type FillRow, type PendingFile } from '@/components/SmartUpload';
@@ -212,6 +213,7 @@ function Form({ existing }: { existing?: Invoice }) {
   };
   const voiceUndo = () => { const k = voiceAdds.current.pop(); if (k) setLines((ls) => ls.filter((l) => l.key !== k)); };
   const [newCust, setNewCust] = useState(false);
+  const [askGstin, setAskGstin] = useState(false);
   const [quick, setQuick] = useState<null | 'speak' | 'file'>(null);
   const [creditPrompt, setCreditPrompt] = useState<{ mode: 'issue' | 'issue-pay'; message: string; lic: LicenseChoice } | null>(null);
   const [stockPrompt, setStockPrompt] = useState<{ mode: 'issue' | 'issue-pay'; block: StockBlock; credit: boolean; lic: LicenseChoice } | null>(null);
@@ -247,6 +249,7 @@ function Form({ existing }: { existing?: Invoice }) {
       if (err instanceof ApiError && err.code === 'credit_limit' && mode !== 'draft') return setCreditPrompt({ mode, message: err.message, lic });
       if (err instanceof ApiError && err.code === 'insufficient_stock' && mode !== 'draft') return setStockPrompt({ mode, block: { message: err.message, details: (err.details ?? {}) as StockBlock['details'] }, credit: overrideCreditLimit, lic });
       if (err instanceof ApiError && isLicenseBlock(err.code) && mode !== 'draft') return setLicPrompt({ mode, block: { code: err.code, message: err.message, details: err.details ?? {} } as unknown as LicenseBlock, credit: overrideCreditLimit, lic });
+      if (/GSTIN/.test(err.message) && org && !org.gstin) return setAskGstin(true);
       const f = fieldErrors(err); setServerErr(f); toast('error', err.message);
     };
     if (existing) update.mutate(body, { onSuccess, onError });
@@ -332,11 +335,12 @@ function Form({ existing }: { existing?: Invoice }) {
 
         <div className="card-body" style={{ borderTop: '1px solid var(--border)', paddingTop: 18 }}>
           <div className="row between" style={{ flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
-            <TaxModeToggle withGst={withGst} onChange={setWithGst} disabled={gstBlocked} />
+            <TaxModeToggle withGst={withGst} onChange={setWithGst} disabled={gstBlocked} gstinMissing={!!org && !org.gstin && !org.compositionScheme} />
+            <AddGstinDialog open={askGstin} onClose={() => setAskGstin(false)} onAdded={() => setWithGst(true)} />
             {speechEngine() && !voiceOn && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setVoiceOn(true)} title="Keep talking: items go on the invoice as you say them"><Mic size={15} /> Voice billing</button>}
             <span className="row small muted" style={{ gap: 6 }}>
               <Info size={14} />
-              {gstBlocked ?? (withGst ? (interState ? 'Inter-state supply → IGST' : 'Intra-state supply → CGST + SGST') : 'Totals shown without any tax')}
+              {gstBlocked && org && !org.gstin && !org.compositionScheme ? <button type="button" className="link-btn" onClick={() => setAskGstin(true)}>Add your GSTIN to charge GST</button> : gstBlocked ?? (withGst ? (interState ? 'Inter-state supply → IGST' : 'Intra-state supply → CGST + SGST') : 'Totals shown without any tax')}
             </span>
           </div>
           {voiceOn && <VoiceBar items={items} autoStart onStop={() => setVoiceOn(false)} onAdd={voiceAdd} onUndo={voiceUndo} aiOn={aiOn} onAi={applyQuick} />}

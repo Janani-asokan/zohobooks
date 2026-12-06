@@ -29,6 +29,7 @@ import './styles/documents.css';
 import './styles/print.css';
 import './styles/app.css';
 import './styles/brand.css';
+import './styles/type.css'; // the one type scale, last so it wins
 
 // On a phone: printing, downloads and outside links go through the app (no-op on the website).
 installNativeBridges();

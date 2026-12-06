@@ -1,7 +1,7 @@
 import { Fragment, useEffect, type CSSProperties } from 'react';
 import { amountInWords, fmtDate, initials, money, num2 } from '@/lib/format';
 import type { Invoice, Organization } from '@/api/types';
-import type { InvoicePaper, InvoicePrintSettings } from '../../shared/printSettings';
+import { COLUMN_LABEL_DEFAULT, type ColumnLabelKey, type InvoicePaper, type InvoicePrintSettings } from '../../shared/printSettings';
 import { templateByKey, type ItemField } from '../../shared/templates';
 import { stateCode } from '../../shared/gst';
 import { upiLink, useQrState } from './qr';
@@ -122,6 +122,7 @@ export function TaxInvoice({ inv, org, branch, s, paper, onReady, extras = {} }:
     : '';
   const prev = f.previousBalance && c && (inv.customerId ?? null) && (extras.previousBalance ?? 0) > 0.004 ? extras.previousBalance! : 0;
   const hsnRows = f.hsnSummary ? hsnSummary(inv) : [];
+  const col = (k: ColumnLabelKey) => s.columnLabels?.[k]?.trim() || COLUMN_LABEL_DEFAULT[k];
 
   return (
     <article className={`print-doc ti ti-${s.template} ti-${paper ?? s.paper}`} style={{ '--ti-color': s.color } as CSSProperties} aria-label={`${inv.docType} ${inv.number ?? 'draft'}`}>
@@ -135,12 +136,13 @@ export function TaxInvoice({ inv, org, branch, s, paper, onReady, extras = {} }:
 
       <header className="ti-head">
         <div className="ti-from">
-          {f.logo && (org.logo ? <img className="ti-logo" src={org.logo} alt="" /> : <div className="ti-logo ti-logo-text" aria-hidden>{initials(org.companyName)}</div>)}
+          {f.logo && (org.logo ? <img className={`ti-logo ti-logo-${s.logoShape ?? 'original'} ti-logo-${s.logoSize ?? 'm'}`} src={org.logo} alt="" /> : <div className={`ti-logo ti-logo-text ti-logo-${s.logoShape ?? 'original'} ti-logo-${s.logoSize ?? 'm'}`} aria-hidden>{initials(org.companyName)}</div>)}
           <div>
             <div className="ti-company">{org.companyName}</div>
+            {s.headerText && <div className="ti-tagline">{s.headerText}</div>}
             {org.legalName && org.legalName !== org.companyName && <div className="ti-muted">{org.legalName}</div>}
             <div className="ti-pre">{org.address}</div>
-            <div>{[org.phone, org.email].filter(Boolean).join(' · ')}</div>
+            <div>{[f.companyPhone !== false ? org.phone : '', f.companyEmail !== false ? org.email : ''].filter(Boolean).join(' · ')}</div>
             {org.gstin && <div className="ti-strong">GSTIN {org.gstin}</div>}
             {org.tradeDetails?.map((d) => <div key={d.label}>{d.label}: <span className="ti-strong">{d.value}</span></div>)}
           </div>
@@ -150,7 +152,7 @@ export function TaxInvoice({ inv, org, branch, s, paper, onReady, extras = {} }:
           <dl className="ti-kv">
             <dt>Invoice no.</dt><dd className="ti-strong">{inv.number ?? 'Draft'}</dd>
             <dt>Invoice date</dt><dd>{fmtDate(inv.date)}</dd>
-            <dt>Due date</dt><dd>{fmtDate(inv.dueDate)}</dd>
+            {f.dueDate !== false && (<><dt>Due date</dt><dd>{fmtDate(inv.dueDate)}</dd></>)}
             {inv.eway?.number && (<><dt>E-way bill</dt><dd>{inv.eway.number}{inv.eway.vehicleNo ? ` · ${inv.eway.vehicleNo}` : ''}</dd></>)}
           </dl>
         </div>
@@ -204,16 +206,16 @@ export function TaxInvoice({ inv, org, branch, s, paper, onReady, extras = {} }:
         <thead>
           <tr>
             <th className="c-sno">S.No</th>
-            <th className="c-item">Item</th>
+            <th className="c-item">{col('item')}</th>
             {f.hsn && <th>HSN/SAC</th>}
-            <th className="r">Qty</th>
+            <th className="r">{col('qty')}</th>
             {f.unit && <th>Unit</th>}
-            <th className="r">Rate</th>
+            <th className="r">{col('rate')}</th>
             {showDisc && <th className="r">Discount</th>}
             {gst && <th className="r">Taxable value</th>}
             {gst && <th className="r">GST %</th>}
             {gst && <th className="r">Tax</th>}
-            {showAmount && <th className="r">Amount</th>}
+            {showAmount && <th className="r">{col('amount')}</th>}
           </tr>
         </thead>
         <tbody>

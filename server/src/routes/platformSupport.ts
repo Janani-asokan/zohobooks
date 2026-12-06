@@ -429,3 +429,36 @@ platformSupportRouter.post('/live/:id/close', h(async (req, res) => {
   });
   res.json(serializeChat(out));
 }));
+
+/* ---------- Screen recordings shops sent from Support Hub ---------- */
+platformSupportRouter.get('/recordings', h(async (req, res) => {
+  const status = String(req.query.status ?? 'open');
+  const where = status === 'open' ? "r.status IN ('new', 'seen')" : status === 'done' ? "r.status = 'done'" : 'true';
+  const rows = await platformTx((db) => many(db, `SELECT r.id, r.shop_id, s.name AS shop_name, s.phone AS shop_phone, r.user_name, r.page, r.note, r.mime, r.size,
+      r.duration_s, r.status, r.created_at FROM support_recordings r JOIN shops s ON s.id = r.shop_id WHERE ${where} ORDER BY r.created_at DESC LIMIT 200`));
+  const counts = await platformTx((db) => one(db, "SELECT count(*) FILTER (WHERE status = 'new')::int AS new FROM support_recordings"));
+  res.json({ counts, recordings: rows.map((r) => ({ id: r.id, shopId: r.shop_id, shopName: r.shop_name, shopPhone: r.shop_phone, userName: r.user_name, page: r.page,
+    note: r.note, mime: r.mime, size: r.size, durationS: r.duration_s, status: r.status, createdAt: r.created_at })) });
+}));
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+platformSupportRouter.get('/recordings/:id/video', h(async (req, res) => {
+  if (!UUID_RE.test(req.params.id ?? '')) throw notFound('Recording');
+  const r = await platformTx(async (db) => {
+    const row = await one(db, 'SELECT mime, data FROM support_recordings WHERE id = $1', [req.params.id]);
+    if (row) await db.query("UPDATE support_recordings SET status = 'seen', seen_at = now() WHERE id = $1 AND status = 'new'", [req.params.id]);
+    return row;
+  });
+  if (!r) throw notFound('Recording');
+  res.setHeader('Content-Type', r.mime);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Content-Disposition', 'inline');
+  res.end(r.data);
+}));
+
+platformSupportRouter.post('/recordings/:id/done', h(async (req, res) => {
+  if (!UUID_RE.test(req.params.id ?? '')) throw notFound('Recording');
+  const done = parse(z.object({ done: z.boolean().default(true) }), req.body ?? {}).done;
+  await platformTx((db) => db.query('UPDATE support_recordings SET status = $2 WHERE id = $1', [req.params.id, done ? 'done' : 'seen']));
+  res.json({ ok: true });
+}));

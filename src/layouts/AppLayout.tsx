@@ -3,11 +3,13 @@ import { templateByKey } from '../../shared/templates';
 import { featureForPage } from '../../shared/features';
 import { FeatureOff } from '@/components/FeatureOff';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Package, UserRound, LogOut, Lock, Menu, Search, Building2, Users, Plus, Bell, FileText, Keyboard, WifiOff, Printer, RotateCcw, ChevronDown, Check, Loader2, Headset } from 'lucide-react';
+import { LayoutDashboard, Package, UserRound, LogOut, Lock, Menu, Search, Building2, Users, Plus, Bell, FileText, Keyboard, WifiOff, Printer, RotateCcw, ChevronDown, Check, Loader2 } from 'lucide-react';
 import { buildActions, buildCreate, buildNav, canOpen } from './nav';
 import { CommandPalette } from './CommandPalette';
 import { resetHints } from '@/components/kit';
 import { Sidebar, useSidebarState } from './Sidebar';
+import { SupportHub } from '@/components/SupportHub';
+import { FeatureGuideHost } from '@/components/FeatureGuide';
 import { ProfileMenu } from './ProfileMenu';
 import { PrefsMenu } from './PrefsMenu';
 import { ShortcutsModal } from './ShortcutsModal';
@@ -28,7 +30,6 @@ import { ReceiptCheck } from '@/components/PrintCheck';
 import { initials } from '@/lib/format';
 import { AssistantButton } from '@/components/Assistant';
 import { useFieldTracker } from '@/lib/geo';
-import { isPaidShop } from '../../shared/support';
 
 export function OrgLogo({ logo, name, size = 36 }: { logo?: string; name: string; size?: number }) {
   return (
@@ -265,9 +266,7 @@ export default function AppLayout() {
             <button className="icon-btn mobile-only" onClick={() => setPalette(true)} aria-label="Search"><Search size={18} /></button>
             <AssistantButton />
             <QuickCreate me={me} />
-            <Link to="/app/support" className="topbar-help" title={isPaidShop(me.shop) ? 'Help: ask the help bot, or talk to our support team' : 'Help: ask the help bot, or talk to our sales team about plans'} aria-label="Help">
-              <Headset size={17} /><span>Help</span>
-            </Link>
+            <SupportHub />
             <NotificationBell />
             <ProfileMenu name={me.user.name} sub={`${me.user.role} · ${me.shop.name}`} email={me.user.email}>
               {(close) => (
@@ -307,6 +306,7 @@ export default function AppLayout() {
           </div>
         </header>
         {onDuty && <Link to="/app/field" className="duty-bar no-print" role="status"><span className="fh-dot" /> On duty · sharing location while the app is open · tap to check in or end your day</Link>}
+        <FeatureGuideHost />
         <main>
           {lockedFeature && !me.has(lockedFeature.key) ? <FeatureOff feature={lockedFeature} isOwner={me.can('admin')} /> : canOpen(location.pathname, me.can) ? <Outlet key={me.shop.id} /> : (
             <div className="page"><div className="card">

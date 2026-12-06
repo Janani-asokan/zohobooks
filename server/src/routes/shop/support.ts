@@ -357,3 +357,34 @@ supportRouter.post('/support/live/:id/close', T(async (db, req, c) => {
   if (b.rating && r.rating == null) await db.query('UPDATE support_chats SET rating = $2 WHERE id = $1', [r.id, b.rating]);
   return chatState(db, c, await one(db, 'SELECT * FROM support_chats WHERE id = $1', [r.id]), 0);
 }));
+
+/* ---------- Screen recordings (Support Hub → Record screen) ---------- */
+export const MAX_RECORDING_BYTES = 12 * 1024 * 1024;
+const RECORDINGS_PER_DAY = 10;
+
+/** A WebM / MP4 video recorded in the browser, sent with a note so the team can see the problem. */
+supportRouter.post('/support/recordings', T(async (db, req, c, res) => {
+  const b = parse(z.object({
+    video: z.string().min(40),
+    note: z.string().trim().max(1000).default(''),
+    page: z.string().trim().max(200).default(''),
+    durationS: z.number().int().min(0).max(600).default(0),
+  }), req.body);
+  const m = /^data:(video\/(?:webm|mp4))(?:;[\w=.,-]+)*;base64,([A-Za-z0-9+/=]+)$/.exec(b.video);
+  if (!m) throw badRequest('That recording couldn’t be read. Record it again.');
+  const bytes = Buffer.from(m[2]!, 'base64');
+  if (bytes.length > MAX_RECORDING_BYTES) throw new HttpError(413, 'The recording is too long. Keep it under 2 minutes.', 'too_large');
+  // WebM starts with the EBML header; MP4 has "ftyp" at byte 4.
+  const isWebm = bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+  const isMp4 = bytes.subarray(4, 8).toString() === 'ftyp';
+  if (!(m[1] === 'video/webm' ? isWebm : isMp4)) throw badRequest('That recording couldn’t be read. Record it again.');
+  const today = await one(db, "SELECT count(*)::int AS n FROM support_recordings WHERE shop_id = $1 AND created_at > now() - interval '1 day'", [c.shopId]);
+  if (today.n >= RECORDINGS_PER_DAY) throw new HttpError(429, 'You’ve sent 10 recordings today. Our team will look at those first.', 'rate_limited');
+  const r = await one(db, `INSERT INTO support_recordings (shop_id, user_id, user_name, page, note, mime, size, duration_s, data)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, created_at`,
+    [c.shopId, mine(c), c.name, b.page, b.note, m[1], bytes.length, b.durationS, bytes]);
+  await audit(db, req, c.shopId, 'send', 'support_recording', r.id, { size: bytes.length, seconds: b.durationS });
+  req.audited = true;
+  res.status(201);
+  return { id: r.id, createdAt: r.created_at };
+}));

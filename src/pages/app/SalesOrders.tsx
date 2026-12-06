@@ -333,7 +333,7 @@ export default function SalesOrders({ kind = 'order' }: { kind?: 'quote' | 'orde
           <Field label={kind === 'quote' ? 'Valid till' : 'Deliver by'}><input className="input" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} /></Field>
         </div>
         <div style={{ margin: '18px 0 14px' }}>
-          <TaxModeToggle withGst={withGst} onChange={setWithGst} disabled={org?.compositionScheme ? 'Composition scheme' : org && !org.gstin ? 'Add GSTIN in Organization profile' : undefined} />
+          <TaxModeToggle withGst={withGst} onChange={setWithGst} disabled={org?.compositionScheme ? 'Composition scheme' : org && !org.gstin ? 'Add GSTIN in Organization profile' : undefined} gstinMissing={!!org && !org.gstin && !org.compositionScheme} />
         </div>
         <LineItemsEditor lines={lines} onChange={setLines} defaultTier="SP1" withGst={withGst} onFinish={() => setFinishAsk(true)} />
         {touched && errs.lines && <div className="field-error" style={{ marginTop: 8 }}>{errs.lines}</div>}

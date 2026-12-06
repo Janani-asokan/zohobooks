@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, CheckCircle2, Headset, Phone, Settings2, UserCheck, XCircle, AlertTriangle, MessageCircle, Send, Bot, UserRound, Bell, BellOff, Sparkles, Mail } from 'lucide-react';
+import { CalendarClock, CheckCircle2, Headset, Phone, Settings2, UserCheck, XCircle, AlertTriangle, MessageCircle, Send, Bot, UserRound, Bell, BellOff, Sparkles, Mail, Video } from 'lucide-react';
+import { RecordingsTab, useRecordings } from '@/components/super/RecordingsTab';
 import { playChime, unlockChime } from '@/lib/chime';
 import { useLeadSummary } from '@/components/super/LeadAlert';
 import { ApiError } from '@/api/client';
@@ -34,7 +35,8 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en
 /** Customer care console: staff see every shop's call-back, check the shop's account, call, and record what happened. */
 export default function SuperSupport() {
   // ?view=leads (from the new-leads alert or the lead email) opens that tab.
-  const [view, setView] = useState<(typeof VIEWS)[number][0] | 'live' | 'whatsapp' | 'leads'>(() => (new URLSearchParams(window.location.search).get('view') === 'leads' ? 'leads' : 'upcoming'));
+  const [view, setView] = useState<(typeof VIEWS)[number][0] | 'live' | 'whatsapp' | 'leads' | 'recordings'>(() => (new URLSearchParams(window.location.search).get('view') === 'leads' ? 'leads' : 'upcoming'));
+  const recs = useRecordings('open');
   // Polled while the console is open: keeps this agent "online" for live chat and shows waiting chats on every tab.
   const live = useQuery({ queryKey: ['platform', 'support', 'live'], queryFn: () => api.get<LiveList>('/platform/support/live'), refetchInterval: 5000, refetchIntervalInBackground: true });
   const waiting = live.data?.waiting ?? 0;
@@ -106,6 +108,9 @@ export default function SuperSupport() {
             ? (inbox.data.unread ? <span className="badge badge-red">{inbox.data.unread} new</span> : null)
             : (wa.data?.counts.open ? <span className="badge badge-amber">{wa.data.counts.open} open</span> : null)}
         </button>
+        <button className={view === 'recordings' ? 'active' : ''} onClick={() => setView('recordings')}>
+          <Video size={15} /> Screen recordings {recs.data?.counts.new ? <span className="badge badge-red">{recs.data.counts.new} new</span> : null}
+        </button>
         <button className={view === 'leads' ? 'active' : ''} onClick={() => setView('leads')}>
           <Sparkles size={15} /> Sales leads {leads.data?.counts.new ? <span className="badge badge-amber">{leads.data.counts.new} new</span> : null}
         </button>
@@ -115,7 +120,7 @@ export default function SuperSupport() {
           </button>
         ))}
       </div>
-      {view === 'live' ? <LiveConsole data={live.data} /> : view === 'whatsapp' ? <WhatsAppTab inbox={inbox.data} /> : view === 'leads' ? <LeadsTab /> : <>
+      {view === 'live' ? <LiveConsole data={live.data} /> : view === 'recordings' ? <RecordingsTab /> : view === 'whatsapp' ? <WhatsAppTab inbox={inbox.data} /> : view === 'leads' ? <LeadsTab /> : <>
       {!!c?.overdue && <div className="support-alert"><AlertTriangle size={15} /> {c.overdue} call-back{c.overdue > 1 ? 's are' : ' is'} past the booked time and not yet closed.</div>}
 
       <div className="card table-wrap">

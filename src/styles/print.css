@@ -38,6 +38,16 @@
 .ti-head { display: flex; justify-content: space-between; gap: 8mm; padding-bottom: 4mm; border-bottom: 0.6mm solid var(--ti-color); }
 .ti-from { display: flex; gap: 4mm; min-width: 0; }
 .ti-logo { width: 18mm; height: 18mm; object-fit: contain; flex-shrink: 0; }
+/* Logo size and shape (Print settings → Invoice). "As uploaded" keeps the picture's own shape. */
+.ti-logo.ti-logo-s { width: 13mm; height: 13mm; } .ti-logo.ti-logo-l { width: 26mm; height: 26mm; }
+.ti-logo.ti-logo-rectangle { width: 30mm; height: 18mm; object-fit: cover; border-radius: 0; }
+.ti-logo.ti-logo-rectangle.ti-logo-s { width: 22mm; height: 13mm; } .ti-logo.ti-logo-rectangle.ti-logo-l { width: 42mm; height: 26mm; }
+.ti-logo.ti-logo-square { object-fit: cover; border-radius: 0; }
+.ti-logo.ti-logo-rounded { object-fit: cover; border-radius: 3mm; }
+.ti-logo.ti-logo-oval { width: 28mm; height: 18mm; object-fit: cover; border-radius: 50%; }
+.ti-logo.ti-logo-oval.ti-logo-s { width: 20mm; height: 13mm; } .ti-logo.ti-logo-oval.ti-logo-l { width: 40mm; height: 26mm; }
+.ti-logo.ti-logo-circle { object-fit: cover; border-radius: 50%; }
+.ti-tagline { font-style: italic; color: var(--ti-color); margin-bottom: 0.6mm; }
 .ti-logo-text { display: grid; place-items: center; border: 0.3mm solid var(--ti-rule); border-radius: 1.5mm; font-weight: 600; font-size: 11pt; color: var(--ti-color); }
 .ti-company { font-size: 1.55em; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; margin-bottom: 1mm; }
 .ti-title { text-align: right; flex-shrink: 0; }
@@ -100,7 +110,7 @@
 .ti-modern .ti-head { border-bottom: none; padding-bottom: 5mm; }
 .ti-modern .ti-items thead th { background: var(--ti-color); color: #fff; border-color: var(--ti-color); }
 .ti-modern .ti-totals .ti-grand { border-color: var(--ti-color); }
-.ti-compact .ti-logo { width: 13mm; height: 13mm; }
+.ti-compact .ti-logo.ti-logo-m:not(.ti-logo-rectangle):not(.ti-logo-oval) { width: 13mm; height: 13mm; }
 .ti-compact .ti-head { border-bottom-width: 0.4mm; }
 
 .ti-a5 .ti-parties.three { grid-template-columns: 1fr 1fr; }
