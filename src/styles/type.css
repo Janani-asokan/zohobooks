@@ -6,9 +6,16 @@
      Dashboard numbers  700 · 24–30px
    Loaded last so it wins over older per-screen sizes. Printed documents keep their own sizes (print.css / documents).
    ========================================================================== */
+/* The phone must not resize our text on its own: Android's font scale and the browser's "font boosting" only
+   grow the words, not the boxes and icons around them, which is what turns a tidy screen into a cramped mess.
+   The app keeps its own scale; people who need bigger text use Settings → Appearance → Text size. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
 :root {
   --type-h1: 28px; --type-h2: 20px; --type-h3: 16px; --type-body: 14px; --type-btn: 14px; --type-label: 14px;
   --type-table: 14px; --type-kpi: 28px; --type-small: 13px;
+  /* Titles inside a card, a modal or a tile stay compact: making them "section headings" crowds dense screens. */
+  --type-card-title: 16px;
   /* Text must be easy to read: secondary text is darker than before, light grey only for placeholders and borders. */
   --ink-500: #4b5768;
   --ink-400: #7b8796;
@@ -20,9 +27,11 @@ body { font-size: var(--type-body); font-weight: 400; }
 
 /* Main headings */
 h1, .page-header h1, .login-form-wrap h1, .welcome h1 { font-size: var(--type-h1); font-weight: 700; line-height: 1.25; letter-spacing: -0.015em; }
-/* Section headings */
-h2, .card-header h3, .modal-header h3, .settings-nav h4, .section-title { font-size: var(--type-h2); font-weight: 600; line-height: 1.3; }
+/* Section headings: a heading that titles a part of the page, not a box inside it. */
+h2, .settings-nav h4, .section-title { font-size: var(--type-h2); font-weight: 600; line-height: 1.3; }
 h3 { font-size: var(--type-h3); font-weight: 600; }
+/* Card, modal and tile titles: compact, so lists and dashboards stay dense and tidy. */
+.card-header h3, .modal-header h3 { font-size: var(--type-card-title); font-weight: 600; line-height: 1.35; }
 .card-header p, .modal-header p { font-size: var(--type-small); }
 
 /* Buttons */
@@ -51,8 +60,10 @@ h3 { font-size: var(--type-h3); font-weight: 600; }
 .small { font-size: var(--type-small); }
 .muted { color: var(--ink-600); }
 
+/* On a phone every size steps down, so a heading never eats half the screen or breaks across three lines. */
 @media (max-width: 640px) {
-  :root { --type-h1: 24px; --type-h2: 18px; --type-kpi: 22px; }
+  :root { --type-h1: 22px; --type-h2: 17px; --type-card-title: 15px; --type-kpi: 22px; }
+  .page-header p, .page-header .sub { font-size: var(--type-small); }
 }
 
 /* ---------- Missing or wrong details: the box itself is highlighted (every form) ---------- */
@@ -132,3 +143,54 @@ h3 { font-size: var(--type-h3); font-weight: 600; }
 @media (max-width: 760px) { .modal.guide { grid-template-columns: minmax(0, 1fr); max-height: 92vh; overflow: auto; } .guide-side { border-left: 0; border-top: 1px solid var(--border); } .guide-main { padding: 24px 18px 18px; } }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .guide-main { background: var(--surface); } :root:not([data-theme="light"]) .guide-slide { background: var(--ink-50); } }
 :root[data-theme="dark"] .guide-main { background: var(--surface); } :root[data-theme="dark"] .guide-slide { background: var(--ink-50); }
+
+/* ==========================================================================
+   Phone top bar: who you are, one wide search box, alerts. Nothing else.
+   The menu, "New", Ask AI and Support Hub are in the bottom bar and the menu drawer, so the bar never crowds.
+   ========================================================================== */
+.topbar-profile { order: 9; }                 /* on a computer the avatar stays on the right, after the actions */
+.topbar-tools { display: flex; align-items: center; gap: var(--sp-1); }
+.sidebar-tools { display: none; }
+.mobile-block { display: none; }
+
+@media (max-width: 900px) {
+  .topbar { gap: 10px; }
+  .topbar-profile { order: -1; }              /* on a phone it comes first, like other apps */
+  .topbar-org { display: none !important; }   /* the business, and switching it, is in the profile menu */
+  .search-trigger { max-width: none; flex: 1; height: 38px; margin: 0; border-radius: 999px; background: var(--ink-50); font-size: 14px; }
+  .search-trigger span { color: var(--ink-600); }
+  .topbar-actions { gap: 2px; }
+  .sidebar-tools { display: block; padding: 8px var(--sp-2) 12px; border-top: 1px solid var(--border); }
+  .sidebar-tools .nav-link { width: 100%; }
+  .mobile-block { display: block; }
+  /* The avatar is on the left now, so its menu opens to the right and never off the side of the screen. */
+  .topbar-profile .dropdown { left: 0; right: auto; width: min(300px, calc(100vw - 24px)); max-height: calc(100vh - var(--topbar-h) - 90px); overflow-y: auto; }
+  .topbar-profile .dropdown-item { height: auto; min-height: 38px; padding: 6px var(--sp-2); }
+}
+/* The menu drawer ends above the bottom bar, so its last items are never hidden behind it. */
+@media (max-width: 760px) { .sidebar { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); } }
+/* With the bottom bar on screen, "More" already opens the menu: no second menu button. */
+@media (max-width: 760px) { .topbar .menu-btn { display: none !important; } }
+
+/* ---------- Cards and rows must not crowd on a narrow screen ---------- */
+@media (max-width: 560px) {
+  /* Today's plan: the action sits under its text instead of being squeezed into a sliver beside it. */
+  .brief-list li { flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; }
+  .brief-list li > :last-child:not(.brief-ic) { margin-left: auto; }
+  .brief-list li .btn, .brief-list li a.btn, .brief-list li button:not(.icon-btn) { width: 100%; justify-content: center; }
+  .brief-greet { font-size: var(--type-body); line-height: 1.5; }
+  /* Page headers: title, then its line of explanation, then the buttons — each on its own row, full width. */
+  .page-header { flex-wrap: wrap; row-gap: 10px; }
+  .page-header .row, .page-header .page-actions { width: 100%; flex-wrap: wrap; }
+  /* Tabs scroll sideways rather than stacking into a block of words. */
+  .tabs { overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { white-space: nowrap; }
+  /* Choices like This week / Last month scroll sideways instead of breaking into a ragged block. */
+  .segmented { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  .segmented::-webkit-scrollbar { display: none; }
+  .segmented button { white-space: nowrap; flex: none; }
+  /* A dropdown can never be wider than the screen. */
+  .dropdown, .qc-grid { max-width: calc(100vw - 24px); }
+  .qc-grid { grid-template-columns: 1fr; width: 280px; }
+}

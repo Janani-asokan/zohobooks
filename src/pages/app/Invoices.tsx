@@ -107,7 +107,7 @@ export default function Invoices() {
       </Hint>
 
       <div className="card" style={{ marginBottom: 16 }}>
-        <div className="card-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 0, padding: 0 }}>
+        <div className="card-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 0, padding: 0 }}>
           {([
             ['Outstanding receivables', sum(['Sent', 'Partially Paid', 'Overdue']), 'var(--ink-900)', 'Sent'],
             ['Overdue', sum(['Overdue']), 'var(--red-600)', 'Overdue'],

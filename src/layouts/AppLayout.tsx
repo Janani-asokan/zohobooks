@@ -3,7 +3,7 @@ import { templateByKey } from '../../shared/templates';
 import { featureForPage } from '../../shared/features';
 import { FeatureOff } from '@/components/FeatureOff';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Package, UserRound, LogOut, Lock, Menu, Search, Building2, Users, Plus, Bell, FileText, Keyboard, WifiOff, Printer, RotateCcw, ChevronDown, Check, Loader2 } from 'lucide-react';
+import { LayoutDashboard, Package, UserRound, LogOut, Lock, Menu, Search, Building2, Users, Plus, Bell, FileText, Keyboard, WifiOff, Printer, RotateCcw, ChevronDown, Check, Loader2, Sparkles, Headset } from 'lucide-react';
 import { buildActions, buildCreate, buildNav, canOpen } from './nav';
 import { CommandPalette } from './CommandPalette';
 import { resetHints } from '@/components/kit';
@@ -28,7 +28,7 @@ import { AppDownloads } from '@/components/AppDownloads';
 import { LicenseWelcome } from '@/components/LicenseWelcome';
 import { ReceiptCheck } from '@/components/PrintCheck';
 import { initials } from '@/lib/format';
-import { AssistantButton } from '@/components/Assistant';
+import { AssistantButton, useAiEnabled } from '@/components/Assistant';
 import { useFieldTracker } from '@/lib/geo';
 
 export function OrgLogo({ logo, name, size = 36 }: { logo?: string; name: string; size?: number }) {
@@ -42,10 +42,10 @@ export function OrgLogo({ logo, name, size = 36 }: { logo?: string; name: string
 function SearchTrigger({ onOpen }: { onOpen: () => void }) {
   const { t } = usePrefs();
   return (
-    <button className="search-trigger desktop-only" onClick={onOpen} aria-label={t('common.search')}>
+    <button className="search-trigger" onClick={onOpen} aria-label={t('common.search')}>
       <Search size={15} />
       <span>Search invoices, customers, items…</span>
-      <kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
+      <kbd className="desktop-only">{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
     </button>
   );
 }
@@ -201,6 +201,10 @@ export default function AppLayout() {
   const [paletteUsed, setPaletteUsed] = useState(false);
   useEffect(() => { if (palette) setPaletteUsed(true); }, [palette]);
   const canSell = me.can('sales.write');
+  // On a phone the business switcher isn't in the top bar; the other businesses are listed in the profile menu.
+  const switchBusiness = useSwitchBusiness();
+  const otherOrgs = (useOrgs().data ?? []).filter((o) => !o.current);
+  const aiOn = useAiEnabled();
 
   const dailyRates = !!(org.data?.businessType && templateByKey(org.data.businessType)?.dailyRates);
   const nav = useMemo(() => buildNav(me.can, { has: me.has, dailyRates }), [me, dailyRates]);
@@ -243,6 +247,19 @@ export default function AppLayout() {
         mobileOpen={sb.mobileOpen}
         onNavigate={() => sb.setMobileOpen(false)}
         collapseLabel={t('nav.collapse')}
+        footer={(
+          // On a phone these two aren't in the top bar; they live at the foot of the menu instead.
+          <div className="sidebar-tools">
+            {aiOn && (
+              <button className="nav-link" onClick={() => { sb.setMobileOpen(false); window.dispatchEvent(new Event('c360:ask-ai')); }}>
+                <Sparkles size={19} /><span className="nav-text">Ask AI</span>
+              </button>
+            )}
+            <NavLink to="/app/support" className="nav-link" onClick={() => sb.setMobileOpen(false)}>
+              <Headset size={19} /><span className="nav-text">Support Hub</span>
+            </NavLink>
+          </div>
+        )}
       />
       {sb.mobileOpen && <div className="scrim" onClick={() => sb.setMobileOpen(false)} />}
       <div className="shell-main">
@@ -255,25 +272,33 @@ export default function AppLayout() {
             {me.has('pos') && me.can('sales.write') && !location.pathname.startsWith('/app/pos') && <Link to="/app/pos" className="offline-bar-link">{t('shell.openPos')}</Link>}
           </div>
         )}
+        {/*
+          Top bar. On a phone it holds three things only — who you are, one wide search box, and alerts — so it
+          reads at a glance instead of a row of crowded icons. Everything else (menu, new, AI, Support Hub) is a
+          tap away in the bottom bar, the menu drawer or this profile menu.
+        */}
         <header className="topbar no-print">
-          <button className="icon-btn mobile-only" onClick={() => sb.setMobileOpen(true)} aria-label="Open menu">
+          <button className="icon-btn mobile-only menu-btn" onClick={() => sb.setMobileOpen(true)} aria-label="Open menu">
             <Menu size={20} />
           </button>
-          <OrgSwitcher name={name} logo={org.data?.logo} gstin={org.data?.gstin} isAdmin={me.can('admin')} isOwner={me.user.role === 'Owner'} />
-          <SearchTrigger onOpen={() => setPalette(true)} />
-          <div className="topbar-actions">
-            <OfflineBillsBadge />
-            <button className="icon-btn mobile-only" onClick={() => setPalette(true)} aria-label="Search"><Search size={18} /></button>
-            <AssistantButton />
-            <QuickCreate me={me} />
-            <SupportHub />
-            <NotificationBell />
+          <div className="topbar-profile">
             <ProfileMenu name={me.user.name} sub={`${me.user.role} · ${me.shop.name}`} email={me.user.email}>
               {(close) => (
                 <>
                   <button className="dropdown-item" onClick={() => { close(); navigate('/app/account'); }}>
                     <UserRound size={16} /> My account
                   </button>
+                  {otherOrgs.length > 0 && (
+                    <div className="mobile-block">
+                      <div className="dropdown-sep" />
+                      <div className="small muted" style={{ padding: '4px 12px' }}>Switch business</div>
+                      {otherOrgs.map((o) => (
+                        <button key={o.id} className="dropdown-item" disabled={!o.active} onClick={() => { close(); void switchBusiness(o.id, o.name); }}>
+                          <OrgLogo name={o.name} size={20} /> {o.name}{!o.active && <span className="small muted"> · deactivated</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {me.can('admin') && (
                     <>
                       <button className="dropdown-item" onClick={() => { close(); navigate('/app/organization'); }}>
@@ -303,6 +328,17 @@ export default function AppLayout() {
                 </>
               )}
             </ProfileMenu>
+          </div>
+          <OrgSwitcher name={name} logo={org.data?.logo} gstin={org.data?.gstin} isAdmin={me.can('admin')} isOwner={me.user.role === 'Owner'} />
+          <SearchTrigger onOpen={() => setPalette(true)} />
+          <div className="topbar-actions">
+            <OfflineBillsBadge />
+            <div className="topbar-tools desktop-only">
+              <AssistantButton />
+              <QuickCreate me={me} />
+              <SupportHub />
+            </div>
+            <NotificationBell />
           </div>
         </header>
         {onDuty && <Link to="/app/field" className="duty-bar no-print" role="status"><span className="fh-dot" /> On duty · sharing location while the app is open · tap to check in or end your day</Link>}

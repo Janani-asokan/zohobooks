@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, CheckCircle2, Headset, Loader2, PhoneCall, XCircle } from 'lucide-react';
+import { BookOpen, CalendarClock, CheckCircle2, Headset, Loader2, PhoneCall, Search, XCircle } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { SalesPanel } from '@/components/SalesPanel';
 import '@/styles/sales.css';
@@ -9,6 +9,7 @@ import { useMut, useOrg } from '@/api/hooks';
 import { useShopUser } from '@/context/AuthContext';
 import { Field, PageHeader } from '@/components/ui';
 import { HelpChat, type SupportContact } from '@/components/HelpChat';
+import { KnowledgeBase } from '@/components/SupportHub';
 import { SUPPORT_TOPICS, isPaidShop, istDay, istTime, topicLabel, type SlotDay, type SupportSettings } from '../../../shared/support';
 
 interface Callback { id: string; contactName: string; phone: string; topic: string; message: string; slotStart: string; status: 'scheduled' | 'completed' | 'missed' | 'cancelled'; staffNotes: string; assignedTo?: string | null }
@@ -38,6 +39,7 @@ export default function Support() {
     requestAnimationFrame(() => document.getElementById('support-book')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
   const upcoming = (list.data ?? []).find((c) => c.status === 'scheduled' && new Date(c.slotStart) > new Date());
+  const [kb, setKb] = useState(false);
   const [day, setDay] = useState('');
   const [slot, setSlot] = useState('');
   const [f, setF] = useState({ topic: 'billing', message: '', contactName: '', phone: '' });
@@ -59,6 +61,7 @@ export default function Support() {
 
   return (
     <div className="page">
+      <KnowledgeBase open={kb} onClose={() => setKb(false)} />
       <PageHeader title="Support Hub" icon={Headset} subtitle={paid
         ? 'Ask the help bot first. If it can’t solve it, call our support team or book a call-back: the chat goes with it.'
         : 'The help bot shows you how to do anything in the app. For plans, prices and a guided demo, talk to our sales team.'} />
@@ -72,6 +75,12 @@ export default function Support() {
           </p>
         </section>
       )}
+      {/* On a phone the Support Hub menu isn't in the top bar, so the knowledge base opens from here. */}
+      <section className="card card-body" style={{ marginBottom: 16 }}>
+        <h3 style={{ margin: '0 0 4px' }}><BookOpen size={17} style={{ verticalAlign: -3, marginRight: 6 }} />Knowledge Base</h3>
+        <p className="small muted" style={{ margin: '0 0 12px' }}>How-to answers and step-by-step guides for every feature.</p>
+        <button className="btn btn-secondary" onClick={() => setKb(true)}><Search size={15} /> Search the knowledge base</button>
+      </section>
       <section className="card card-body" style={{ marginBottom: 16, scrollMarginTop: 80 }} id="help-chat">
         <h3 style={{ margin: '0 0 10px' }}>Chat with us</h3>
         <HelpChat contact={contact.data} onBook={fromChat} sales={!paid ? { name: me.shop.name, userName: me.user.name, phone: org?.phone ?? '' } : undefined} />

@@ -51,7 +51,7 @@ export function SupportHub() {
 }
 
 /* ---------- Knowledge base ---------- */
-function KnowledgeBase({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function KnowledgeBase({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const navigate = useNavigate();
