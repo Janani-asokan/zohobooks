@@ -42,4 +42,5 @@ by reading the code and running checks — not by assumption. ✅ = in place, �
 ## Still on the to-do list
 
 - Move from zod 3 to zod 4 (removes the last high-severity advisory).
-- Social-media links and company name in the footer, once provided.
+- Real social-media pages for the footer icons (they point to sections of the site and the help desk until the pages exist).
+- A written refund policy: the footer link opens the "Plans and payment" part of the Terms until one is approved.

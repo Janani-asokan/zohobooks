@@ -16,7 +16,7 @@ import type { Permission } from '../../../shared/permissions';
 
 let client: Anthropic | null = null;
 const ai = () => {
-  if (!config.ai.apiKey) throw new HttpError(503, 'The AI assistant isn’t set up on this server yet.', 'ai_off');
+  if (!config.ai.apiKey) throw new HttpError(503, 'The AI assistant isn’t available right now.', 'ai_off');
   return (client ??= new Anthropic({ apiKey: config.ai.apiKey, timeout: 90_000, maxRetries: 1 }));
 };
 

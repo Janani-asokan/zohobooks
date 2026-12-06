@@ -318,7 +318,7 @@ reportsRouter.get(
       add('quotes_orders', '/app/sales/quotes', [{ label: 'Open quotes', value: n(r.quote_value), kind: 'money' }, { label: 'Open orders', value: Number(r.orders), kind: 'count' }, { label: 'Challans not delivered', value: Number(r.challans), kind: 'count' }],
         Number(r.quotes) ? `${r.quotes} quote${Number(r.quotes) === 1 ? '' : 's'} waiting for the customer` : undefined);
     });
-    if (has('recurring') && sell) await tile('recurring', async () => {
+    if (has('recurring') && can('admin')) await tile('recurring', async () => {
       const r = await one(db, `SELECT count(*) FILTER (WHERE active) AS active, count(*) FILTER (WHERE active AND next_date <= current_date + 7) AS week, min(next_date) FILTER (WHERE active) AS next FROM recurring_profiles WHERE shop_id = $1`, [c.shopId]);
       add('recurring', '/app/sales/recurring', [{ label: 'Active profiles', value: Number(r.active), kind: 'count' }, { label: 'Due in 7 days', value: Number(r.week), kind: 'count' }], r.next ? `Next invoice on ${new Date(`${r.next}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : undefined);
     });

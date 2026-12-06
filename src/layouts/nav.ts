@@ -14,7 +14,7 @@ const CHILD_ICONS: Record<string, LucideIcon> = {
   'Credit Notes': FileMinus, 'Offers & loyalty': Gift, 'Recurring Invoices': Repeat, 'Point of Sale': ScanLine, 'My Day (field)': MapPin, 'Field Team': MapPinned, Vendors: Truck, 'Purchase Orders': ClipboardList,
   Bills: Receipt, 'Barcode labels': Tag, 'Payments Made': IndianRupee, Expenses: WalletIcon, Items: Package, Warehouses: Warehouse, 'Warehouse licences': ShieldCheck, 'Stock Adjustments': SlidersHorizontal,
   Transfers: ArrowLeftRight, 'Smart Reorder': BrainCircuit, 'Stock Summary': Boxes, 'Chart of Accounts': BookOpen, 'Manual Journals': NotebookPen, 'General Ledger': BookOpen, Banking: Bank, 'Tally & Import': RefreshCw,
-  'Today’s rates': TrendingUp,
+  'Today’s rates': TrendingUp, 'Import & export': RefreshCw,
 };
 
 /** Sidebar information architecture. Order and grouping follow how a shop actually works through a day. */
@@ -34,7 +34,14 @@ const featureOk = (to: string, has?: (feature: string) => boolean) => {
 
 export function buildNav(can: Can, flags: NavFlags = {}): NavItem[] {
   const items: NavItem[] = [{ label: 'Dashboard', icon: LayoutDashboard, to: '/app', end: true }];
-  items.push({
+  // Only staff whose role touches sales see the Sales menu (a warehouse login doesn't need quotes or payments).
+  const sales = can('sales.write') || can('payments.write') || can('customers.write') || can('reports.read') || can('accounting.read');
+  // Tally & Import sits under Accounting for those who keep the books; staff who only manage customers or items
+  // find it as "Import & export" in their own menu instead of a whole Accounting menu they can't otherwise use.
+  const books = can('accounting.read') || can('banking.read');
+  const importer = can('accounting.read') || can('reports.read') || can('customers.write') || can('items.write');
+  const importLink = { label: 'Import & export', to: '/app/accounting/tally' };
+  if (sales) items.push({
     label: 'Sales', icon: ShoppingCart,
     children: [
       { label: 'Customers', to: '/app/sales/customers' },
@@ -49,6 +56,7 @@ export function buildNav(can: Can, flags: NavFlags = {}): NavItem[] {
       ...(can('sales.write') ? [{ label: 'Point of Sale', to: '/app/pos' }] : []),
       { label: 'My Day (field)', to: '/app/field' },
       ...(can('field.view') ? [{ label: 'Field Team', to: '/app/field/team' }] : []),
+      ...(!books && importer && !can('items.write') ? [importLink] : []),
     ],
   });
   if (can('purchases.read')) {
@@ -75,14 +83,15 @@ export function buildNav(can: Can, flags: NavFlags = {}): NavItem[] {
       { label: 'Stock Adjustments', to: '/app/inventory/adjustments' },
       { label: 'Transfers', to: '/app/inventory/transfers' },
       { label: 'Stock Summary', to: '/app/inventory/stock-summary' },
+      ...(!books && importer && can('items.write') ? [importLink] : []),
     ],
   });
   const accounting = [
     ...(can('accounting.read') ? [{ label: 'Chart of Accounts', to: '/app/accounting/accounts' }, { label: 'Manual Journals', to: '/app/accounting/journals' }, { label: 'General Ledger', to: '/app/accounting/ledger' }] : []),
     ...(can('banking.read') ? [{ label: 'Banking', to: '/app/banking' }] : []),
-    ...(can('accounting.read') || can('reports.read') || can('customers.write') || can('items.write') ? [{ label: 'Tally & Import', to: '/app/accounting/tally' }] : []),
+    ...(importer ? [{ label: 'Tally & Import', to: '/app/accounting/tally' }] : []),
   ];
-  if (accounting.length) items.push({ label: 'Accounting', icon: Landmark, children: accounting });
+  if (books && accounting.length) items.push({ label: 'Accounting', icon: Landmark, children: accounting });
   items.push({ label: 'Attendance', icon: Fingerprint, to: '/app/attendance' }); // shown only when the shop has the add-on
   if (can('reports.read')) items.push({ label: 'Reports', icon: BarChart3, to: '/app/reports' });
   if (can('admin')) items.push({ label: 'Settings', icon: Settings, to: '/app/organization' });

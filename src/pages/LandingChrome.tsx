@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, Mail, Menu, MessageCircle, Phone, X } from 'lucide-react';
+import { BarChart3, ChevronDown, Menu, Store, Users, X } from 'lucide-react';
 import { openHelpDesk } from '@/components/PublicHelp';
-import { AppDownloads } from '@/components/AppDownloads';
 import { BrandMark } from '@/components/Logo';
 import '@/styles/landing.css';
 import '@/styles/site.css';
@@ -30,7 +29,7 @@ const go = (to: string, close: () => void) => (e: React.MouseEvent) => {
   const [path, hash] = to.split('#');
   if (hash && (path === '' || path === '/') && window.location.pathname === '/') {
     const el = document.getElementById(hash);
-    if (el) { e.preventDefault(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); history.replaceState(null, '', `#${hash}`); }
+    if (el) { e.preventDefault(); if (el instanceof HTMLDetailsElement) el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); history.replaceState(null, '', `#${hash}`); }
   }
 };
 
@@ -39,7 +38,7 @@ export function LxHeader() {
   const [open, setOpen] = useState(false);
   useEffect(() => { const s = () => setScrolled(window.scrollY > 8); s(); window.addEventListener('scroll', s, { passive: true }); return () => window.removeEventListener('scroll', s); }, []);
   // Arriving at "/#section" from another page: scroll to it once the page is drawn.
-  useEffect(() => { const h = window.location.hash.slice(1); if (h) setTimeout(() => document.getElementById(h)?.scrollIntoView({ block: 'start' }), 150); }, []);
+  useEffect(() => { const h = window.location.hash.slice(1); if (h) setTimeout(() => { const el = document.getElementById(h); if (el instanceof HTMLDetailsElement) el.open = true; el?.scrollIntoView({ block: 'start' }); }, 150); }, []);
   useEffect(() => { document.body.style.overflow = open ? 'hidden' : ''; return () => { document.body.style.overflow = ''; }; }, [open]);
   const close = () => setOpen(false);
   return (
@@ -72,26 +71,42 @@ export function LxHeader() {
   );
 }
 
+/** WhatsApp glyph (lucide has none). */
+function WhatsAppGlyph() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+      <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.2.1-.2 0-.3 0-.5l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7.5-.1 1.5-.6 1.8-1.2.2-.6.2-1.1.1-1.2l-.4-.2Z" />
+    </svg>
+  );
+}
+
+/** The company's approved footer (same layout and wording as the Corpus360Lite landing design). */
 export function LxFooter() {
   const year = new Date().getFullYear();
   const help = (e: React.MouseEvent) => { e.preventDefault(); openHelpDesk(); };
+  const noop = () => {};
   return (
     <footer className="st-foot">
       <div className="st-wrap st-foot-grid">
         <div className="st-foot-brand">
-          <LxBrand dark />
-          <p>All-in-one business management: billing, POS, inventory, purchases, biometric attendance, staff and reports in one connected platform.</p>
-          <div className="st-apps"><AppDownloads variant="footer" /></div>
+          <Link to="/" aria-label="Corpus360Lite home"><LxBrand dark /></Link>
+          <p>The advanced POS, inventory, and thermal barcode printing software built to help growing businesses sell faster and print smarter.</p>
+          <div className="st-foot-social">
+            <Link to="/#staff" aria-label="Control your staff" onClick={go('/#staff', noop)}><Users size={18} /></Link>
+            <a href="#" aria-label="WhatsApp us" onClick={help}><WhatsAppGlyph /></a>
+            <Link to="/#analytics" aria-label="Business analytics" onClick={go('/#analytics', noop)}><BarChart3 size={18} /></Link>
+            <Link to="/#industries" aria-label="Solutions for your store" onClick={go('/#industries', noop)}><Store size={18} /></Link>
+          </div>
         </div>
-        <div><h4>Product</h4><Link to="/#billing">Smart billing</Link><Link to="/#pos">Point of sale</Link><Link to="/#inventory">Inventory</Link><Link to="/#attendance">Biometric attendance</Link><Link to="/#analytics">Analytics</Link><Link to="/pricing">Pricing</Link></div>
-        <div><h4>Industries</h4><Link to="/#industries">Retail</Link><Link to="/#industries">Supermarkets</Link><Link to="/#industries">Restaurants</Link><Link to="/#industries">Wholesale &amp; distribution</Link><Link to="/#industries">Service businesses</Link></div>
-        <div><h4>Company</h4><Link to="/#security">Security</Link><a href="#" onClick={help}>Book a demo</a><a href="#" onClick={help}>Contact sales</a><Link to="/login">Login</Link><Link to="/signup">Get started</Link></div>
-        <div><h4>Contact</h4><a href="#" onClick={help}><MessageCircle size={14} /> WhatsApp &amp; chat</a><a href="#" onClick={help}><Phone size={14} /> Request a call-back</a><a href="#" onClick={help}><Mail size={14} /> Email us</a></div>
+        <div><h4>Product</h4><Link to="/#pos" onClick={go('/#pos', noop)}>POS &amp; Billing</Link><Link to="/#inventory" onClick={go('/#inventory', noop)}>Inventory Control</Link><Link to="/#faq-printer" onClick={go('/#faq-printer', noop)}>Thermal Barcode Hub</Link><Link to="/#billing" onClick={go('/#billing', noop)}>WhatsApp Marketing</Link><Link to="/pricing">Pricing</Link></div>
+        <div><h4>Solutions</h4>{['Supermarkets', 'Pharmacy', 'Apparel & Footwear', 'Distributors', 'Hardware Stores'].map((x) => <Link key={x} to="/#industries" onClick={go('/#industries', noop)}>{x}</Link>)}</div>
+        <div><h4>Company</h4><Link to="/#faq" onClick={go('/#faq', noop)}>Knowledge Centre</Link><Link to="/#faq-printer" onClick={go('/#faq-printer', noop)}>Printer Setup Guides</Link><a href="#" onClick={help}>Book a Demo</a><a href="#" onClick={help}>Contact Support</a><Link to="/#faq" onClick={go('/#faq', noop)}>FAQ</Link></div>
       </div>
       <div className="st-wrap st-foot-bottom">
-        <span>© {year} Corpus360 Lite. All rights reserved.</span>
-        <span className="st-foot-legal"><Link to="/privacy">Privacy policy</Link><Link to="/terms">Terms and conditions</Link><Link to="/delete-account">Delete account</Link></span>
+        <span>© {year} Corpus360 Lite. All rights reserved. Made for modern retail.</span>
+        <span className="st-foot-legal"><Link to="/privacy">Privacy Policy</Link><Link to="/terms">Terms of Service</Link><Link to="/terms#payments">Refund Policy</Link></span>
       </div>
+      <div className="st-foot-endorse">Corpus360Lite — An AIRCST group company</div>
     </footer>
   );
 }

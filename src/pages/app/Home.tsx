@@ -38,6 +38,10 @@ function ShopHome() {
   const issued = (invoices.data ?? []).filter((i) => i.status === 'Issued');
   const recent = issued.slice(0, 5);
   const canSell = me.can('sales.write');
+  // Shop-wide money (revenue, dues, bank) is for roles that see reports; counter staff see their sales work; a
+  // warehouse login sees stock. Nobody is shown figures their role has no use for.
+  const fin = me.can('reports.read');
+  const salesWork = canSell || me.can('payments.write') || me.can('customers.write') || fin;
 
   const now = new Date();
   const aiOn = useAiEnabled();
@@ -90,7 +94,7 @@ function ShopHome() {
           <p>Here’s what’s happening with your business today.</p>
           <div className="welcome-row">
             <span className="date-pill"><CalendarDays size={15} /> {fyStart} – {now.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
-            {aiOn && <button className="welcome-ai" onClick={openAssistant}><Sparkles size={15} /> Ask AI about your business</button>}
+            {aiOn && fin && <button className="welcome-ai" onClick={openAssistant}><Sparkles size={15} /> Ask AI about your business</button>}
           </div>
         </div>
         <img className="welcome-photo" src="/img/hero.webp" alt="" aria-hidden="true" decoding="async" />
@@ -112,7 +116,7 @@ function ShopHome() {
 
       <GettingStarted />
 
-      <div className="stat-grid">
+      {fin && <div className="stat-grid">
         <StatCard label="Receivables" value={d ? money(d.receivable) : '—'} icon={Wallet} tone="amber" foot={d && (d.overdueCount ? <Link to="/app/reports/receivables" style={{ color: 'var(--red-600)', fontWeight: 600 }}>{money(d.overdue)} overdue · {d.overdueCount} invoice{d.overdueCount === 1 ? '' : 's'}</Link> : `${d.openCount} open invoice${d.openCount === 1 ? '' : 's'}`)} />
         {d?.payable != null && me.has('purchases') ? (
           <StatCard label="Payables" value={money(d.payable)} icon={Receipt} tone="red" foot={d.payableOverdueCount ? <Link to="/app/reports/payables" style={{ color: 'var(--red-600)', fontWeight: 600 }}>{money(d.payableOverdue ?? 0)} overdue</Link> : 'Nothing overdue'} />
@@ -121,12 +125,12 @@ function ShopHome() {
           <StatCard label="Cash in bank" value={money(d.cash.reduce((s2, a2) => s2 + a2.balance, 0))} icon={Landmark} tone="blue" foot={pageOk('/app/banking') ? <Link to="/app/banking">{d.cash.length} account{d.cash.length === 1 ? '' : 's'}</Link> : `${d.cash.length} account${d.cash.length === 1 ? '' : 's'}`} />
         ) : <StatCard label="Total Customers" value={customers.data ? custList.length : '—'} icon={Users} tone="violet" trend={{ pct: pctChange(custCur, custPrev), label: 'new vs last month' }} foot={`${custCur} new this month`} />}
         <StatCard label="Sales this month" value={d ? money(d.thisMonthSales) : '—'} icon={IndianRupee} tone="green" trend={d ? { pct: pctChange(d.thisMonthSales, d.lastMonthToDate), label: 'vs same days last month' } : undefined} foot={d && `Last month ${money(d.lastMonthSales)}`} />
-      </div>
+      </div>}
 
       <AddonTiles />
 
-      <div className="dash-row mt-16">
-        <div className="card">
+      {salesWork && <div className={`${fin ? 'dash-row' : ''} mt-16`}>
+        {fin && <div className="card">
           <div className="card-header">
             <div><h3>Revenue Overview</h3><p>{range === 'six' ? 'Invoiced value, last 6 months' : `Daily invoiced value, ${now.toLocaleString('en-IN', { month: 'long' })}`}</p></div>
             <div className="seg-sm" role="tablist">
@@ -135,7 +139,7 @@ function ShopHome() {
             </div>
           </div>
           <div className="card-body">{d && invoices.data ? <AreaChart name="Revenue" labels={chart.labels} values={chart.values} format={moneyShort} height={290} /> : <div className="skeleton" style={{ height: 230 }} />}</div>
-        </div>
+        </div>}
         <div className="card">
           <div className="card-header">
             <div><h3>Recent Invoices</h3><p>Latest billing activity</p></div>
@@ -161,20 +165,19 @@ function ShopHome() {
             )}
           </div>
         </div>
-      </div>
+      </div>}
 
-
-      <div className="grid-3 mt-16">
-        <div className="card">
+      {salesWork && <div className={`${fin ? 'grid-3' : ''} mt-16`}>
+        {fin && <div className="card">
           <div className="card-header"><div><h3>Payment Status</h3><p>Issued invoices this FY</p></div></div>
           <div className="card-body">{invoices.data ? <Donut label="Payment status" rows={statusRows} format={moneyShort} /> : <div className="skeleton" style={{ height: 150 }} />}</div>
-        </div>
-        <div className="card">
+        </div>}
+        {fin && <div className="card">
           <div className="card-header"><div><h3>{t('home.topItems')}</h3><p>By invoiced value this FY</p></div></div>
           <div className="card-body">
             {d?.topItems.length ? <MeterList rows={d.topItems.map((x) => ({ label: x.name, value: x.amount }))} format={moneyShort} /> : d ? <p className="muted small">No sales yet.</p> : <div className="skeleton" style={{ height: 150 }} />}
           </div>
-        </div>
+        </div>}
         <div className="card">
           <div className="card-header"><div><h3>Today at a glance</h3><p>{now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</p></div></div>
           <div className="card-body stack" style={{ gap: 12 }}>
@@ -183,17 +186,17 @@ function ShopHome() {
             <Link to="/app/items?tab=stock" className="glance"><span className="stat-icon tone-amber"><PackageX size={16} /></span><div><span>Low-stock items</span><strong>{d ? d.lowStock : '—'}</strong></div><ArrowRight size={14} className="muted" /></Link>
           </div>
         </div>
-      </div>
+      </div>}
 
-      <div className="grid-3 mt-16">
-        <div className="card">
+      <div className={`${salesWork ? (fin ? 'grid-3' : 'grid-2') : ''} mt-16`}>
+        {salesWork && <div className="card">
           <div className="card-header"><div><h3>Overdue invoices</h3><p>Oldest first</p></div><Link to="/app/reports/receivables" className="btn btn-ghost btn-sm">Ageing <ArrowRight size={14} /></Link></div>
           {!d ? <div className="skeleton" style={{ height: 150, margin: 16 }} /> : d.overdueList.length === 0 ? <div className="card-body muted small"><Check size={14} style={{ verticalAlign: -2, color: 'var(--green-600)' }} /> Nothing overdue. Every invoice is within its due date.</div> : (
             <ul className="dash-list">{d.overdueList.map((o) => (
               <li key={o.id}><Link to={`/app/sales/invoices/${o.id}`}><span><strong>{o.customer}</strong><span className="muted small">{o.number} · {o.days} day{o.days === 1 ? '' : 's'} overdue</span></span><span className="num strong" style={{ color: 'var(--red-600)' }}>{money(o.balance)}</span></Link></li>
             ))}</ul>
           )}
-        </div>
+        </div>}
         <div className="card">
           <div className="card-header"><div><h3>Low stock</h3><p>At or below the reorder level</p></div>{pageOk('/app/inventory/reorder') && <Link to="/app/inventory/reorder" className="btn btn-ghost btn-sm">Smart reorder <ArrowRight size={14} /></Link>}</div>
           {!d ? <div className="skeleton" style={{ height: 150, margin: 16 }} /> : d.lowStockList.length === 0 ? <div className="card-body muted small"><Check size={14} style={{ verticalAlign: -2, color: 'var(--green-600)' }} /> Every item is above its reorder level.</div> : (
@@ -202,7 +205,7 @@ function ShopHome() {
             ))}</ul>
           )}
         </div>
-        <div className="card">
+        {fin && <div className="card">
           {d?.cash ? (<>
             <div className="card-header"><div><h3>Cash &amp; bank</h3><p>Current balances</p></div>{pageOk('/app/reports/cash-flow') && <Link to="/app/reports/cash-flow" className="btn btn-ghost btn-sm">Cash flow <ArrowRight size={14} /></Link>}</div>
             <ul className="dash-list">{d.cash.map((a) => (
@@ -215,7 +218,7 @@ function ShopHome() {
               <div className="glance"><span className="stat-icon tone-blue"><FileText size={16} /></span><div><span>Invoices issued</span><strong>{invoices.data ? issued.length : '—'}</strong></div></div>
             </div>
           </>)}
-        </div>
+        </div>}
       </div>
     </div>
   );
@@ -279,6 +282,7 @@ interface AddonTile { key: string; name: string; link: string; figures: Array<{ 
  * loyalty, purchases and field sales…) sees all of them here with the same login.
  */
 function AddonTiles() {
+  const me = useShopUser();
   const q = useQuery({ queryKey: ['dashboard', 'addons'], queryFn: () => api.get<AddonTile[]>('/shop/dashboard/addons'), refetchInterval: 120_000 });
   const tiles = q.data ?? [];
   const total = tiles.length;
@@ -287,7 +291,7 @@ function AddonTiles() {
     <section className="card mt-16 addon-tiles" aria-label="Your add-ons">
       <div className="card-header">
         <div><h3 className="row" style={{ gap: 8 }}><Puzzle size={17} /> Your add-ons</h3><p className="small muted">{total} add-on{total === 1 ? '' : 's'} on this business, today’s figures from each</p></div>
-        {!isWebOnly('/app/features') && <Link to="/app/features" className="btn btn-ghost btn-sm">Manage add-ons</Link>}
+        {me.can('admin') && !isWebOnly('/app/features') && <Link to="/app/features" className="btn btn-ghost btn-sm">Manage add-ons</Link>}
       </div>
       <div className="addon-grid">
         {tiles.filter((t) => !isWebOnly(t.link)).map((t) => (

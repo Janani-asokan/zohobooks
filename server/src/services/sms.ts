@@ -45,10 +45,20 @@ const cut = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 30);
 
 export interface BillSms { phone: string; customer: string; shop: string; bill: string; amount: number; linkToken: string }
 
+/**
+ * A refused SMS. The provider's own reason is for the Super admin's test buttons (and the server log); shops and
+ * visitors get a plain message without internal details.
+ */
+function smsFailed(status: number, why: string, forAdmin: boolean, plain: string) {
+  if (forAdmin) return new HttpError(status, `MSG91 didn’t send it: ${why}`, 'sms_failed');
+  console.warn(`[sms] MSG91 refused: ${why}`);
+  return new HttpError(status, plain, 'sms_failed');
+}
+
 /** Sends one bill SMS. Throws a clear error when MSG91 refuses it. */
 export async function sendBillSms(b: BillSms, s?: SmsSettings, opts: { test?: boolean } = {}) {
   const set = s ?? (await smsSettings());
-  if (!set) throw badRequest('SMS isn’t set up yet (Super admin → Configuration → SMS).');
+  if (!set) throw badRequest(opts.test ? 'SMS isn’t set up yet (Super admin → Configuration → SMS).' : 'Sending bills by SMS isn’t available yet.');
   if (!set.enabled && !opts.test) throw badRequest('Sending bills by SMS is switched off.');
   const to = smsNumber(b.phone);
   if (!to) throw badRequest('Enter a 10-digit Indian mobile number.', { phone: 'Enter a 10-digit Indian mobile number' });
@@ -66,7 +76,7 @@ export async function sendBillSms(b: BillSms, s?: SmsSettings, opts: { test?: bo
   const body = await res.json().catch(() => null) as { type?: string; message?: string } | null;
   if (!res.ok || body?.type === 'error') {
     const why = body?.message || `HTTP ${res.status}`;
-    throw new HttpError(res.status === 401 || /auth/i.test(why) ? 502 : 400, `MSG91 didn’t send it: ${why}`, 'sms_failed');
+    throw smsFailed(res.status === 401 || /auth/i.test(why) ? 502 : 400, why, !!opts.test, 'The SMS couldn’t be sent right now. Check the number, or try again in a few minutes.');
   }
   return { requestId: body?.message ?? '', to };
 }
@@ -89,7 +99,7 @@ export async function sendLoginOtp(mobile10: string, set: { authKey: string; tem
     method: 'POST', headers: { authkey: set.authKey, 'content-type': 'application/json', accept: 'application/json' }, body: '{}', signal: AbortSignal.timeout(15_000),
   });
   const body = await res.json().catch(() => null) as Msg91Reply;
-  if (!res.ok || body?.type !== 'success') throw new HttpError(502, `MSG91 didn’t send the OTP: ${body?.message || `HTTP ${res.status}`}`, 'sms_failed');
+  if (!res.ok || body?.type !== 'success') throw smsFailed(502, body?.message || `HTTP ${res.status}`, feature === 'otp_test', 'We couldn’t send the code right now. Try again in a minute, or sign in another way.');
   return body.request_id ?? '';
 }
 
@@ -146,5 +156,5 @@ export async function sendAttendanceSms(to10: string, p: Punch, t: AttendanceSms
     body: JSON.stringify({ template_id: out ? t.outTemplateId : t.templateId, short_url: '0', recipients: [recipient] }), signal: AbortSignal.timeout(15_000),
   });
   const body = await res.json().catch(() => null) as { type?: string; message?: string } | null;
-  if (!res.ok || body?.type === 'error') throw new HttpError(502, `MSG91 didn’t send it: ${body?.message || `HTTP ${res.status}`}`, 'sms_failed');
+  if (!res.ok || body?.type === 'error') throw smsFailed(502, body?.message || `HTTP ${res.status}`, feature === 'sms_attendance_test', 'The attendance SMS couldn’t be sent.');
 }

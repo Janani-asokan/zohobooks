@@ -62,12 +62,14 @@ describe('bills by SMS (MSG91)', () => {
     expect(n).toBe(1);
   });
 
-  it('stops at the daily limit, and says why when MSG91 refuses', async () => {
+  it('stops at the daily limit, and gives the shop a plain message (no provider details) when MSG91 refuses', async () => {
     const owner = await login('owner@shop.com', 'owner123');
     const inv = (await owner.get('/api/shop/invoices')).body.find((i: { status: string }) => i.status === 'Issued');
     msg91({ type: 'error', message: 'Invalid template id' });
     const bad = await owner.post(`/api/shop/invoices/${inv.id}/sms`).send({ phone: '9840012345' });
-    expect(bad.body.error).toMatch(/Invalid template id/);
+    expect(bad.body.code).toBe('sms_failed');
+    expect(bad.body.error).toMatch(/couldn’t be sent/);
+    expect(bad.body.error).not.toMatch(/MSG91|template/i);
     msg91();
     expect((await owner.post(`/api/shop/invoices/${inv.id}/sms`).send({ phone: '9840012345' })).status).toBe(200); // 2nd of 2
     const over = await owner.post(`/api/shop/invoices/${inv.id}/sms`).send({ phone: '9840012345' });

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
@@ -30,6 +30,8 @@ function ContactLine() {
 
 function LegalShell({ title, children }: { title: string; children: ReactNode }) {
   const { me } = useAuth();
+  // "/terms#payments" from the website footer: scroll to that part once drawn.
+  useEffect(() => { const h = window.location.hash.slice(1); if (h) setTimeout(() => document.getElementById(h)?.scrollIntoView({ block: 'start' }), 100); }, []);
   return (
     <div className="legal">
       <header className="legal-head">
@@ -43,7 +45,7 @@ function LegalShell({ title, children }: { title: string; children: ReactNode })
         <nav className="legal-links small">
           <Link to="/privacy">Privacy policy</Link>
           <Link to="/terms">Terms of use</Link>
-          <Link to="/delete-account">Delete your account</Link>
+          {me && <Link to="/app/account">My account</Link>}
         </nav>
       </article>
     </div>
@@ -93,7 +95,7 @@ export function Privacy() {
       <p>All traffic is encrypted (HTTPS). Passwords are hashed. Each shop’s records are kept apart in the database so one shop can never see another’s. Accounts lock after repeated wrong passwords. The app keeps your sign-in only on that phone and is excluded from phone backups.</p>
 
       <h2>How long we keep it</h2>
-      <p>While your account is open. When an owner closes a shop, it can be restored for {SHOP_RESTORE_DAYS} days; after that the names, emails and passwords of its logins are erased. Bills and accounts are kept for as long as Indian GST law requires (72 months from the due date of the year’s annual return) and then deleted. See <Link to="/delete-account">Delete your account</Link>.</p>
+      <p>While your account is open. When an owner closes a shop, it can be restored for {SHOP_RESTORE_DAYS} days; after that the names, emails and passwords of its logins are erased. Bills and accounts are kept for as long as Indian GST law requires (72 months from the due date of the year’s annual return) and then deleted. You can close your account yourself from <strong>My account</strong> after signing in.</p>
 
       <h2>Your choices</h2>
       <p>You can see and correct your details in the app, download your shop’s records (Settings → Data import/export on the website), and delete your account at any time. To ask what we hold about you, or to complain, contact us <ContactLine />. We reply within 7 working days.</p>
@@ -117,12 +119,12 @@ export function Terms() {
       <p>The bills, customers, stock and accounts you enter belong to your shop. You are responsible for their correctness and for filing your own GST returns; Corpus360 helps you prepare them but is not a tax adviser.</p>
       <h2>Fair use</h2>
       <p>Don’t use the service for anything illegal, to send spam, or to try to reach another shop’s data or slow the service for others. We may suspend an account that does.</p>
-      <h2>Plans and payment</h2>
+      <h2 id="payments">Plans and payment</h2>
       <p>Paid plans are billed in advance for the period shown when you pay. If a licence runs out, the owner can still sign in to renew and export their data.</p>
       <h2>Availability</h2>
       <p>We work to keep the service running and back up data every day, but we can’t promise it will never be interrupted. Bills made offline in the app are kept on the phone and sent when the internet is back.</p>
       <h2>Closing your account</h2>
-      <p>You can close your account at any time. See <Link to="/delete-account">Delete your account</Link>.</p>
+      <p>You can close your account at any time: sign in, tap your name at the top right and choose <strong>My account</strong>.</p>
       <h2>Contact</h2>
       <p>Questions about these terms: contact us <ContactLine />.</p>
     </LegalShell>

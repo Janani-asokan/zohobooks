@@ -77,7 +77,7 @@ async function viaSmtp(mail: Mail, smtp: NonNullable<typeof config.mail.smtp>, f
   } catch (e) {
     const err = e as Error & { code?: string };
     if (err.code === 'ETIMEDOUT' || err.code === 'ECONNECTION' || /timeout/i.test(err.message)) {
-      throw new Error(`Could not reach ${smtp.host}:${smtp.port} (${err.code ?? err.message}). Many hosts, including Render's free plan, block outgoing SMTP; use BREVO_API_KEY or RESEND_API_KEY instead.`);
+      throw new Error(`Could not reach ${smtp.host}:${smtp.port} (${err.code ?? err.message}). Many hosts block outgoing SMTP; use BREVO_API_KEY or RESEND_API_KEY instead.`);
     }
     throw err;
   }

@@ -31,6 +31,7 @@ gstinRouter.get('/gstin/:gstin', rateLimit('gstin', 60, 10 * 60_000), T(async (d
     const r = await lookupGstin(gstin);
     return { ...base, lookup: r.taxpayer ? 'found' as const : 'not_found' as const, taxpayer: r.taxpayer, cached: r.cached };
   } catch (e) {
-    return { ...base, lookup: 'failed' as const, taxpayer: null, error: (e as Error).message };
+    console.warn('[gstin] lookup failed:', (e as Error).message); // the reason may name settings only the Super admin has
+    return { ...base, lookup: 'failed' as const, taxpayer: null };
   }
 }));

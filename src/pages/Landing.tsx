@@ -2,8 +2,8 @@ import { openHelpDesk } from '@/components/PublicHelp';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight, BarChart3, Boxes, Briefcase, Building2, Check, ClipboardList, DatabaseBackup, Fingerprint, History, KeyRound, LayoutDashboard,
-  Lock, Network, Receipt, ScanLine, ShieldCheck, ShoppingBag, ShoppingCart, Store, Truck, Users, UtensilsCrossed, Zap, type LucideIcon,
+  ArrowRight, BarChart3, Boxes, Briefcase, Building2, Check, ClipboardList, DatabaseBackup, Fingerprint, History, KeyRound, LayoutDashboard, Printer,
+  Award, Lock, Network, Receipt, Smartphone, Sparkles, TrendingUp, ScanLine, ShieldCheck, ShoppingBag, ShoppingCart, Store, Truck, Users, UtensilsCrossed, Zap, type LucideIcon,
 } from 'lucide-react';
 import { AppDownloads } from '@/components/AppDownloads';
 import { LxFooter, LxHeader } from './LandingChrome';
@@ -26,12 +26,20 @@ const SCENES = [
 ] as const;
 const SCENE_MS = 5200;
 
-const VALUES: Array<{ icon: LucideIcon; title: string; text: string }> = [
-  { icon: Zap, title: 'Faster billing', text: 'GST invoices and counter bills in seconds, with barcode, voice or touch.' },
-  { icon: Boxes, title: 'Connected inventory', text: 'Every sale and purchase moves stock across shops and godowns.' },
-  { icon: Fingerprint, title: 'Simplified attendance', text: 'Thumb scanner, phone check-in or by hand, all in one register.' },
-  { icon: BarChart3, title: 'Better visibility', text: 'Sales, dues, stock and staff hours at a glance, from anywhere.' },
-  { icon: LayoutDashboard, title: 'Centralised management', text: 'Branches, businesses, staff and roles from a single login.' },
+/* Approved company copy ("Corpus360 Lite – Public Introduction Points"). */
+const PILLARS: Array<{ id: string; icon: LucideIcon; title: string; points: string[] }> = [
+  { id: 'bill-faster', icon: Zap, title: 'Bill Faster', points: ['As easy to use as your smartphone. Anyone can learn it in minutes.', 'Scan a product and the bill is ready in seconds.'] },
+  { id: 'stock-smarter', icon: Boxes, title: 'Stock Smarter', points: ['Artificial intelligence (AI) manages your stock for you.', 'Take a photo of the purchase bill printout. Your stock is updated.', 'Know what’s selling fast and what isn’t moving.', 'Get alerts before an item runs out, so you never lose a sale.', 'Avoid buying too much and blocking your money in stock.'] },
+  { id: 'grow-bigger', icon: TrendingUp, title: 'Grow Bigger', points: ['AI studies your sales and predicts your profit.', 'See which products earn you the most.', 'Make better buying and pricing decisions every day.'] },
+  { id: 'staff', icon: Fingerprint, title: 'Control Your Staff', points: ['Record your cash counter staff’s attendance.', 'Monitor counter activity online.', 'Know who is working and what is happening at each counter.'] },
+  { id: 'from-home', icon: Smartphone, title: 'Run Your Shop from Home', points: ['Check today’s sales from your phone or laptop, anywhere.', 'See cash collections, stock levels and reports in real time.', 'Stay in control even when you’re not at the shop.'] },
+];
+
+const WHY: Array<{ icon: LucideIcon; title: string; text: string }> = [
+  { icon: LayoutDashboard, title: 'All in one', text: 'Billing, stock, barcodes, staff and reports in one place.' },
+  { icon: Sparkles, title: 'Smart', text: 'AI-powered stock management and profit prediction.' },
+  { icon: Check, title: 'Simple', text: 'Easy enough for anyone at your counter.' },
+  { icon: Award, title: 'Made in UK', text: 'GST billing built in.' },
 ];
 
 const SHOWCASE: Array<{ id: string; eyebrow: string; icon: LucideIcon; title: string; text: string; points: string[]; mock: React.ReactNode; cta: string }> = [
@@ -59,6 +67,18 @@ const SECURITY: Array<{ icon: LucideIcon; title: string; text: string }> = [
   { icon: DatabaseBackup, title: 'Daily backups', text: 'The database is backed up every day, and records are never lost when a device fails.' },
   { icon: Lock, title: 'Encrypted connections', text: 'All traffic is HTTPS; sessions use secure cookies or device tokens.' },
   { icon: ShieldCheck, title: 'Separate business data', text: 'Each business’s records are kept apart in the database, so one can never see another’s.' },
+];
+
+const FAQ: Array<{ id?: string; q: string; a: React.ReactNode }> = [
+  { q: 'What is Corpus360 Lite?', a: <p>One simple billing software that handles your billing, stock, staff and warehouses. Made for shop owners and small and medium businesses.</p> },
+  { q: 'Do I need to install anything?', a: <p>No. It works in your web browser on a laptop or PC. There is also an Android app and a Windows app; the download buttons are at the top of this page.</p> },
+  { q: 'What if the internet goes down?', a: <p>The counter keeps billing. Bills made offline are kept on the device and sent automatically when the internet is back.</p> },
+  { id: 'faq-printer', q: 'How do I set up my thermal receipt printer?', a: <ol><li>Install the printer’s Windows driver and connect the printer.</li><li>Sign in, open <strong>Settings → Print settings → Thermal receipt</strong>, choose your roll size (58 mm / 2 inch or 80 mm / 3 inch) and a bill design.</li><li>Print a sample bill. In the print box choose your printer once, set the paper to the same roll size, margins to <em>None</em> and scale to <em>Default</em>.</li><li>If the receipt prints tiny, set the paper size in the printer’s Windows <em>Printing preferences</em> to the roll size.</li></ol> },
+  { id: 'faq-printer-phone', q: 'Can I print receipts from my phone?', a: <p>Yes, with the Android app and a Bluetooth receipt printer. Pair the printer once in the phone’s Bluetooth settings, then choose it in the app’s print settings and print a test slip. Receipts then print straight away.</p> },
+  { id: 'faq-labels', q: 'How do I print barcode labels?', a: <p>Open <strong>Items → Barcode labels</strong>, pick your label roll (for example 50 × 25 mm, or 2-up 38 × 25 mm) and print. Labels print at their exact size; if they sit off the label, print the calibration sheet and adjust the offsets once.</p> },
+  { q: 'Can my staff use it?', a: <p>Yes. Give each staff member their own login. The owner decides what managers, accountants and sales staff can see and change, and every change is recorded.</p> },
+  { q: 'How does staff attendance work?', a: <p>Connect a USB fingerprint scanner to the shop PC and open the attendance kiosk; staff punch in and out with their thumb. Staff can also check in from their phone. The owner can get an SMS for every punch.</p> },
+  { q: 'Is my data safe?', a: <p>All traffic is encrypted, passwords are never stored in readable form, each business’s records are kept apart, and the database is backed up every day.</p> },
 ];
 
 /** Adds .in to elements as they scroll into view (once). Respects reduced motion via CSS. */
@@ -90,9 +110,6 @@ function HeroShowcase() {
         <div className={`st-scene ${i === 2 ? 'on' : ''}`} aria-hidden={i !== 2}><Supermarket /></div>
         <div className={`st-scene ${i === 3 ? 'on' : ''}`} aria-hidden={i !== 3}><Attendance /></div>
         <div className={`st-scene ${i === 4 ? 'on' : ''}`} aria-hidden={i !== 4}><Analytics /></div>
-        <div className="st-float f1" aria-hidden="true"><span className="st-fic"><Check size={13} /></span><div><b>Payment received</b><small>UPI · ₹3,096</small></div></div>
-        <div className="st-float f2" aria-hidden="true"><span className="st-fic warn"><Boxes size={13} /></span><div><b>Low stock</b><small>Sunflower Oil 1 L · 14 left</small></div></div>
-        <div className="st-float f3" aria-hidden="true"><span className="st-fic"><Fingerprint size={13} /></span><div><b>Priya punched in</b><small>09:02 AM · Counter 1</small></div></div>
       </div>
       <div className="st-scenes" role="tablist" aria-label="See it in different businesses">
         {SCENES.map((x, k) => (
@@ -108,7 +125,7 @@ function HeroShowcase() {
 
 export default function Landing() {
   useReveal();
-  useEffect(() => { document.title = 'Corpus360Lite — All-in-one business management: billing, POS, inventory & attendance'; }, []);
+  useEffect(() => { document.title = 'Corpus360 Lite — Bill Faster. Stock Smarter. Grow Bigger.'; }, []);
   return (
     <div className="st">
       <LxHeader />
@@ -117,17 +134,17 @@ export default function Landing() {
         <section className="st-hero">
           <div className="st-wrap st-hero-grid">
             <div className="st-hero-copy">
-              <span className="st-eyebrow">All-in-one business management</span>
-              <h1>Run your entire business. <span>From one platform.</span></h1>
-              <p className="st-lead">Manage billing, payments, inventory, employees and business operations with one intelligent business management platform.</p>
+              <span className="st-eyebrow">Made in London. Built for Quality and Growth</span>
+              <h1>Bill Faster. Stock Smarter. <span>Grow Bigger.</span></h1>
+              <p className="st-lead">One simple billing software that handles your billing, stock, staff and warehouses. Made for shop owners and small and medium businesses.</p>
               <div className="st-ctas">
-                <Link to="/signup" className="st-btn st-btn-primary st-btn-lg">Start your business journey <ArrowRight size={18} /></Link>
-                <a href="#platform" className="st-btn st-btn-secondary st-btn-lg">Explore the platform</a>
+                <Link to="/signup" className="st-btn st-btn-primary st-btn-lg">Get started <ArrowRight size={18} /></Link>
+                <a href="#what-is" className="st-btn st-btn-secondary st-btn-lg">See what it does</a>
               </div>
               <ul className="st-assure">
-                <li><ShieldCheck size={15} /> Secure business management</li>
-                <li><Network size={15} /> Connected operations</li>
-                <li><BarChart3 size={15} /> Real-time insights</li>
+                <li><LayoutDashboard size={15} /> All in one</li>
+                <li><Sparkles size={15} /> AI-powered stock</li>
+                <li><Check size={15} /> Simple for anyone</li>
               </ul>
               <div className="st-apps"><AppDownloads variant="hero" /></div>
             </div>
@@ -135,18 +152,34 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 3. Value */}
-        <section className="st-sec" id="platform">
+        {/* 3. What is Corpus360 Lite? */}
+        <section className="st-sec" id="what-is">
           <div className="st-wrap">
-            <div className="st-head reveal"><span className="st-eyebrow">One platform. Every part of your business.</span><h2>Everything your business needs. Connected.</h2><p>Billing, POS, attendance, staff, inventory, purchases, customers, suppliers and reports share the same data, so nothing is typed twice.</p></div>
-            <div className="st-values">
-              {VALUES.map((v, k) => <div key={v.title} className="st-value reveal" style={{ transitionDelay: `${k * 60}ms` }}><span className="st-ic"><v.icon size={20} /></span><h3>{v.title}</h3><p>{v.text}</p></div>)}
+            <div className="st-head reveal"><span className="st-eyebrow">What is Corpus360 Lite?</span><h2>One simple billing software for your whole shop.</h2><p>It handles your billing, stock, staff and warehouses. Made for shop owners and small and medium businesses.</p></div>
+            <div className="st-pillars">
+              {PILLARS.map((v, k) => (
+                <div key={v.id} id={v.id} className="st-pillar reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}>
+                  <span className="st-ic"><v.icon size={20} /></span>
+                  <h3>{v.title}</h3>
+                  <ul className="st-checks">{v.points.map((p) => <li key={p}><Check size={15} /> {p}</li>)}</ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Why choose */}
+        <section className="st-sec st-grey" id="why">
+          <div className="st-wrap">
+            <div className="st-head reveal"><span className="st-eyebrow">Why choose us</span><h2>Why Choose Corpus360 Lite?</h2></div>
+            <div className="st-values st-why">
+              {WHY.map((v, k) => <div key={v.title} className="st-value reveal" style={{ transitionDelay: `${k * 60}ms` }}><span className="st-ic"><v.icon size={20} /></span><h3>{v.title}</h3><p>{v.text}</p></div>)}
             </div>
           </div>
         </section>
 
         {/* 4. Product showcase */}
-        <section className="st-sec st-grey" id="features">
+        <section className="st-sec" id="features">
           <div className="st-wrap">
             <div className="st-head reveal"><span className="st-eyebrow">Product</span><h2>Powerful tools. One connected platform.</h2><p>Each module works on its own and better together.</p></div>
             {SHOWCASE.map((f, k) => (
@@ -165,7 +198,7 @@ export default function Landing() {
         </section>
 
         {/* 5. Industries */}
-        <section className="st-sec" id="industries">
+        <section className="st-sec st-grey" id="industries">
           <div className="st-wrap">
             <div className="st-head reveal"><span className="st-eyebrow">Industries</span><h2>One platform. Every kind of business.</h2><p>Set up for your trade in minutes: the right item fields, invoice fields and add-ons switch on for you.</p></div>
             <div className="st-inds">
@@ -182,7 +215,7 @@ export default function Landing() {
         </section>
 
         {/* 6. How it works */}
-        <section className="st-sec st-grey" id="how">
+        <section className="st-sec" id="how">
           <div className="st-wrap">
             <div className="st-head reveal"><span className="st-eyebrow">How it works</span><h2>From sign-up to first bill in minutes.</h2></div>
             <ol className="st-steps">
@@ -195,7 +228,7 @@ export default function Landing() {
         </section>
 
         {/* 7. Dashboard preview */}
-        <section className="st-sec" id="dashboard">
+        <section className="st-sec st-grey" id="dashboard">
           <div className="st-wrap">
             <div className="st-head reveal"><span className="st-eyebrow">Dashboard</span><h2>Your whole business on one screen.</h2><p>The figures below are sample data, shown to illustrate the dashboard.</p></div>
             <div className="st-dash reveal" aria-label="Dashboard preview with sample data">
@@ -231,10 +264,25 @@ export default function Landing() {
         </section>
 
         {/* 8. Security */}
-        <section className="st-sec st-grey" id="security">
+        <section className="st-sec" id="security">
           <div className="st-wrap">
             <div className="st-head reveal"><span className="st-eyebrow">Security & reliability</span><h2>Your business data deserves serious protection.</h2><p>What is built in today, without extra cost.</p></div>
             <div className="st-secgrid">{SECURITY.map((x, k) => <div key={x.title} className="st-secitem reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}><span className="st-ic"><x.icon size={20} /></span><div><h3>{x.title}</h3><p>{x.text}</p></div></div>)}</div>
+          </div>
+        </section>
+
+        {/* Knowledge centre: FAQ and printer setup guides */}
+        <section className="st-sec st-grey" id="faq">
+          <div className="st-wrap">
+            <div className="st-head reveal"><span className="st-eyebrow">Knowledge centre</span><h2>Frequently asked questions</h2><p>Quick answers, and how to set up your printers.</p></div>
+            <div className="st-faq">
+              {FAQ.map((f) => (
+                <details key={f.q} id={f.id} className="st-faq-item">
+                  <summary>{f.id?.startsWith('faq-printer') || f.id === 'faq-labels' ? <Printer size={16} /> : null}{f.q}</summary>
+                  <div className="st-faq-a">{f.a}</div>
+                </details>
+              ))}
+            </div>
           </div>
         </section>
 
