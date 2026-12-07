@@ -9,7 +9,7 @@ export type Me =
   | { kind: 'super'; user: { id: string; name: string; email: string; mustChangePassword?: boolean } }
   | {
       kind: 'user';
-      user: { id: string; name: string; email: string; role: UserRole; branchId: string | null; mustChangePassword: boolean };
+      user: { id: string; name: string; email: string; role: UserRole; branchId: string | null; mustChangePassword: boolean; seenGuides?: string[] };
       permissions: Permission[];
       orgCount: number;
       shop: { id: string; name: string; planId: string; planName: string; licenseStart: string; licenseEnd: string; licenseExpired: boolean; active: boolean; limits: { users: number; branches: number; invoicesPerMonth: number | null };

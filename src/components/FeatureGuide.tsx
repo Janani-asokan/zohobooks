@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { api } from '@/api/client';
+import { useAuth } from '@/context/AuthContext';
 import {
   BarChart3, Boxes, CheckSquare, ChevronLeft, ChevronRight, Fingerprint, LayoutDashboard, Package, Printer, Receipt, ScanLine, ShoppingBag, UserRound, Users, X,
   type LucideIcon,
@@ -159,28 +161,53 @@ export const FEATURE_GUIDES: FeatureGuideDef[] = [
 
 const OPEN_EVENT = 'corpus:open-guide';
 export const openFeatureGuide = (id: string) => window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: id }));
+
+/*
+ * Which guides a person has already seen lives with their login, so one never opens twice: not on the shop's second
+ * computer, not on a new phone, not after the app's storage is cleared. The copy in this browser is only a stand-in
+ * until the login's own list arrives, and for when the server can't be reached.
+ */
 const seenKey = (id: string) => `ledgerly.gs.guide.${id}`;
-const wasSeen = (id: string) => { try { return localStorage.getItem(seenKey(id)) === '1'; } catch { return true; } };
-const markSeen = (id: string) => { try { localStorage.setItem(seenKey(id), '1'); } catch { /* private window */ } };
+const localSeen = (id: string) => { try { return localStorage.getItem(seenKey(id)) === '1'; } catch { return true; } };
+const markLocal = (id: string) => { try { localStorage.setItem(seenKey(id), '1'); } catch { /* private window */ } };
+/** Remembered against the login, so a guide shown here never comes back on another device. */
+export async function markGuideSeen(id: string) {
+  markLocal(id);
+  try { await api.post('/auth/guides/seen', { id }); } catch { /* the copy in this browser still holds */ }
+}
+/** "Show help tips again": every guide starts over, on every device this person uses. */
+export async function resetGuidesSeen() {
+  try { Object.keys(localStorage).filter((k) => k.startsWith('ledgerly.gs.')).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
+  try { await api.post('/auth/guides/seen', { reset: true }); } catch { /* the browser copy is cleared either way */ }
+}
 
 /** Mounted once in the app shell: shows a feature's guide on its first visit, or when asked from the Knowledge Base. */
 export function FeatureGuideHost() {
   const { pathname } = useLocation();
+  const { me } = useAuth();
   const [guide, setGuide] = useState<FeatureGuideDef | null>(null);
+  const server = me?.kind === 'user' ? me.user.seenGuides : undefined;
   useEffect(() => {
     const open = (e: Event) => { const g = FEATURE_GUIDES.find((x) => x.id === (e as CustomEvent<string>).detail); if (g) setGuide(g); };
     window.addEventListener(OPEN_EVENT, open);
     return () => window.removeEventListener(OPEN_EVENT, open);
   }, []);
   useEffect(() => {
+    // Wait until the login's own list is in: showing one before it arrives is how a guide repeats itself.
+    if (!server) return;
     const g = FEATURE_GUIDES.find((x) => x.page.test(pathname));
-    if (!g || wasSeen(g.id)) return;
+    if (!g || server.includes(g.id) || localSeen(g.id)) return;
     // Wait for the page to draw; never on top of another window (the licence welcome, a form…): it shows next visit.
-    const t = window.setTimeout(() => { if (!document.querySelector('.overlay')) setGuide(g); }, 900);
+    const t = window.setTimeout(() => {
+      if (document.querySelector('.overlay')) return;
+      // Counted as seen the moment it opens, so closing the app, pressing back or tapping a link doesn't bring it back.
+      void markGuideSeen(g.id);
+      setGuide(g);
+    }, 900);
     return () => window.clearTimeout(t);
-  }, [pathname]);
+  }, [pathname, server]);
   if (!guide) return null;
-  return <GuideDialog key={guide.id} guide={guide} onClose={() => { markSeen(guide.id); setGuide(null); }} />;
+  return <GuideDialog key={guide.id} guide={guide} onClose={() => { void markGuideSeen(guide.id); setGuide(null); }} />;
 }
 
 function GuideDialog({ guide, onClose }: { guide: FeatureGuideDef; onClose: () => void }) {

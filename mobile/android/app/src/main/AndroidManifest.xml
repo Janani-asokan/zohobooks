@@ -45,6 +45,11 @@
     <!-- Barcode and IMEI scanning with the camera at the counter. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Staff attendance check-in and the field team's visits: the location is recorded with each punch. Without
+         these the web view's location request is refused outright and nobody can check in. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Knowing when the internet comes back, to send bills kept on the phone. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Bluetooth receipt and label printers paired with the phone. -->

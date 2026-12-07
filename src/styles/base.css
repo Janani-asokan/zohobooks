@@ -334,7 +334,11 @@ input, select, textarea { font-family: inherit; font-size: var(--fs-14); color: 
 .hint .hint-close { margin-left: auto; flex-shrink: 0; }
 .date-pill { display: inline-flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 var(--sp-3); border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink-700); font-size: var(--fs-13); font-variant-numeric: tabular-nums; }
 .glance { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--ink-800); }
-.glance div { flex: 1; } .glance span { display: block; font-size: var(--fs-12); color: var(--ink-500); } .glance strong { font-size: var(--fs-14); font-weight: 600; color: var(--ink-900); font-variant-numeric: tabular-nums; }
+.glance div { flex: 1; min-width: 0; }
+/* Only the label and figure, never the icon tile: a bare `.glance span` also hit `.stat-icon` and, being more
+   specific than `.stat-icon` itself, turned the tile into a block with the icon stuck in its corner. */
+.glance > div > span { display: block; font-size: var(--fs-12); color: var(--ink-500); }
+.glance > div > strong { display: block; font-size: var(--fs-14); font-weight: 600; color: var(--ink-900); font-variant-numeric: tabular-nums; }
 a.glance:hover { background: var(--ink-50); text-decoration: none; }
 .qa-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
 .qa-card { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-3); border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--ink-800); }

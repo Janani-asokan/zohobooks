@@ -2,6 +2,7 @@
 const { app, BrowserWindow, shell, session, Menu, dialog, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 // Location (staff attendance) from Windows' own location service; Electron's default needs a Google key and fails.
 app.commandLine.appendSwitch('enable-features', 'WinrtGeolocationImplementation');
@@ -24,6 +25,45 @@ ipcMain.handle('voice-model', () => {
   }
   return null;
 });
+
+/*
+ * Print preview. Windows' own print box has no preview for an app like this one ("This app doesn't support print
+ * preview"), so the bill is laid out exactly as it will print, turned into a PDF, and shown in a window of its own.
+ * From there the person checks it and presses print, with the paper size the bill asks for already set.
+ */
+let previewWin = null;
+const previewFiles = [];
+ipcMain.handle('print-preview', async (_e, url) => {
+  if (!isOurs(url)) return false;
+  // The bill is drawn off-screen at its own page size, with the same login as the app window.
+  const off = new BrowserWindow({ show: false, width: 1024, height: 1400, webPreferences: { sandbox: true, contextIsolation: true } });
+  try {
+    await off.loadURL(url);
+    // Give web fonts, logos and barcodes a moment to arrive; the print page says when it is ready.
+    await off.webContents.executeJavaScript('new Promise((r) => (document.fonts ? document.fonts.ready.then(r) : r()))').catch(() => {});
+    await new Promise((r) => setTimeout(r, 250));
+    const pdf = await off.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { marginType: 'none' } });
+    const file = path.join(os.tmpdir(), `corpuslite-print-${Date.now()}.pdf`);
+    fs.writeFileSync(file, pdf);
+    previewFiles.push(file);
+    if (previewWin && !previewWin.isDestroyed()) previewWin.close();
+    previewWin = new BrowserWindow({
+      width: 820, height: 940, title: 'Print preview', autoHideMenuBar: true, backgroundColor: '#525659',
+      parent: win || undefined, webPreferences: { plugins: true, sandbox: true, contextIsolation: true },
+    });
+    previewWin.setMenuBarVisibility(false);
+    await previewWin.loadURL('file://' + file.replace(/\\/g, '/'));
+    previewWin.on('closed', () => { previewWin = null; });
+    return true;
+  } catch (err) {
+    dialog.showMessageBox(win, { type: 'warning', message: 'Couldn\u2019t prepare the preview', detail: String(err && err.message ? err.message : err) });
+    return false;
+  } finally {
+    if (!off.isDestroyed()) off.destroy();
+  }
+});
+// The preview PDFs are temporary: clear them away when the app closes.
+app.on('before-quit', () => { for (const f of previewFiles.splice(0)) { try { fs.unlinkSync(f); } catch { /* already gone */ } } });
 
 const isOurs = (url) => { try { const u = new URL(url); return (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === 'localhost')) && (u.host === HOST || u.host.endsWith('.' + HOST)); } catch { return false; } };
 

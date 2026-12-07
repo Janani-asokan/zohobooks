@@ -7,4 +7,6 @@ contextBridge.exposeInMainWorld('corpusDesktop', {
   setPending: (n) => ipcRenderer.send('pending-bills', Number(n) || 0),
   // Voice billing's speech model (shipped with the app): the bytes of a .tar.gz, or null.
   voiceModel: () => ipcRenderer.invoke('voice-model').then((b) => (b ? new Uint8Array(b) : null)),
+  // Shows a bill or report exactly as it will print, in a window of its own, before the Windows print box.
+  printPreview: (url) => ipcRenderer.invoke('print-preview', String(url)),
 });

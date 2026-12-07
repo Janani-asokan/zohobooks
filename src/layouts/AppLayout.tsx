@@ -9,7 +9,7 @@ import { CommandPalette } from './CommandPalette';
 import { resetHints } from '@/components/kit';
 import { Sidebar, useSidebarState } from './Sidebar';
 import { SupportHub } from '@/components/SupportHub';
-import { FeatureGuideHost } from '@/components/FeatureGuide';
+import { FeatureGuideHost, resetGuidesSeen } from '@/components/FeatureGuide';
 import { ProfileMenu } from './ProfileMenu';
 import { PrefsMenu } from './PrefsMenu';
 import { ShortcutsModal } from './ShortcutsModal';
@@ -312,7 +312,7 @@ export default function AppLayout() {
                       </button>
                     </>
                   )}
-                  <button className="dropdown-item" onClick={() => { close(); resetHints(); try { Object.keys(localStorage).filter((k) => k.startsWith('ledgerly.gs.')).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ } window.location.reload(); }}>
+                  <button className="dropdown-item" onClick={() => { close(); resetHints(); void resetGuidesSeen().finally(() => window.location.reload()); }}>
                     <RotateCcw size={16} /> Show help tips again
                   </button>
                   <button className="dropdown-item" onClick={() => { close(); setShortcuts(true); }}>

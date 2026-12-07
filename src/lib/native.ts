@@ -94,10 +94,24 @@ export async function printFrame(w: Window): Promise<void> {
   }
 }
 
-/** w.print() on the website; on the phone the frame is printed through the app. */
+/**
+ * The Windows app: Chromium inside an app window hands straight to the Windows print box, which says "This app
+ * doesn't support print preview". So the same page is laid out as a PDF and shown in a preview window, where the
+ * bill can be checked and then printed. If that can't be done, the print box opens as before.
+ */
+type Desktop = { printPreview?: (url: string) => Promise<boolean> };
+const desktop = (): Desktop | undefined => (window as unknown as { corpusDesktop?: Desktop }).corpusDesktop;
+
+/** w.print() on the website; on the phone the frame is printed through the app; on Windows, a preview first. */
 export function printWindow(w: Window) {
-  if (isNativeApp()) void printFrame(w);
-  else { w.focus(); w.print(); }
+  if (isNativeApp()) { void printFrame(w); return; }
+  const d = desktop();
+  const href = (() => { try { return w.location.href; } catch { return ''; } })();
+  if (d?.printPreview && href && /^https?:/.test(href)) {
+    void d.printPreview(href).then((shown) => { if (!shown) { w.focus(); w.print(); } }).catch(() => { w.focus(); w.print(); });
+    return;
+  }
+  w.focus(); w.print();
 }
 
 /* ---------------- Files ---------------- */

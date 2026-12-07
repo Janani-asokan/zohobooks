@@ -38,7 +38,12 @@ export async function mePayload(req: Request) {
   const [platform] = await query('SELECT customer_id_prefix, fy_start_month, auto_reset_invoice_numbering FROM platform_config WHERE id = 1');
   return {
     kind: 'user' as const,
-    user: { id: ctx.id, name: ctx.name, email: ctx.email, role: ctx.role, branchId: ctx.branchId, mustChangePassword: ctx.mustChangePassword },
+    user: {
+      id: ctx.id, name: ctx.name, email: ctx.email, role: ctx.role, branchId: ctx.branchId, mustChangePassword: ctx.mustChangePassword,
+      // Walkthroughs this person has already seen. Kept with the login, so a guide never opens a second time --
+      // not on another computer, not after the app's storage is cleared.
+      seenGuides: ((await query('SELECT seen_guides FROM users WHERE id = $1', [ctx.id]))[0]?.seen_guides ?? []) as string[],
+    },
     permissions: ctx.permissions,
     orgCount: (await query('SELECT count(*)::int AS n FROM user_shops WHERE user_id = $1', [ctx.id]))[0].n + 1,
     shop: {
@@ -500,6 +505,20 @@ async function orgList(userId: string, homeShopId: string, activeShopId: string)
   }));
   return list.sort((a, b) => Number(b.home) - Number(a.home) || a.name.localeCompare(b.name));
 }
+
+/** Remembers that this person has seen a walkthrough (or, with `reset`, that they want them all again). */
+authRouter.post(
+  '/guides/seen',
+  h(async (req, res) => {
+    const ctx = req.ctx;
+    if (ctx?.kind !== 'user') throw new HttpError(401, 'Please sign in', 'unauthenticated');
+    const b = parse(z.object({ id: z.string().trim().max(40).regex(/^[a-z0-9-]+$/).optional(), reset: z.boolean().optional() }), req.body);
+    if (b.reset) await query("UPDATE users SET seen_guides = '{}' WHERE id = $1", [ctx.id]);
+    else if (b.id) await query('UPDATE users SET seen_guides = (SELECT array_agg(DISTINCT g) FROM unnest(seen_guides || $2::text[]) g) WHERE id = $1', [ctx.id, [b.id]]);
+    const [row] = await query('SELECT seen_guides FROM users WHERE id = $1', [ctx.id]);
+    res.json({ seenGuides: (row?.seen_guides ?? []) as string[] });
+  }),
+);
 
 authRouter.get(
   '/orgs',

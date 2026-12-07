@@ -114,8 +114,12 @@ const selfieBytes = (s: string) => {
 attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000), T(async (db, req, c) => {
   const b = parse(z.object({
     kind: z.enum(['in', 'out']),
-    lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100000).default(0),
+    lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(), accuracy: z.number().min(0).max(100000).default(0),
+    /** The device couldn't give a location (switched off, refused, no signal); the reason is kept on the mark. */
+    noLocation: z.string().trim().max(120).optional(),
     selfie: z.string().max(300_000).optional(),
+    /** A finger read on a UIDAI registered scanner wired to this computer (src/lib/rdService.ts). */
+    rd: z.object({ serial: z.string().trim().max(64), model: z.string().trim().max(64), quality: z.number().min(0).max(100).default(0), hash: z.string().regex(/^[0-9a-f]{64}$/) }).optional(),
     assertion: z.object({ token: z.string().max(500), credentialId: z.string().max(1400), clientDataJSON: z.string().max(4000), authenticatorData: z.string().max(4000), signature: z.string().max(2000) }).optional(),
     /** The device can't do fingerprint / face unlock (for example the phone app); the mark is flagged for the owner. */
     noBiometric: z.enum(['unsupported']).optional(),
@@ -129,11 +133,24 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
   if (b.kind === 'out' && state === 'out') throw conflict('You haven’t checked in today.');
   const selfie = b.selfie ? selfieBytes(b.selfie) : null;
   if (need.selfie && !selfie) throw badRequest('Take a selfie to check in.');
+  if (b.lat === undefined || b.lng === undefined) {
+    if (!b.noLocation) throw badRequest('Your location is needed to check in.');
+  }
 
-  let method: 'biometric' | 'selfie' | 'location' = selfie ? 'selfie' : 'location';
+  let method: 'biometric' | 'selfie' | 'location' | 'rd' = selfie ? 'selfie' : 'location';
   let deviceId: string | null = null;
   let note = b.note;
-  if (need.biometric) {
+  if (b.lat === undefined) note = [`No location: ${b.noLocation}`, note].filter(Boolean).join(' · ');
+  // A registered-device scan proves a live finger on that scanner, so it stands in for the device's own fingerprint
+  // or face unlock -- the shop PCs that have the scanner are exactly the ones with no fingerprint reader of their own.
+  if (b.rd) {
+    if (await one(db, 'SELECT 1 FROM attendance_marks WHERE shop_id = $1 AND rd_hash = $2', [c.shopId, b.rd.hash])) {
+      throw conflict('That fingerprint reading has already been used. Please scan again.');
+    }
+    method = 'rd';
+    note = [`Scanner ${b.rd.model}${b.rd.serial ? ` (${b.rd.serial})` : ''}`, note].filter(Boolean).join(' · ');
+  }
+  if (need.biometric && !b.rd) {
     if (b.assertion) {
       const dev = await one(db, 'SELECT * FROM attendance_devices WHERE shop_id = $1 AND user_id = $2 AND credential_id = $3 AND removed_at IS NULL', [c.shopId, c.id, b.assertion.credentialId]);
       if (!dev) throw badRequest('This device isn’t set up for your fingerprint. Set it up first.');
@@ -149,14 +166,15 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
 
   const br = await homeBranch(db, c.shopId, c.id);
   let distance: number | null = null; let outside = false;
-  if (br && br.geo_lat !== null) {
+  if (br && br.geo_lat !== null && b.lat !== undefined && b.lng !== undefined) {
     distance = km({ lat: b.lat, lng: b.lng }, { lat: br.geo_lat, lng: br.geo_lng }) * 1000;
     outside = distance > br.geo_radius_m + Math.min(b.accuracy, 100);
   }
-  const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, lat, lng, accuracy_m, distance_m, outside, selfie, method, device_id, note)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-  [c.shopId, c.id, c.name, br?.id ?? null, b.kind, today(), b.lat, b.lng, b.accuracy, distance, outside, selfie, method, deviceId, note]);
-  await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind: b.kind, method, outside });
+  const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, lat, lng, accuracy_m, distance_m, outside, selfie, method, device_id, note, rd_serial, rd_hash)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+  [c.shopId, c.id, c.name, br?.id ?? null, b.kind, today(), b.lat ?? null, b.lng ?? null, b.accuracy, distance, outside, selfie, method, deviceId, note,
+    b.rd?.serial ?? null, b.rd?.hash ?? null]);
+  await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind: b.kind, method, outside, scanner: b.rd?.serial ?? '' });
   afterCommit(() => notifyPunch(c.shopId, { staff: c.name, kind: b.kind, at: new Date(), location: br?.name ?? undefined }, row!.id));
   return markOut((await one(db, `${MARK_SQL} WHERE m.id = $1`, [row!.id]))!);
 }));
