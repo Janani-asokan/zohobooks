@@ -24,7 +24,8 @@
 
 /* Brand */
 .st-brand { display: inline-flex; align-items: center; gap: 10px; color: #fff; font-weight: 700; font-size: 20px; letter-spacing: -0.01em; }
-.st-brand-mark { width: 34px; height: 34px; border-radius: 8px; background: #fff; color: var(--navy); display: grid; place-items: center; }
+.st-brand-mark { width: 34px; height: 34px; display: grid; place-items: center; }
+.st-brand-mark svg { width: 100%; height: 100%; }
 .st-brand-name span { color: var(--emerald-on-navy); font-weight: 600; margin-left: 1px; }
 .st-brand.dark .st-brand-name span { color: var(--emerald-on-navy); }
 
@@ -355,4 +356,70 @@
   .mk-beam, .mk-ring, .st-prog { animation: none; }
   .st-scene { transition: none; }
   .st-btn:hover, .st-value:hover, .st-ind:hover { transform: none; }
+}
+
+/* ---------- Words picked out in the brand colour ---------- */
+/* A heading reads faster when the part that matters is in the accent colour. Nothing else about the palette
+   changes: this is the same emerald the buttons and links already use, and on navy it switches to the lighter one. */
+.st-hl { color: var(--accent); }
+.st-hero .st-hl, .st-cta .st-hl, .st-foot .st-hl { color: var(--emerald-on-navy); }
+
+/* ---------- The features, with depth ---------- */
+/*
+ * The product section is the one that has to feel like a real screen you could reach into, so each mock-up sits on
+ * its own plane: turned slightly away from the reader, lifted off the page by a soft floor shadow, and brought
+ * square-on when the pointer is over it. The copy beside it is untouched, and so is every other section.
+ */
+.st-3d { perspective: 1600px; perspective-origin: 50% 40%; }
+.st-3d .st-feature { position: relative; }
+.st-3d .st-feature-mock {
+  transform-style: preserve-3d;
+  transform: perspective(1600px) rotateX(var(--rx, 3deg)) rotateY(var(--ry, -9deg)) translateZ(0);
+  transition: transform .5s cubic-bezier(.22, .8, .3, 1), filter .5s ease;
+  filter: drop-shadow(26px 30px 44px rgba(20, 45, 78, .20)) drop-shadow(2px 4px 10px rgba(20, 45, 78, .10));
+  will-change: transform;
+}
+.st-3d .st-feature.flip .st-feature-mock { transform: perspective(1600px) rotateX(var(--rx, 3deg)) rotateY(var(--ry, 9deg)) translateZ(0); }
+.st-3d .st-feature-mock:hover, .st-3d .st-feature-mock:focus-within,
+.st-3d .st-feature.flip .st-feature-mock:hover, .st-3d .st-feature.flip .st-feature-mock:focus-within {
+  transform: perspective(1600px) rotateX(0deg) rotateY(0deg) translateZ(26px);
+  filter: drop-shadow(0 34px 54px rgba(20, 45, 78, .26));
+}
+/* The light the planes are turned towards, and the shadow they cast on the page. */
+.st-3d .st-feature-mock .mk { position: relative; border-radius: 14px; overflow: hidden; }
+.st-3d .st-feature-mock .mk::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(118deg, rgba(255, 255, 255, .42) 0%, rgba(255, 255, 255, 0) 38%, rgba(20, 45, 78, .07) 100%);
+}
+/* The icon on each feature becomes a raised tile rather than a flat square. */
+.st-3d .st-tag { box-shadow: 0 6px 14px rgba(17, 122, 87, .18), inset 0 1px 0 rgba(255, 255, 255, .5); }
+
+@media (max-width: 900px) {
+  /* On a phone the planes face the reader: a turned screen loses too much width. */
+  .st-3d .st-feature-mock, .st-3d .st-feature.flip .st-feature-mock { transform: none; filter: drop-shadow(0 16px 26px rgba(20, 45, 78, .16)); }
+}
+
+/* ---------- Policies ---------- */
+.pol-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.pol-card { display: flex; flex-direction: column; gap: 6px; padding: 22px; border: 1px solid var(--border); border-radius: 12px; background: #fff; color: var(--slate); transition: border-color .2s, box-shadow .2s, transform .2s; }
+.pol-card:hover { border-color: var(--brand-200); box-shadow: var(--shadow-md); transform: translateY(-2px); color: var(--slate); text-decoration: none; }
+.pol-card strong { font-size: 16px; font-weight: 700; color: var(--navy); line-height: 1.35; }
+.pol-ic { display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--brand-50); color: var(--accent); margin-bottom: 4px; }
+.pol-date { font-size: 13px; color: var(--ink-500); }
+.pol-doc { max-width: 780px; margin: 0 auto; padding: 0 24px; }
+.pol-doc h1 { font-size: clamp(28px, 3.4vw, 40px); line-height: 1.15; font-weight: 700; margin: 18px 0 6px; color: var(--navy); }
+.pol-doc h2 { font-size: 22px; font-weight: 700; margin: 34px 0 10px; color: var(--navy); }
+.pol-doc h3 { font-size: 17px; font-weight: 700; margin: 22px 0 8px; color: var(--navy); }
+.pol-doc p, .pol-doc li { font-size: 16px; line-height: 1.7; color: var(--slate); }
+.pol-doc p { margin: 0 0 14px; }
+.pol-doc ul { margin: 0 0 16px; padding-left: 20px; } .pol-doc li { margin-bottom: 7px; }
+.pol-doc a { color: var(--accent); }
+.pol-table { overflow-x: auto; margin: 0 0 18px; }
+.pol-table table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.pol-table th, .pol-table td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; vertical-align: top; line-height: 1.55; color: var(--slate); }
+.pol-table th { background: var(--light-grey); color: var(--navy); font-weight: 700; }
+@media (max-width: 720px) { .pol-doc { padding: 0 16px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .st-3d .st-feature-mock, .st-3d .st-feature.flip .st-feature-mock { transform: none; transition: none; }
 }

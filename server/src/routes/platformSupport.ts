@@ -43,6 +43,26 @@ platformSupportRouter.get('/callbacks', h(async (req, res) => {
   res.json({ callbacks: rows.map(withShop), counts });
 }));
 
+/**
+ * The console's call-back alert (polled every 20 s): how many call-backs are waiting, how many are already past their
+ * slot, and the ones booked most recently — so the moment a shop books a slot and writes down its problem, the
+ * support team hears about it instead of finding it on the list later.
+ */
+platformSupportRouter.get('/callbacks/summary', h(async (_req, res) => {
+  const counts = await platformTx((db) => one(db, `SELECT count(*) FILTER (WHERE status = 'scheduled')::int AS waiting,
+      count(*) FILTER (WHERE status = 'scheduled' AND slot_start < now())::int AS overdue FROM support_callbacks`));
+  const latest = await platformTx((db) => many(db, `SELECT cb.id, cb.contact_name, cb.phone, cb.topic, cb.message, cb.slot_start, cb.created_at, cb.source, s.name AS shop_name
+      FROM support_callbacks cb JOIN shops s ON s.id = cb.shop_id
+      WHERE cb.status = 'scheduled' ORDER BY cb.created_at DESC LIMIT 5`));
+  res.json({
+    waiting: counts.waiting, overdue: counts.overdue,
+    latest: latest.map((r) => ({
+      id: r.id, shop: r.shop_name, contactName: r.contact_name, phone: r.phone, topic: r.topic,
+      message: r.message, slotStart: new Date(r.slot_start).toISOString(), createdAt: r.created_at, source: r.source ?? 'form',
+    })),
+  });
+}));
+
 /** What staff check before calling: the shop's account, plan, usage and earlier call-backs. */
 platformSupportRouter.get('/shops/:shopId', h(async (req, res) => {
   const shopId = req.params.shopId!;

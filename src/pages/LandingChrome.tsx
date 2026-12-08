@@ -10,7 +10,7 @@ import '@/styles/site.css';
 export function LxBrand({ dark = false }: { dark?: boolean }) {
   return (
     <span className={`st-brand ${dark ? 'dark' : ''}`}>
-      <span className="st-brand-mark"><BrandMark size={22} stroke={3} title="Corpus360Lite" /></span>
+      <span className="st-brand-mark"><BrandMark size={34} tone="on-dark" title="Corpus360Lite" /></span>
       <span className="st-brand-name">Corpus360<span>Lite</span></span>
     </span>
   );
@@ -100,11 +100,11 @@ export function LxFooter() {
         </div>
         <div><h4>Product</h4><Link to="/#pos" onClick={go('/#pos', noop)}>POS &amp; Billing</Link><Link to="/#inventory" onClick={go('/#inventory', noop)}>Inventory Control</Link><Link to="/#faq-printer" onClick={go('/#faq-printer', noop)}>Thermal Barcode Hub</Link><Link to="/#billing" onClick={go('/#billing', noop)}>WhatsApp Marketing</Link><Link to="/pricing">Pricing</Link></div>
         <div><h4>Solutions</h4>{['Supermarkets', 'Pharmacy', 'Apparel & Footwear', 'Distributors', 'Hardware Stores'].map((x) => <Link key={x} to="/#industries" onClick={go('/#industries', noop)}>{x}</Link>)}</div>
-        <div><h4>Company</h4><Link to="/#faq" onClick={go('/#faq', noop)}>Knowledge Centre</Link><Link to="/#faq-printer" onClick={go('/#faq-printer', noop)}>Printer Setup Guides</Link><a href="#" onClick={help}>Book a Demo</a><a href="#" onClick={help}>Contact Support</a><Link to="/#faq" onClick={go('/#faq', noop)}>FAQ</Link></div>
+        <div><h4>Company</h4><Link to="/policies/about-us">About Us</Link><Link to="/#faq" onClick={go('/#faq', noop)}>Knowledge Centre</Link><Link to="/#faq-printer" onClick={go('/#faq-printer', noop)}>Printer Setup Guides</Link><a href="#" onClick={help}>Book a Demo</a><a href="#" onClick={help}>Contact Support</a><Link to="/policies">Policies</Link></div>
       </div>
       <div className="st-wrap st-foot-bottom">
         <span>© {year} Corpus360 Lite. All rights reserved. Made for modern retail.</span>
-        <span className="st-foot-legal"><Link to="/privacy">Privacy Policy</Link><Link to="/terms">Terms of Service</Link><Link to="/terms#payments">Refund Policy</Link></span>
+        <span className="st-foot-legal"><Link to="/privacy">Privacy Policy</Link><Link to="/terms">Terms of Service</Link><Link to="/policies/refund-and-cancellation-policy">Refund Policy</Link><Link to="/policies">All Policies</Link></span>
       </div>
       <div className="st-foot-endorse">Corpus360Lite — An AIRCST group company</div>
     </footer>

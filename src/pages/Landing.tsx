@@ -92,6 +92,43 @@ function useReveal() {
   }, []);
 }
 
+/**
+ * The feature mock-ups stand on their own plane. This leans each one towards the pointer, so moving across the
+ * section turns the screens as a real object would. Only where there is a real pointer, and never when the reader
+ * has asked for less movement; a touch screen and a keyboard get the fixed lean the stylesheet gives them.
+ */
+function useTilt() {
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const root = box.current;
+    if (!root) return;
+    if (!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const planes = Array.from(root.querySelectorAll<HTMLElement>('.st-feature-mock'));
+    let frame = 0;
+    const move = (e: PointerEvent) => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        for (const el of planes) {
+          const r = el.getBoundingClientRect();
+          // How far the pointer is from the middle of this screen, as -1 … 1 across and down.
+          const x = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (r.width || 1)));
+          const y = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / (r.height || 1)));
+          const flip = el.closest('.st-feature')?.classList.contains('flip') ? 1 : -1;
+          el.style.setProperty('--ry', `${flip * 9 + x * 7}deg`);
+          el.style.setProperty('--rx', `${3 - y * 5}deg`);
+        }
+      });
+    };
+    const leave = () => { for (const el of planes) { el.style.removeProperty('--ry'); el.style.removeProperty('--rx'); } };
+    root.addEventListener('pointermove', move);
+    root.addEventListener('pointerleave', leave);
+    return () => { cancelAnimationFrame(frame); root.removeEventListener('pointermove', move); root.removeEventListener('pointerleave', leave); };
+  }, []);
+  return box;
+}
+
 function HeroShowcase() {
   const [i, setI] = useState(0);
   const [held, setHeld] = useState(false);
@@ -125,6 +162,7 @@ function HeroShowcase() {
 
 export default function Landing() {
   useReveal();
+  const features = useTilt();
   useEffect(() => { document.title = 'Corpus360 Lite — Bill Faster. Stock Smarter. Grow Bigger.'; }, []);
   return (
     <div className="st">
@@ -155,7 +193,7 @@ export default function Landing() {
         {/* 3. What is Corpus360 Lite? */}
         <section className="st-sec" id="what-is">
           <div className="st-wrap">
-            <div className="st-head reveal"><span className="st-eyebrow">What is Corpus360 Lite?</span><h2>One simple billing software for your whole shop.</h2><p>It handles your billing, stock, staff and warehouses. Made for shop owners and small and medium businesses.</p></div>
+            <div className="st-head reveal"><span className="st-eyebrow">What is Corpus360 Lite?</span><h2>One simple billing software for your <span className="st-hl">whole shop</span>.</h2><p>It handles your billing, stock, staff and warehouses. Made for shop owners and small and medium businesses.</p></div>
             <div className="st-pillars">
               {PILLARS.map((v, k) => (
                 <div key={v.id} id={v.id} className="st-pillar reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}>
@@ -171,7 +209,7 @@ export default function Landing() {
         {/* Why choose */}
         <section className="st-sec st-grey" id="why">
           <div className="st-wrap">
-            <div className="st-head reveal"><span className="st-eyebrow">Why choose us</span><h2>Why Choose Corpus360 Lite?</h2></div>
+            <div className="st-head reveal"><span className="st-eyebrow">Why choose us</span><h2>Why Choose <span className="st-hl">Corpus360 Lite</span>?</h2></div>
             <div className="st-values st-why">
               {WHY.map((v, k) => <div key={v.title} className="st-value reveal" style={{ transitionDelay: `${k * 60}ms` }}><span className="st-ic"><v.icon size={20} /></span><h3>{v.title}</h3><p>{v.text}</p></div>)}
             </div>
@@ -179,9 +217,9 @@ export default function Landing() {
         </section>
 
         {/* 4. Product showcase */}
-        <section className="st-sec" id="features">
+        <section className="st-sec st-3d" id="features" ref={features}>
           <div className="st-wrap">
-            <div className="st-head reveal"><span className="st-eyebrow">Product</span><h2>Powerful tools. One connected platform.</h2><p>Each module works on its own and better together.</p></div>
+            <div className="st-head reveal"><span className="st-eyebrow">Product</span><h2>Powerful tools. <span className="st-hl">One connected platform.</span></h2><p>Each module works on its own and better together.</p></div>
             {SHOWCASE.map((f, k) => (
               <div key={f.id} id={f.id} className={`st-feature ${k % 2 ? 'flip' : ''}`}>
                 <div className="st-feature-copy reveal">
@@ -200,7 +238,7 @@ export default function Landing() {
         {/* 5. Industries */}
         <section className="st-sec st-grey" id="industries">
           <div className="st-wrap">
-            <div className="st-head reveal"><span className="st-eyebrow">Industries</span><h2>One platform. Every kind of business.</h2><p>Set up for your trade in minutes: the right item fields, invoice fields and add-ons switch on for you.</p></div>
+            <div className="st-head reveal"><span className="st-eyebrow">Industries</span><h2>One platform. <span className="st-hl">Every kind of business.</span></h2><p>Set up for your trade in minutes: the right item fields, invoice fields and add-ons switch on for you.</p></div>
             <div className="st-inds">
               {INDUSTRIES.map((d, k) => (
                 <Link key={d.title} to="/signup" className="st-ind reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}>
@@ -217,7 +255,7 @@ export default function Landing() {
         {/* 6. How it works */}
         <section className="st-sec" id="how">
           <div className="st-wrap">
-            <div className="st-head reveal"><span className="st-eyebrow">How it works</span><h2>From sign-up to first bill in minutes.</h2></div>
+            <div className="st-head reveal"><span className="st-eyebrow">How it works</span><h2>From sign-up to first bill <span className="st-hl">in minutes</span>.</h2></div>
             <ol className="st-steps">
               {[[Building2, 'Set up your business', 'Sign up with email, Google or your mobile number; add your GSTIN, logo and items.'], [Network, 'Connect your operations', 'Add counters, staff, the thumb scanner, branches and godowns as you need them.'], [LayoutDashboard, 'Manage everything from one dashboard', 'Bill, track stock, see attendance and read your reports from any device.']].map(([Icon, h, p], k) => {
                 const I = Icon as LucideIcon;
@@ -230,7 +268,7 @@ export default function Landing() {
         {/* 7. Dashboard preview */}
         <section className="st-sec st-grey" id="dashboard">
           <div className="st-wrap">
-            <div className="st-head reveal"><span className="st-eyebrow">Dashboard</span><h2>Your whole business on one screen.</h2><p>The figures below are sample data, shown to illustrate the dashboard.</p></div>
+            <div className="st-head reveal"><span className="st-eyebrow">Dashboard</span><h2>Your whole business on <span className="st-hl">one screen</span>.</h2><p>The figures below are sample data, shown to illustrate the dashboard.</p></div>
             <div className="st-dash reveal" aria-label="Dashboard preview with sample data">
               <div className="mk-bar"><span className="mk-dots"><i /><i /><i /></span><span className="mk-title"><LayoutDashboard size={13} /> Dashboard · Sunrise Traders</span><span className="mk-sample">Sample data</span></div>
               <div className="st-dash-kpis">
@@ -266,7 +304,7 @@ export default function Landing() {
         {/* 8. Security */}
         <section className="st-sec" id="security">
           <div className="st-wrap">
-            <div className="st-head reveal"><span className="st-eyebrow">Security & reliability</span><h2>Your business data deserves serious protection.</h2><p>What is built in today, without extra cost.</p></div>
+            <div className="st-head reveal"><span className="st-eyebrow">Security & reliability</span><h2>Your business data deserves <span className="st-hl">serious protection</span>.</h2><p>What is built in today, without extra cost.</p></div>
             <div className="st-secgrid">{SECURITY.map((x, k) => <div key={x.title} className="st-secitem reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}><span className="st-ic"><x.icon size={20} /></span><div><h3>{x.title}</h3><p>{x.text}</p></div></div>)}</div>
           </div>
         </section>
@@ -274,7 +312,7 @@ export default function Landing() {
         {/* Knowledge centre: FAQ and printer setup guides */}
         <section className="st-sec st-grey" id="faq">
           <div className="st-wrap">
-            <div className="st-head reveal"><span className="st-eyebrow">Knowledge centre</span><h2>Frequently asked questions</h2><p>Quick answers, and how to set up your printers.</p></div>
+            <div className="st-head reveal"><span className="st-eyebrow">Knowledge centre</span><h2>Frequently asked <span className="st-hl">questions</span></h2><p>Quick answers, and how to set up your printers.</p></div>
             <div className="st-faq">
               {FAQ.map((f) => (
                 <details key={f.q} id={f.id} className="st-faq-item">
@@ -289,7 +327,7 @@ export default function Landing() {
         {/* 9. CTA */}
         <section className="st-cta">
           <div className="st-wrap st-cta-in reveal">
-            <div><h2>Ready to manage your business smarter?</h2><p>Bring billing, inventory, attendance and business operations together in one platform.</p></div>
+            <div><h2>Ready to manage your business <span className="st-hl">smarter</span>?</h2><p>Bring billing, inventory, attendance and business operations together in one platform.</p></div>
             <div className="st-ctas">
               <Link to="/signup" className="st-btn st-btn-primary st-btn-lg">Get started <ArrowRight size={18} /></Link>
               <button type="button" className="st-btn st-btn-ondark st-btn-lg" onClick={openHelpDesk}><ClipboardList size={17} /> Book a demo</button>

@@ -47,8 +47,8 @@ export function LeadAlert() {
   return (
     <>
       {askPermission && (
-        <button type="button" className="btn btn-ghost btn-sm desktop-only" onClick={() => void Notification.requestPermission()} title="Get a pop-up on this computer when a new sales lead comes in">
-          <BellRing size={15} /> Turn on lead alerts
+        <button type="button" className="btn btn-ghost btn-sm desktop-only" onClick={() => void Notification.requestPermission()} title="Get a pop-up on this computer when a new sales lead or support booking comes in">
+          <BellRing size={15} /> Turn on alerts
         </button>
       )}
       {d.new > 0 && (

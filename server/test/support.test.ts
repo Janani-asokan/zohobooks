@@ -89,6 +89,27 @@ describe('customer support call-backs', () => {
     const c = await owner.post(`/api/shop/support/callbacks/${b.body.id}/cancel`);
     expect(c.body.status).toBe('cancelled');
   });
+
+  it('puts a fresh booking straight in front of the support team', async () => {
+    const before = await admin.get('/api/platform/support/callbacks/summary');
+    expect(before.status).toBe(200);
+    const b = await other.post('/api/shop/support/callbacks').set(csrf)
+      .send({ slotStart: slots[3]!.start, topic: 'billing', contactName: 'Lakshmi R', phone: '9000012345', message: 'GST rate is wrong on the bill' });
+    expect(b.status, JSON.stringify(b.body)).toBe(201);
+    const after = await admin.get('/api/platform/support/callbacks/summary');
+    expect(after.body.waiting).toBe(before.body.waiting + 1);
+    // Newest first, with everything the pop-up needs to show without a second call.
+    const top = after.body.latest[0];
+    expect(top.id).toBe(b.body.id);
+    expect(top.shop).toBe('Second Shop');
+    expect(top.contactName).toBe('Lakshmi R');
+    expect(top.message).toBe('GST rate is wrong on the bill');
+    expect(top.slotStart).toBe(slots[3]!.start);
+    expect(new Date(top.createdAt).getTime()).toBeGreaterThan(0);
+    // The alert is for platform staff only.
+    expect([401, 403]).toContain((await owner.get('/api/platform/support/callbacks/summary')).status);
+    expect((await other.post(`/api/shop/support/callbacks/${b.body.id}/cancel`).set(csrf)).body.status).toBe('cancelled');
+  });
 });
 
 describe('help chat', () => {
