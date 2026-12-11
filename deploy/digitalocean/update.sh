@@ -66,5 +66,11 @@ $DC up -d
 if [ "${1:-}" = "--force" ] || echo "$CHANGED" | grep -qE '^deploy/digitalocean/(Caddyfile|site\.env)$'; then
   $DC up -d --force-recreate caddy && echo "web server reloaded (domains / Caddyfile)"
 fi
-docker image prune -f >/dev/null
+# The 24 GB disk filled up once and stopped every deploy: a run leaves behind the old app image and, when it has
+# to build here, a layer cache that nothing clears. Drop images no container uses and build cache older than a
+# week; the running containers, their images and every volume (the database) are untouched.
+docker image prune -af --filter 'until=168h' >/dev/null
+docker builder prune -af --filter 'unused-for=168h' >/dev/null 2>&1 || true
+AVAIL=$(df -P / | awk 'NR==2 {print $4}')
+[ "${AVAIL:-0}" -lt 2097152 ] && echo "$(date -Is) WARNING: less than 2 GB free on /; the next deploy may fail"
 echo "$(date -Is) running $(git -C "$ROOT/src" rev-parse --short HEAD)"
