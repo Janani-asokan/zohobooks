@@ -5,6 +5,10 @@
 .st h1, .st h2, .st h3, .st h4 { font-family: var(--font); color: var(--navy); letter-spacing: -0.02em; margin: 0; }
 .st p { margin: 0; }
 .st a { text-decoration: none; }
+/* base.css underlines every a:hover. On this site a whole card can be a link, and underlining its heading,
+   its paragraph and its tags at once looked broken. Body copy inside a policy still underlines. */
+.st a:hover { text-decoration: none; }
+
 .st-wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
 .st-skip { position: absolute; left: -9999px; top: 8px; background: #fff; color: var(--navy); padding: 8px 12px; border-radius: 6px; z-index: 100; }
 .st-skip:focus { left: 8px; }
@@ -399,10 +403,93 @@
 /* The icon on each feature becomes a raised tile rather than a flat square. */
 .st-3d .st-tag { box-shadow: 0 6px 14px rgba(17, 122, 87, .18), inset 0 1px 0 rgba(255, 255, 255, .5); }
 
+/*
+ * Depth on the cards, not only the product mock-ups. A card is a sheet of paper lifted off the page: a top edge
+ * catching the light, a tinted lower corner, an ambient shadow close under it and a softer one further out. The
+ * icon sits on its own raised tile. On hover the sheet turns a little towards the reader and rises; a pointer that
+ * can't hover (a phone) gets the resting state only, and reduced-motion turns the movement off entirely.
+ */
+.st-deep { perspective: 1400px; perspective-origin: 50% 30%; }
+.st-lift {
+  position: relative;
+  background: linear-gradient(168deg, #fff 0%, #fff 58%, rgba(236, 243, 250, .75) 100%);
+  border-radius: 14px;
+  box-shadow:
+    0 1px 2px rgba(20, 45, 78, .07),
+    0 8px 18px -8px rgba(20, 45, 78, .16),
+    0 22px 38px -22px rgba(20, 45, 78, .22),
+    inset 0 1px 0 rgba(255, 255, 255, .95);
+  transform-style: preserve-3d;
+  transition: transform .42s cubic-bezier(.22, .8, .3, 1), box-shadow .42s ease, border-color .25s ease;
+  will-change: transform;
+}
+/* The sheen across the top of the sheet, from the same light the mock-ups are lit by. */
+.st-lift::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(152deg, rgba(255, 255, 255, .85) 0%, rgba(255, 255, 255, 0) 30%, rgba(20, 45, 78, .035) 100%);
+}
+.st-lift > * { position: relative; }
+@media (hover: hover) {
+  .st-lift:hover, .st-lift:focus-visible, .st-lift:focus-within {
+    transform: translateY(-6px) rotateX(3.2deg) scale(1.012);
+    box-shadow:
+      0 2px 4px rgba(20, 45, 78, .08),
+      0 16px 28px -10px rgba(20, 45, 78, .22),
+      0 40px 64px -28px rgba(20, 45, 78, .30),
+      inset 0 1px 0 rgba(255, 255, 255, .95);
+    border-color: var(--brand-200);
+  }
+}
+/* Icon tiles stop being flat squares and become raised chips. */
+.st-deep .st-ic {
+  background: linear-gradient(160deg, #f1fbf6 0%, var(--brand-50) 100%);
+  box-shadow: 0 4px 10px -4px rgba(17, 122, 87, .34), inset 0 1px 0 rgba(255, 255, 255, .9), inset 0 -1px 0 rgba(17, 122, 87, .08);
+  transition: transform .42s cubic-bezier(.22, .8, .3, 1), box-shadow .42s ease;
+}
+@media (hover: hover) {
+  .st-lift:hover .st-ic { transform: translateZ(22px) scale(1.06); box-shadow: 0 10px 18px -6px rgba(17, 122, 87, .40), inset 0 1px 0 rgba(255, 255, 255, .9); }
+  /* The heading and the call to action ride slightly above the surface, so the card reads as having thickness. */
+  .st-lift:hover h3 { transform: translateZ(14px); }
+  .st-lift:hover .st-link { transform: translateZ(10px); }
+}
+.st-lift h3, .st-lift .st-link { transition: transform .42s cubic-bezier(.22, .8, .3, 1); }
+
+/* The cards that take the treatment. Their own flat border and hover-nudge are replaced by the one above. */
+.st-deep .st-value, .st-deep .st-ind, .st-deep .st-inc, .st-deep .st-step, .st-deep .st-sec-card, .st-deep .st-pillar { border-color: rgba(20, 45, 78, .09); }
+.st-deep .st-value:hover, .st-deep .st-ind:hover, .st-deep .st-pillar:hover { transform: translateY(-6px) rotateX(3.2deg) scale(1.012); box-shadow: none; }
+
+/* On the numbered steps the ring around the number has to sit above the raised sheet, not behind it. */
+.st-deep .st-step-n { box-shadow: 0 0 0 6px var(--light-grey), 0 8px 16px -6px rgba(20, 45, 78, .35); }
+
+@media (max-width: 900px) {
+  /* A phone shows the resting sheet: the turn costs width and the shadows cost paint time. */
+  .st-lift { transform: none; box-shadow: 0 1px 2px rgba(20, 45, 78, .06), 0 10px 20px -14px rgba(20, 45, 78, .22), inset 0 1px 0 rgba(255, 255, 255, .95); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-lift, .st-lift:hover, .st-deep .st-ic, .st-lift:hover .st-ic, .st-lift:hover h3, .st-lift:hover .st-link { transform: none; transition: none; }
+}
+
 @media (max-width: 900px) {
   /* On a phone the planes face the reader: a turned screen loses too much width. */
   .st-3d .st-feature-mock, .st-3d .st-feature.flip .st-feature-mock { transform: none; filter: drop-shadow(0 16px 26px rgba(20, 45, 78, .16)); }
 }
+
+/* ---------- Everything included ---------- */
+.st-incs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.st-inc { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 26px 24px; }
+.st-inc h3 { font-size: 18px; font-weight: 700; margin: 14px 0 12px; }
+.st-inc ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 9px; }
+.st-inc li { display: grid; grid-template-columns: 16px 1fr; gap: 9px; align-items: start; font-size: 14.5px; line-height: 1.5; color: var(--slate); }
+.st-inc li svg { color: var(--accent); margin-top: 3px; }
+/* A last card left alone on its own row looks like something failed to load, so it spans the width instead and
+   lays its own list out in columns. */
+.st-incs > .st-inc:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
+.st-incs > .st-inc:last-child:nth-child(3n + 1) ul { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 26px; }
+
+@media (max-width: 980px) { .st-incs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-incs > .st-inc:last-child:nth-child(3n + 1) ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .st-incs { grid-template-columns: minmax(0, 1fr); }
+  .st-incs > .st-inc:last-child:nth-child(3n + 1) ul { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- Policies ---------- */
 .pol-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }

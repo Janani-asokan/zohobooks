@@ -9,6 +9,7 @@ import { config } from '../config';
 import { query, tx, withTenant } from '../db';
 import { badRequest, h, HttpError, parse } from '../http';
 import { otpSettings, sendLoginOtp, smsNumber, verifyLoginOtp } from '../services/sms';
+import { otpWaOn, sendOtpWhatsapp } from '../services/whatsappCloud';
 import { googleSettings, verifyGoogleCredential } from '../services/googleAuth';
 import { mailConfigured, sendMail } from '../mailer';
 import { provisionShop } from '../services/provision';
@@ -151,18 +152,40 @@ const OTP_SENDS_PER_HOUR = 5;
 const OTP_TRIES = 5;
 const OTP_GAP_S = 30;
 const mobile10 = (v: string) => { const n = smsNumber(v); return n ? n.slice(2) : null; };
-const OTP_SENT = 'If this number is on a Corpus360 login, an OTP is on its way. It’s valid for 10 minutes.';
+const OTP_SENT = 'If this number is on a Corpus360 login, an OTP is on its way. It\u2019s valid for 10 minutes.';
+
+/**
+ * Over SMS, MSG91 both makes the code and checks it, so nothing about it is stored here. WhatsApp has no such
+ * service: Meta only delivers the template, so the code is made here, stored as a SHA-256 hash and compared on the
+ * way back. Only the hash is kept, so a copy of login_otps hands nobody a working code.
+ */
+const makeOtp = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+const otpHash = (code: string) => crypto.createHash('sha256').update(code).digest('hex');
+const sameHash = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+/** The ways a sign-in code can be sent right now: SMS needs MSG91, WhatsApp needs the approved template. */
+async function otpChannels() {
+  const [sms, wa] = await Promise.all([otpSettings(), otpWaOn()]);
+  return { sms: !!sms?.enabled, whatsapp: wa, smsSet: sms };
+}
 
 /** The sign-in page shows "Sign in with mobile OTP" only when the super admin has switched it on. */
-authRouter.get('/otp', h(async (_req, res) => res.json({ on: !!(await otpSettings())?.enabled })));
+authRouter.get('/otp', h(async (_req, res) => {
+  const ch = await otpChannels();
+  res.json({ on: ch.sms || ch.whatsapp, sms: ch.sms, whatsapp: ch.whatsapp });
+}));
 
 authRouter.post(
   '/otp/send',
   rateLimit('otp-send', 10, 15 * 60_000),
   h(async (req, res) => {
-    const { phone } = parse(z.object({ phone: z.string().trim().max(20) }), req.body);
-    const set = await otpSettings();
-    if (!set?.enabled) throw new HttpError(404, 'Sign-in by OTP isn’t available. Sign in with your email.', 'otp_off');
+    const { phone, channel } = parse(z.object({ phone: z.string().trim().max(20), channel: z.enum(['sms', 'whatsapp']).default('sms') }), req.body);
+    const ch = await otpChannels();
+    const set = ch.smsSet;
+    if (!ch.sms && !ch.whatsapp) throw new HttpError(404, 'Sign-in by OTP isn’t available. Sign in with your email.', 'otp_off');
+    // Fall back to whichever channel is actually switched on, so a stale page can't strand someone.
+    const via: 'sms' | 'whatsapp' = channel === 'whatsapp' ? (ch.whatsapp ? 'whatsapp' : 'sms') : (ch.sms ? 'sms' : 'whatsapp');
+    if (via === 'sms' && !set?.enabled) throw new HttpError(404, 'Sign-in by OTP isn’t available. Sign in with your email.', 'otp_off');
     const m = mobile10(phone);
     if (!m) throw badRequest('Enter your 10-digit mobile number.', { phone: 'Enter a 10-digit mobile number' });
     const users = await query("SELECT id FROM users WHERE phone = $1 AND active AND email NOT LIKE '%@deleted.invalid'", [m]);
@@ -176,18 +199,24 @@ authRouter.post(
        RETURNING sends, extract(epoch FROM now() - sent_at)::int AS ago, (xmax = 0) AS fresh`, [m]);
     if (!row.fresh && row.ago < OTP_GAP_S) throw new HttpError(429, `Wait ${OTP_GAP_S - row.ago} seconds before asking for another OTP.`, 'rate_limited');
     if (row.sends >= OTP_SENDS_PER_HOUR) throw new HttpError(429, 'Too many OTPs for this number. Try again in an hour, or sign in with your email.', 'rate_limited');
-    await sendLoginOtp(m, set);
-    await query('UPDATE login_otps SET sends = sends + 1, tries = 0, sent_at = now() WHERE mobile = $1', [m]);
-    res.json({ sent: true, message: OTP_SENT, wait: OTP_GAP_S });
+    if (via === 'whatsapp') {
+      const code = makeOtp();
+      await sendOtpWhatsapp(`91${m}`, code);
+      await query("UPDATE login_otps SET sends = sends + 1, tries = 0, sent_at = now(), code_hash = $2, channel = 'whatsapp' WHERE mobile = $1", [m, otpHash(code)]);
+    } else {
+      await sendLoginOtp(m, set!);
+      await query("UPDATE login_otps SET sends = sends + 1, tries = 0, sent_at = now(), code_hash = '', channel = 'sms' WHERE mobile = $1", [m]);
+    }
+    res.json({ sent: true, message: OTP_SENT, wait: OTP_GAP_S, channel: via });
   }),
 );
 
 /** The one login this mobile belongs to, when the code MSG91 sent it is right (wrong tries are counted and capped). */
-async function checkOtp(phone: string, otp: string, set: { authKey: string }) {
+async function checkOtp(phone: string, otp: string, set: { authKey: string } | null) {
   const m = mobile10(phone);
   if (!m) throw badRequest('Enter your 10-digit mobile number.');
-  const WRONG = new HttpError(401, 'That code isn’t right or has expired. Check the SMS, or tap Resend.', 'invalid_otp');
-  const [o] = await query('SELECT tries, sent_at > now() - interval \'10 minutes\' AS live FROM login_otps WHERE mobile = $1', [m]);
+  const WRONG = new HttpError(401, 'That code isn’t right or has expired. Check your messages, or tap Resend.', 'invalid_otp');
+  const [o] = await query('SELECT tries, code_hash, sent_at > now() - interval \'10 minutes\' AS live FROM login_otps WHERE mobile = $1', [m]);
   if (!o || !o.live) throw WRONG;
   if (o.tries >= OTP_TRIES) throw new HttpError(429, 'Too many wrong codes. Tap Resend for a new OTP.', 'rate_limited');
   await query('UPDATE login_otps SET tries = tries + 1 WHERE mobile = $1', [m]);
@@ -195,7 +224,9 @@ async function checkOtp(phone: string, otp: string, set: { authKey: string }) {
   if (users.length !== 1) throw WRONG;
   const r = users[0];
   if (r.locked_until && new Date(r.locked_until) > new Date()) throw new HttpError(423, 'This login is locked after too many failed attempts. Try again later.', 'locked');
-  if (!(await verifyLoginOtp(m, otp, set))) throw WRONG;
+  // A WhatsApp code was made here and is checked here; an SMS code belongs to MSG91 and is checked there.
+  if (o.code_hash) { if (!sameHash(o.code_hash, otpHash(otp))) throw WRONG; }
+  else if (!set || !(await verifyLoginOtp(m, otp, set))) throw WRONG;
   await query('DELETE FROM login_otps WHERE mobile = $1', [m]);
   return r;
 }
@@ -206,9 +237,9 @@ authRouter.post(
   rateLimit('otp-verify', 20, 15 * 60_000),
   h(async (req, res) => {
     const b = parse(z.object({ phone: z.string().trim().max(20), otp: z.string().trim().regex(/^\d{4,8}$/, 'Enter the code from the SMS'), password }), req.body);
-    const set = await otpSettings();
-    if (!set?.enabled) throw new HttpError(404, 'Resetting by SMS isn’t available. Use the email link.', 'otp_off');
-    const r = await checkOtp(b.phone, b.otp, set);
+    const ch = await otpChannels();
+    if (!ch.sms && !ch.whatsapp) throw new HttpError(404, 'Resetting by code isn’t available. Use the email link.', 'otp_off');
+    const r = await checkOtp(b.phone, b.otp, ch.smsSet);
     await query('UPDATE users SET password_hash = $2, failed_attempts = 0, locked_until = NULL, must_change_password = false WHERE id = $1', [r.id, await hashPassword(b.password)]);
     await query("DELETE FROM sessions WHERE principal_type = 'user' AND principal_id = $1", [r.id]);
     await withTenant(r.shop_id, (db) => audit(db, req, r.shop_id, 'password_reset', 'user', r.id, { method: 'mobile OTP' }));
@@ -221,9 +252,9 @@ authRouter.post(
   rateLimit('otp-verify', 20, 15 * 60_000),
   h(async (req, res) => {
     const b = parse(z.object({ phone: z.string().trim().max(20), otp: z.string().trim().regex(/^\d{4,8}$/, 'Enter the code from the SMS'), remember: z.boolean().optional() }), req.body);
-    const set = await otpSettings();
-    if (!set?.enabled) throw new HttpError(404, 'Sign-in by OTP isn’t available. Sign in with your email.', 'otp_off');
-    const r = await checkOtp(b.phone, b.otp, set);
+    const ch = await otpChannels();
+    if (!ch.sms && !ch.whatsapp) throw new HttpError(404, 'Sign-in by OTP isn’t available. Sign in with your email.', 'otp_off');
+    const r = await checkOtp(b.phone, b.otp, ch.smsSet);
     await finishLogin(req, res, { type: 'user', row: r }, b.remember ?? true, 'otp');
   }),
 );

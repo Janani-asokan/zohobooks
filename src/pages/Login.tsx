@@ -52,7 +52,9 @@ export default function Login() {
   const [devLink, setDevLink] = useState('');
   const demo = useQuery({ queryKey: ['authDemo'], queryFn: () => api.get<{ enabled: boolean; accounts: DemoAccount[] }>('/auth/demo'), staleTime: Infinity, retry: false });
   const demoAccounts = demo.data?.enabled ? demo.data.accounts : [];
-  const otpOn = useQuery({ queryKey: ['authOtp'], queryFn: () => api.get<{ on: boolean }>('/auth/otp'), staleTime: 5 * 60_000, retry: false }).data?.on ?? false;
+  const otpCfg = useQuery({ queryKey: ['authOtp'], queryFn: () => api.get<{ on: boolean; sms: boolean; whatsapp: boolean }>('/auth/otp'), staleTime: 5 * 60_000, retry: false }).data;
+  const otpOn = otpCfg?.on ?? false;
+  const otpChannels = { sms: otpCfg?.sms ?? false, whatsapp: otpCfg?.whatsapp ?? false };
 
   if (authLoading) return <FullPageSpinner />;
   if (me) return <Navigate to={from && from.startsWith(homeFor(me)) ? from : homeFor(me)} replace />;
@@ -126,7 +128,7 @@ export default function Login() {
         </label>
       </div>
       <h1>{t('login.title')}</h1>
-      <p className="lead">{mode === 'otp' && otpOn ? 'We’ll send a 6-digit code by SMS to the mobile number on your login.' : t('login.lead')}</p>
+      <p className="lead">{mode === 'otp' && otpOn ? `We’ll send a 6-digit code ${otpChannels.sms && otpChannels.whatsapp ? 'by SMS or on WhatsApp' : otpChannels.whatsapp ? 'on WhatsApp' : 'by SMS'} to the mobile number on your login.` : t('login.lead')}</p>
 
       {/* Three ways in: Google, email and password, or a code by SMS. */}
       {google.on && (
@@ -142,7 +144,7 @@ export default function Login() {
         </div>
       )}
       {mode === 'otp' && otpOn ? (
-        <OtpSignIn remember={remember} onUseEmail={() => setMode('email')} onSignedIn={async (p, o, r) => { const m = await loginWithOtp(p, o, r); signedIn(m); return m; }} />
+        <OtpSignIn remember={remember} channels={otpChannels} onUseEmail={() => setMode('email')} onSignedIn={async (p, o, r) => { const m = await loginWithOtp(p, o, r); signedIn(m); return m; }} />
       ) : (
       <form className="login-form" onSubmit={submit} noValidate>
         <Field label={t('login.email')} required error={touched.email ? emailErr : ''}>

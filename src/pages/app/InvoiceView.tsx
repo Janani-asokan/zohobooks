@@ -8,6 +8,7 @@ import { api, download, fieldErrors } from '@/api/client';
 import { SALES_KEYS, useBankAccounts, useBranches, useInvoice, useMut, useOrg, usePrintSettings } from '@/api/hooks';
 import { billPrint, billPrintName, sameBill, shopBill, preparePrint, printInvoice, printRoute, setBillPrinter, type BillPrinter, type PrintPaper, type Roll } from '@/lib/printInvoice';
 import { withPrintDefaults } from '../../../shared/printSettings';
+import { waDigits, waLink as waShare } from '../../../shared/support';
 import type { InvoiceDetail, Organization } from '@/api/types';
 import { downloadInvoicePdf, exportCsv, exportXlsx, lastPdfFailure, type ReportTable } from '@/lib/report';
 import { SendReport } from '@/components/ExportMenu';
@@ -36,9 +37,14 @@ export function whatsappText(inv: InvoiceDetail, org: Pick<Organization, 'compan
   return lines.join('\n');
 }
 
+/**
+ * The WhatsApp link for a customer's phone. waDigits understands a plain 10-digit mobile, one written with +91, 0 or
+ * spaces, and a number from another country; anything it can't read gives '' and we return '' here, so the caller
+ * hides the button instead of opening WhatsApp on an empty chooser, which is what used to happen.
+ */
 export const waLink = (phone: string, text: string) => {
-  const digits = phone.replace(/\D/g, '').slice(-10);
-  return `https://wa.me/${digits.length === 10 ? '91' + digits : ''}?text=${encodeURIComponent(text)}`;
+  const digits = waDigits(phone ?? '');
+  return digits ? waShare(digits, text) : '';
 };
 
 export default function InvoiceView() {
@@ -180,9 +186,9 @@ export default function InvoiceView() {
             <Menu label="Share" icon={Share2}>
               {(close) => (
                 <>
-                  <a className="dropdown-item" href={waLink(phone, whatsappText(inv, org))} target="_blank" rel="noreferrer" onClick={close}><MessageCircle size={16} /> Send on WhatsApp</a>
+                  {waLink(phone, '') && <a className="dropdown-item" href={waLink(phone, whatsappText(inv, org))} target="_blank" rel="noreferrer" onClick={close}><MessageCircle size={16} /> Send on WhatsApp</a>}
                   {smsOn && canSell && <button type="button" className="dropdown-item" onClick={() => { close(); setSmsOpen(true); }}><MessageSquareText size={16} /> Send SMS</button>}
-                  {inv.balance > 0 && (
+                  {inv.balance > 0 && waLink(phone, '') && (
                     <a className="dropdown-item" href={waLink(phone, whatsappText(inv, org, true))} target="_blank" rel="noreferrer" onClick={() => { close(); remind.mutate('whatsapp'); }}><Bell size={16} /> WhatsApp payment reminder</a>
                   )}
                   {inv.balance > 0 && aiOn && (canSell || me.can('payments.write')) && <button className="dropdown-item" onClick={() => { close(); setAiRemind(true); }}><Sparkles size={16} /> Write a reminder with AI</button>}
@@ -428,7 +434,8 @@ function AiReminder({ invoiceId, phone, onClose, onSent }: { invoiceId: string; 
     <Modal open onClose={onClose} title="Payment reminder" subtitle="Written by AI from this invoice. Edit anything before sending."
       footer={<>
         <button className="btn btn-secondary" disabled={!text} onClick={() => { navigator.clipboard?.writeText(text); toast('success', 'Message copied'); }}><Copy size={15} /> Copy</button>
-        <a className={`btn btn-primary ${!text ? 'disabled' : ''}`} href={text ? waLink(phone, text) : undefined} target="_blank" rel="noreferrer" onClick={() => { if (text) { onSent(); onClose(); } }}><MessageCircle size={15} /> Send on WhatsApp</a>
+        <a className={`btn btn-primary ${!text || !waLink(phone, '') ? 'disabled' : ''}`} title={waLink(phone, '') ? undefined : 'This customer has no WhatsApp number saved. Copy the message instead.'}
+          href={text && waLink(phone, '') ? waLink(phone, text) : undefined} target="_blank" rel="noreferrer" onClick={() => { if (text) { onSent(); onClose(); } }}><MessageCircle size={15} /> Send on WhatsApp</a>
       </>}>
       <div className="stack" style={{ gap: 12 }}>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>

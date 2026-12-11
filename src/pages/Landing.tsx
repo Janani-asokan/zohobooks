@@ -30,16 +30,16 @@ const SCENE_MS = 5200;
 const PILLARS: Array<{ id: string; icon: LucideIcon; title: string; points: string[] }> = [
   { id: 'bill-faster', icon: Zap, title: 'Bill Faster', points: ['As easy to use as your smartphone. Anyone can learn it in minutes.', 'Scan a product and the bill is ready in seconds.'] },
   { id: 'stock-smarter', icon: Boxes, title: 'Stock Smarter', points: ['Artificial intelligence (AI) manages your stock for you.', 'Take a photo of the purchase bill printout. Your stock is updated.', 'Know what’s selling fast and what isn’t moving.', 'Get alerts before an item runs out, so you never lose a sale.', 'Avoid buying too much and blocking your money in stock.'] },
-  { id: 'grow-bigger', icon: TrendingUp, title: 'Grow Bigger', points: ['AI studies your sales and predicts your profit.', 'See which products earn you the most.', 'Make better buying and pricing decisions every day.'] },
+  { id: 'grow-bigger', icon: TrendingUp, title: 'Grow Bigger', points: ['See the profit and margin on every single bill, not just the total sales.', 'Know which products and which customers earn you the most.', 'An AI morning plan reads yesterday’s numbers and tells you what to do today.'] },
   { id: 'staff', icon: Fingerprint, title: 'Control Your Staff', points: ['Record your cash counter staff’s attendance.', 'Monitor counter activity online.', 'Know who is working and what is happening at each counter.'] },
   { id: 'from-home', icon: Smartphone, title: 'Run Your Shop from Home', points: ['Check today’s sales from your phone or laptop, anywhere.', 'See cash collections, stock levels and reports in real time.', 'Stay in control even when you’re not at the shop.'] },
 ];
 
 const WHY: Array<{ icon: LucideIcon; title: string; text: string }> = [
   { icon: LayoutDashboard, title: 'All in one', text: 'Billing, stock, barcodes, staff and reports in one place.' },
-  { icon: Sparkles, title: 'Smart', text: 'AI-powered stock management and profit prediction.' },
+  { icon: Sparkles, title: 'Smart', text: 'AI reorder advice, bill-wise profit and a morning plan.' },
   { icon: Check, title: 'Simple', text: 'Easy enough for anyone at your counter.' },
-  { icon: Award, title: 'Made in UK', text: 'GST billing built in.' },
+  { icon: Award, title: 'Built for Indian GST', text: 'CGST, SGST, IGST, HSN and GSTR returns built in.' },
 ];
 
 const SHOWCASE: Array<{ id: string; eyebrow: string; icon: LucideIcon; title: string; text: string; points: string[]; mock: React.ReactNode; cta: string }> = [
@@ -58,6 +58,20 @@ const INDUSTRIES: Array<{ icon: LucideIcon; title: string; text: string; tags: s
   { icon: Truck, title: 'Wholesale & distribution', text: 'Price levels, credit, challans and field sales teams.', tags: ['Challans', 'Dues', 'Field team'] },
   { icon: Briefcase, title: 'Service businesses', text: 'Service items, recurring invoices and payment reminders.', tags: ['Recurring', 'Reminders', 'UPI'] },
   { icon: Building2, title: 'Growing enterprises', text: 'Many branches, godowns and businesses under one owner.', tags: ['Branches', 'Transfers', 'Roles'] },
+];
+
+/**
+ * Everything the product actually ships, grouped the way the app's own menu is grouped. Every line here was checked
+ * against a real page in the app; nothing is listed that a shop cannot open today.
+ */
+const INCLUDED: Array<{ icon: LucideIcon; title: string; items: string[] }> = [
+  { icon: Receipt, title: 'Billing & sales', items: ['GST invoices with CGST, SGST and IGST', 'POS counter with barcode, camera and voice', 'Quotes, sales orders and delivery challans', 'Credit notes and recurring invoices', 'Offers and discounts', 'Payments received, part payments and dues'] },
+  { icon: Boxes, title: 'Stock & inventory', items: ['Items with HSN, tax rate and price tiers', 'Stock by shop and godown', 'Batches, expiry and loose or weighed items', 'Stock transfers with a transfer note', 'Adjustments and stock summary', 'Reorder suggestions and barcode labels'] },
+  { icon: Truck, title: 'Purchases', items: ['Vendors and vendor dues', 'Purchase orders and purchase bills', 'A photo of the purchase bill fills in the items', 'Purchase payments', 'Expenses'] },
+  { icon: Fingerprint, title: 'Staff & attendance', items: ['Thumb-scanner kiosk on a shop PC', 'Phone fingerprint, selfie and location check-in', 'Daily register and monthly hours', 'Shifts, holidays and leave', 'Field visits, targets and the team board', 'Roles and permissions for every login'] },
+  { icon: ClipboardList, title: 'Accounting', items: ['Chart of accounts and journals', 'Ledger and banking', 'Profit & loss, balance sheet and trial balance', 'Export to Tally'] },
+  { icon: BarChart3, title: 'Reports & GST', items: ['GSTR-1 and GSTR-3B', 'Bill-wise profit and margin', 'Dues ageing', 'Sales by item, customer and branch', 'Every report as PDF, Excel or CSV', 'Ask about your business in plain words'] },
+  { icon: Smartphone, title: 'Run it anywhere', items: ['Web browser, Android app and Windows app', 'Billing keeps working when the internet drops', 'Many businesses and branches under one owner', 'Share bills on WhatsApp, SMS or email', 'Audit history of every change', 'Daily backups'] },
 ];
 
 const SECURITY: Array<{ icon: LucideIcon; title: string; text: string }> = [
@@ -191,12 +205,12 @@ export default function Landing() {
         </section>
 
         {/* 3. What is Corpus360 Lite? */}
-        <section className="st-sec" id="what-is">
+        <section className="st-sec st-deep" id="what-is">
           <div className="st-wrap">
             <div className="st-head reveal"><span className="st-eyebrow">What is Corpus360 Lite?</span><h2>One simple billing software for your <span className="st-hl">whole shop</span>.</h2><p>It handles your billing, stock, staff and warehouses. Made for shop owners and small and medium businesses.</p></div>
             <div className="st-pillars">
               {PILLARS.map((v, k) => (
-                <div key={v.id} id={v.id} className="st-pillar reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}>
+                <div key={v.id} id={v.id} className="st-pillar st-lift reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}>
                   <span className="st-ic"><v.icon size={20} /></span>
                   <h3>{v.title}</h3>
                   <ul className="st-checks">{v.points.map((p) => <li key={p}><Check size={15} /> {p}</li>)}</ul>
@@ -207,11 +221,11 @@ export default function Landing() {
         </section>
 
         {/* Why choose */}
-        <section className="st-sec st-grey" id="why">
+        <section className="st-sec st-grey st-deep" id="why">
           <div className="st-wrap">
             <div className="st-head reveal"><span className="st-eyebrow">Why choose us</span><h2>Why Choose <span className="st-hl">Corpus360 Lite</span>?</h2></div>
             <div className="st-values st-why">
-              {WHY.map((v, k) => <div key={v.title} className="st-value reveal" style={{ transitionDelay: `${k * 60}ms` }}><span className="st-ic"><v.icon size={20} /></span><h3>{v.title}</h3><p>{v.text}</p></div>)}
+              {WHY.map((v, k) => <div key={v.title} className="st-value st-lift reveal" style={{ transitionDelay: `${k * 60}ms` }}><span className="st-ic"><v.icon size={20} /></span><h3>{v.title}</h3><p>{v.text}</p></div>)}
             </div>
           </div>
         </section>
@@ -235,13 +249,29 @@ export default function Landing() {
           </div>
         </section>
 
+        {/* Everything included */}
+        <section className="st-sec st-3d st-deep" id="included">
+          <div className="st-wrap">
+            <div className="st-head reveal"><span className="st-eyebrow">Everything included</span><h2>Every module, <span className="st-hl">on every plan size</span>.</h2><p>Nothing here is a mock-up or a plan for later. Each line is a page a shop can open today.</p></div>
+            <div className="st-incs">
+              {INCLUDED.map((g, k) => (
+                <div key={g.title} className="st-inc st-lift reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}>
+                  <span className="st-ic"><g.icon size={20} /></span>
+                  <h3>{g.title}</h3>
+                  <ul>{g.items.map((i) => <li key={i}><Check size={14} /> <span>{i}</span></li>)}</ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
         {/* 5. Industries */}
-        <section className="st-sec st-grey" id="industries">
+        <section className="st-sec st-grey st-deep" id="industries">
           <div className="st-wrap">
             <div className="st-head reveal"><span className="st-eyebrow">Industries</span><h2>One platform. <span className="st-hl">Every kind of business.</span></h2><p>Set up for your trade in minutes: the right item fields, invoice fields and add-ons switch on for you.</p></div>
             <div className="st-inds">
               {INDUSTRIES.map((d, k) => (
-                <Link key={d.title} to="/signup" className="st-ind reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}>
+                <Link key={d.title} to="/signup" className="st-ind st-lift reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}>
                   <span className="st-ic"><d.icon size={20} /></span>
                   <h3>{d.title}</h3><p>{d.text}</p>
                   <div className="st-ind-tags">{d.tags.map((t) => <span key={t}>{t}</span>)}</div>
@@ -253,13 +283,13 @@ export default function Landing() {
         </section>
 
         {/* 6. How it works */}
-        <section className="st-sec" id="how">
+        <section className="st-sec st-deep" id="how">
           <div className="st-wrap">
             <div className="st-head reveal"><span className="st-eyebrow">How it works</span><h2>From sign-up to first bill <span className="st-hl">in minutes</span>.</h2></div>
             <ol className="st-steps">
               {[[Building2, 'Set up your business', 'Sign up with email, Google or your mobile number; add your GSTIN, logo and items.'], [Network, 'Connect your operations', 'Add counters, staff, the thumb scanner, branches and godowns as you need them.'], [LayoutDashboard, 'Manage everything from one dashboard', 'Bill, track stock, see attendance and read your reports from any device.']].map(([Icon, h, p], k) => {
                 const I = Icon as LucideIcon;
-                return <li key={h as string} className="st-step reveal" style={{ transitionDelay: `${k * 90}ms` }}><span className="st-step-n">{k + 1}</span><span className="st-ic"><I size={20} /></span><h3>{h as string}</h3><p>{p as string}</p></li>;
+                return <li key={h as string} className="st-step st-lift reveal" style={{ transitionDelay: `${k * 90}ms` }}><span className="st-step-n">{k + 1}</span><span className="st-ic"><I size={20} /></span><h3>{h as string}</h3><p>{p as string}</p></li>;
               })}
             </ol>
           </div>
@@ -302,10 +332,10 @@ export default function Landing() {
         </section>
 
         {/* 8. Security */}
-        <section className="st-sec" id="security">
+        <section className="st-sec st-deep" id="security">
           <div className="st-wrap">
             <div className="st-head reveal"><span className="st-eyebrow">Security & reliability</span><h2>Your business data deserves <span className="st-hl">serious protection</span>.</h2><p>What is built in today, without extra cost.</p></div>
-            <div className="st-secgrid">{SECURITY.map((x, k) => <div key={x.title} className="st-secitem reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}><span className="st-ic"><x.icon size={20} /></span><div><h3>{x.title}</h3><p>{x.text}</p></div></div>)}</div>
+            <div className="st-secgrid">{SECURITY.map((x, k) => <div key={x.title} className="st-secitem st-lift reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}><span className="st-ic"><x.icon size={20} /></span><div><h3>{x.title}</h3><p>{x.text}</p></div></div>)}</div>
           </div>
         </section>
 

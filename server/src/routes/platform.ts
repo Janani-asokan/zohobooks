@@ -17,6 +17,7 @@ import { isStrongPassword, PASSWORD_RULE } from '../../../shared/permissions';
 import { platformSupportRouter } from './platformSupport';
 import { platformLogsRouter } from './platformLogs';
 import { appsInfo, setAndroid } from '../services/appDownloads';
+import { PAY_VALUES, waEnabled, waTemplates } from '../services/whatsappCloud';
 import { ATTENDANCE_VALUES, attendanceSmsTemplate, DEFAULT_ATTENDANCE_VARS, sendAttendanceSms, DEFAULT_VARS, otpSettings, sendBillSms, sendLoginOtp, smsNumber, smsSettings, type SmsSettings } from '../services/sms';
 import { fetchTaxpayer, forgetProvider, lookupProvider, type LookupProvider } from '../services/gstinLookup';
 import { checkGstin } from '../../../shared/gst';
@@ -284,6 +285,39 @@ platformRouter.post('/sms/test', h(async (req, res) => {
     const r = await sendBillSms({ phone, customer: 'Ravi Kumar', shop: 'Corpus360 test', bill: 'TEST-0001', amount: 707, linkToken: '0'.repeat(36) }, s, { test: true });
     res.json({ ok: true, to: r.to, requestId: r.requestId });
   } catch (e) { res.json({ ok: false, error: (e as Error).message }); }
+}));
+
+/**
+ * WhatsApp templates a customer or a user receives: the payment confirmation and the sign-in code. Only the
+ * template names, languages and variable order live here. The WhatsApp token and phone number stay in the
+ * server's environment, so this form never handles a secret and never sends one back to the browser.
+ */
+const waView = async () => {
+  const t = await waTemplates();
+  return {
+    apiReady: waEnabled(),
+    pay: { name: t.pay?.name ?? '', lang: t.pay?.lang ?? 'en', enabled: !!t.pay?.enabled, vars: t.pay?.vars ?? ['customer', 'shop', 'invoice', 'amount', 'balance'] },
+    otp: { name: t.otp?.name ?? '', lang: t.otp?.lang ?? 'en_US', enabled: !!t.otp?.enabled, codeInButton: !!t.otp?.codeInButton },
+    values: PAY_VALUES,
+  };
+};
+platformRouter.get('/whatsapp', h(async (_req, res) => res.json(await waView())));
+platformRouter.put('/whatsapp', h(async (req, res) => {
+  // Meta's own rules: a template name is lower-case letters, digits and underscores; a language is a code like en or en_US.
+  const tplName = z.string().trim().max(512).regex(/^[a-z0-9_]*$/, 'Use the template name exactly as it appears in WhatsApp Manager (lower case, digits and _)');
+  const lang = z.string().trim().max(10).regex(/^[A-Za-z_]*$/, 'Use a language code such as en or en_US');
+  const b = parse(z.object({
+    pay: z.object({ name: tplName.default(''), lang: lang.default('en'), enabled: z.boolean().default(false), vars: z.array(z.enum(PAY_VALUES)).max(10).default([]) }).default({ name: '', lang: 'en', enabled: false, vars: [] }),
+    otp: z.object({ name: tplName.default(''), lang: lang.default('en_US'), enabled: z.boolean().default(false), codeInButton: z.boolean().default(false) }).default({ name: '', lang: 'en_US', enabled: false, codeInButton: false }),
+  }), req.body);
+  if (b.pay.enabled && !b.pay.name) throw badRequest('Add the payment template name before switching it on');
+  if (b.otp.enabled && !b.otp.name) throw badRequest('Add the sign-in template name before switching it on');
+  if (b.pay.enabled && !b.pay.vars.length) throw badRequest('Choose which values go into the payment template, in the order the template uses them');
+  if (new Set(b.pay.vars).size !== b.pay.vars.length) throw badRequest('Each value can appear only once in the payment template');
+  if ((b.pay.enabled || b.otp.enabled) && !waEnabled()) throw badRequest('The WhatsApp Business API is not set up on the server yet, so nothing can be sent');
+  await query('UPDATE platform_config SET wa = $1 WHERE id = 1', [JSON.stringify({ pay: b.pay, otp: b.otp })]);
+  await tx((db) => audit(db, req, null, 'update', 'whatsapp_templates', 'meta', { pay: b.pay.name, payOn: b.pay.enabled, otp: b.otp.name, otpOn: b.otp.enabled }));
+  res.json(await waView());
 }));
 
 /**

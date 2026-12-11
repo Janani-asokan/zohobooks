@@ -24,14 +24,15 @@ afterEach(() => { vi.unstubAllGlobals(); calls = []; });
 
 describe('sign in with a mobile OTP (MSG91)', () => {
   it('is hidden until the super admin adds the OTP template and switches it on', async () => {
-    expect((await request(app).get('/api/auth/otp')).body).toEqual({ on: false });
+    expect((await request(app).get('/api/auth/otp')).body).toEqual({ on: false, sms: false, whatsapp: false });
     expect((await post(agent(), '/api/auth/otp/send', { phone: '9840012345' })).status).toBe(404);
     const admin = await login('admin@ledgerly.in', 'admin123');
     expect((await admin.put('/api/platform/sms').send({ authKey: 'k-1234', otpEnabled: true })).status).toBe(400); // no OTP template
     const saved = await admin.put('/api/platform/sms').send({ authKey: 'k-1234', otpTemplateId: 'otp_tmpl', otpEnabled: true });
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     expect(saved.body).toMatchObject({ otpConfigured: true, otpEnabled: true, configured: false, enabled: false });
-    expect((await request(app).get('/api/auth/otp')).body).toEqual({ on: true });
+    // SMS is on; WhatsApp stays off until its own template is set up in Super admin → WhatsApp messages.
+    expect((await request(app).get('/api/auth/otp')).body).toEqual({ on: true, sms: true, whatsapp: false });
     // Bills by SMS stay off without a bill template.
     const owner = await login('owner@shop.com', 'owner123');
     expect((await owner.get('/api/shop/sms/status')).body.on).toBe(false);

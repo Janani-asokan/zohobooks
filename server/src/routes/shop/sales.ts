@@ -20,6 +20,7 @@ import { formatInvoiceNumber, fyLabel, invoiceCounterKey } from '../../../../sha
 import { EMAIL_RE, GSTIN_RE, gstinMatchesState, isInterState } from '../../../../shared/gst';
 import { parseCsv, toCsv } from '../../../../shared/csv';
 import { T } from './ctx';
+import { notifyPaymentOnWhatsapp } from '../../services/whatsappCloud';
 import { MOBILE_RULE, isValidMobileOrEmpty, normalizeMobile } from '../../../../shared/phone';
 
 export const salesRouter = Router();
@@ -470,9 +471,16 @@ salesRouter.delete(
 salesRouter.post(
   '/invoices/:id/payments',
   perm('payments.write'),
-  T(async (db, req, c) => {
-    await recordPayment(db, req, c.shopId, req.params.id!, parse(paymentInput, req.body));
-    return getInvoice(db, c.shopId, req.params.id!);
+  // Not T(): the customer's WhatsApp confirmation has to go out after the transaction commits, so a message is
+  // never sent for a payment that was rolled back, and a WhatsApp outage can never fail a recorded payment.
+  h(async (req, res) => {
+    const c = userCtx(req);
+    const out = await withTenant(c.shopId, async (db) => {
+      const pay = await recordPayment(db, req, c.shopId, req.params.id!, parse(paymentInput, req.body));
+      return { inv: await getInvoice(db, c.shopId, req.params.id!), paid: Number(pay.amount) + Number(pay.tds_amount) };
+    });
+    void notifyPaymentOnWhatsapp(c.shopId, out.inv, out.paid);
+    res.json(out.inv);
   }),
 );
 salesRouter.delete(
