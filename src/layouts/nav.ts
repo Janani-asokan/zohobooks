@@ -1,7 +1,7 @@
 import { IS_APP } from '@/lib/platform';
 import {
   LayoutDashboard, ShoppingCart, ShoppingBag, Boxes, Landmark, BarChart3, Settings, FileText, UserRound, ClipboardList, Receipt, Wallet,
-  Truck, Package, ScanLine, BookOpen, NotebookPen, History, Wallet as WalletIcon, Landmark as Bank, FileSignature, SlidersHorizontal, ArrowLeftRight, Warehouse, Repeat, IndianRupee, FileMinus, Building2, Printer, Users, Wrench, BrainCircuit, RefreshCw, MapPin, MapPinned, type LucideIcon, Puzzle, TrendingUp, Gift, Tag, Headset, ShieldCheck, Fingerprint, LayoutGrid } from 'lucide-react';
+  Truck, Package, ScanLine, BookOpen, NotebookPen, History, Wallet as WalletIcon, Landmark as Bank, FileSignature, SlidersHorizontal, ArrowLeftRight, Warehouse, Repeat, IndianRupee, FileMinus, Building2, Printer, Users, Wrench, BrainCircuit, RefreshCw, MapPin, MapPinned, type LucideIcon, Puzzle, TrendingUp, Gift, Tag, Headset, ShieldCheck, Fingerprint, LayoutGrid, Contact } from 'lucide-react';
 import type { NavItem } from './Sidebar';
 import { featureForPage } from '../../shared/features';
 import type { PaletteAction } from './CommandPalette';
@@ -94,6 +94,7 @@ export function buildNav(can: Can, flags: NavFlags = {}): NavItem[] {
   if (books && accounting.length) items.push({ label: 'Accounting', icon: Landmark, children: accounting });
   items.push({ label: 'Operations', icon: LayoutGrid, to: '/app/operations' }); // services hub: people, field, stock, help
   items.push({ label: 'Attendance', icon: Fingerprint, to: '/app/attendance' }); // shown only when the shop has the add-on
+  items.push({ label: 'HR', icon: Contact, to: '/app/hr' }); // HR & people add-on
   if (can('reports.read')) items.push({ label: 'Reports', icon: BarChart3, to: '/app/reports' });
   if (can('admin')) items.push({ label: 'Settings', icon: Settings, to: '/app/organization' });
   else if (can('audit.read')) items.push({ label: 'Audit Log', icon: History, to: '/app/audit' });
@@ -168,6 +169,16 @@ export function buildActions(can: Can, flags: NavFlags = {}): PaletteAction[] {
   add(can('items.write') || can('purchases.read'), 'Go to', 'Smart Reorder', BrainCircuit, '/app/inventory/reorder', 'reorder low stock purchase suggestions dead stock expiry AI');
   add(true, 'Go to', 'Attendance', Fingerprint, '/app/attendance', 'staff attendance check in check out selfie fingerprint face present absent hours');
   add(true, 'Go to', 'Leave tracker', Fingerprint, '/app/attendance?tab=leave', 'leave apply approve holiday casual sick balance');
+  add(true, 'Go to', 'HR: My space', Contact, '/app/hr', 'hr people zoho my space overview dashboard announcements birthdays');
+  add(true, 'Go to', 'HR: Employees', Contact, '/app/hr/employees', 'hr employee directory profile staff department designation manager');
+  add(true, 'Go to', 'HR: Time logs', Contact, '/app/hr/time/logs', 'hr time tracker timer timesheet hours project job');
+  add(true, 'Go to', 'HR: Timesheets', Contact, '/app/hr/time/timesheets', 'hr timesheet approve week');
+  add(true, 'Go to', 'HR: Approvals', Contact, '/app/hr/approvals', 'hr approvals pending approve reject leave timesheet claim travel');
+  add(true, 'Go to', 'HR: Expense claims', Contact, '/app/hr/claims', 'hr claim expense reimbursement');
+  add(true, 'Go to', 'HR: Travel', Contact, '/app/hr/travel', 'hr travel trip request');
+  add(true, 'Go to', 'HR: Objectives', Contact, '/app/hr/performance', 'hr okr objectives goals key results performance review');
+  add(true, 'Go to', 'HR: Services', Contact, '/app/hr/operations', 'hr operations services letters files pay onboarding offboarding');
+  add(true, 'Go to', 'HR: Reports', Contact, '/app/hr/reports', 'hr reports headcount');
   add(true, 'Go to', 'Operations', LayoutGrid, '/app/operations', 'operations services hub hr people field stock');
   add(true, 'Go to', 'My Day (field visits)', MapPin, '/app/field', 'salesman check in visit gps start day');
   add(can('field.view'), 'Go to', 'Field Team', MapPinned, '/app/field/team', 'salesman tracking map route gps team');

@@ -26,6 +26,7 @@ export const PERMISSIONS = {
   'licenses.read': 'Warehouse licences: see licences, expiry and alerts',
   'licenses.write': 'Warehouse licences: add, renew, suspend and change capacity',
   'licenses.override': 'Warehouse licences: grant grace periods and issue invoices past a blocked licence (with a reason)',
+  'hr.manage': 'HR: employee records, departments, onboarding, exits, letters, pay and approvals for everyone',
   'admin': 'Organization profile, staff, branches, recurring & settings',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
@@ -51,7 +52,7 @@ export const PERMISSION_GROUPS: Array<{ module: string; permissions: Permission[
   { module: 'Accounting', permissions: ['banking.read', 'banking.write', 'accounting.read', 'accounting.write'] },
   { module: 'Reports', permissions: ['reports.read'] },
   { module: 'Warehouse licences', permissions: ['licenses.read', 'licenses.write', 'licenses.override'] },
-  { module: 'Staff', permissions: ['field.view', 'attendance.manage'] },
+  { module: 'Staff', permissions: ['field.view', 'attendance.manage', 'hr.manage'] },
   { module: 'Administration', permissions: ['audit.read', 'admin'] },
 ];
 

@@ -59,6 +59,7 @@ const StockInsights = IS_APP ? WebOnly : lazy(() => import('./pages/app/StockIns
 const DataTransfer = IS_APP ? WebOnly : lazy(() => import('./pages/app/DataTransfer'));
 const FieldDay = IS_APP ? WebOnly : lazy(() => import('./pages/app/FieldDay'));
 const Attendance = lazy(() => import('./pages/app/Attendance'));
+const Hr = lazy(() => import('./pages/app/hr/Hr'));
 const Operations = lazy(() => import('./pages/app/Operations'));
 const FieldTeam = IS_APP ? WebOnly : lazy(() => import('./pages/app/FieldTeam'));
 const StockSummary = lazy(() => import('./pages/app/StockSummary'));
@@ -151,6 +152,7 @@ export default function App() {
             <Route path="sales/challans" element={<DeliveryChallans />} />
             <Route path="field" element={<FieldDay />} />
             <Route path="attendance" element={<Attendance />} />
+            <Route path="hr/*" element={<Hr />} />
             <Route path="operations" element={<Operations />} />
             <Route path="field/team" element={<FieldTeam />} />
             <Route path="sales/invoices" element={<Invoices />} />

@@ -126,6 +126,14 @@ export const FEATURES: FeatureDef[] = [
     defaultMonthly: { manual: 99, face: 199, biometric: 299 },
   },
   {
+    key: 'hr', name: 'HR & people', group: 'Staff',
+    summary: 'Run your people work in one place: employee records, time sheets, onboarding, performance, letters and claims.',
+    includes: ['My space: overview, dashboard, calendar and delegation', 'Employee profiles, departments and career history', 'Time tracker: projects, jobs, timer and weekly timesheets', 'Onboarding and exit checklists', 'Objectives, key results and reviews', 'Tasks, announcements and praise', 'HR files and letters from templates', 'Travel requests and expense claims', 'Pay history, approvals inbox and HR reports'],
+    levels: one('Every HR service'), available: true,
+    api: [/^\/hr(\/|$)/], pages: [/^\/app\/hr(\/|$)/],
+    defaultMonthly: { standard: 199 },
+  },
+  {
     key: 'ai', name: 'AI assistant', group: 'AI',
     summary: 'Ask questions about your business, read bills from a photo and get daily advice.',
     includes: ['Ask AI about sales, dues and stock', 'Smart reader for bills and price lists', 'Type or speak a bill', 'Morning briefing and health score', 'AI payment reminders'],

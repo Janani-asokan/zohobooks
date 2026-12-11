@@ -366,6 +366,16 @@ reportsRouter.get(
       add('attendance', '/app/attendance', [{ label: 'Came today', value: Number(r.came), kind: 'count' }, { label: 'In now', value: Number(r.in_now), kind: 'count' }, { label: 'Staff', value: Number(r.staff), kind: 'count' }],
         Number(r.away) ? `${r.away} check-in${Number(r.away) > 1 ? 's' : ''} away from the shop` : 'Check-ins with location, selfie and fingerprint');
     });
+    if (has('hr') && can('hr.manage')) await tile('hr', async () => {
+      const r = await one(db, `SELECT
+          (SELECT count(*) FROM users u LEFT JOIN hr_profiles p ON p.shop_id = u.shop_id AND p.user_id = u.id
+            WHERE u.shop_id = $1 AND u.active AND u.deleted_at IS NULL AND coalesce(p.status, 'active') = 'active') AS people,
+          (SELECT count(*) FROM hr_timesheets WHERE shop_id = $1 AND status = 'pending') + (SELECT count(*) FROM hr_requests WHERE shop_id = $1 AND status = 'pending') AS waiting,
+          (SELECT count(*) FROM hr_candidates WHERE shop_id = $1 AND status = 'offered') AS joining,
+          (SELECT count(*) FROM hr_exits WHERE shop_id = $1 AND status = 'in_progress') AS leaving`, [c.shopId]);
+      add('hr', '/app/hr', [{ label: 'People', value: Number(r.people), kind: 'count' }, { label: 'Timesheets and claims waiting', value: Number(r.waiting), kind: 'count' }, { label: 'Joining', value: Number(r.joining), kind: 'count' }],
+        Number(r.leaving) ? `${r.leaving} exit${Number(r.leaving) > 1 ? 's' : ''} in progress` : 'Employees, time tracker, objectives and requests');
+    });
     if (has('field') && (can('field.view') || can('reports.read'))) await tile('field', async () => {
       const r = await one(db, `SELECT
           (SELECT count(DISTINCT user_id) FROM field_days d WHERE d.shop_id = $1 AND d.date = $2 AND d.ended_at IS NULL) AS out_now,

@@ -33,6 +33,7 @@ import { dataRouter } from './routes/shop/dataTransfer';
 import { fieldRouter } from './routes/shop/field';
 import { attendanceRouter } from './routes/shop/attendance';
 import { hrRouter } from './routes/shop/hr';
+import { peopleRouter } from './routes/shop/people';
 import { gstinRouter } from './routes/shop/gstin';
 import { briefingRouter } from './routes/shop/briefing';
 import { inventoryRouter } from './routes/shop/inventory';
@@ -111,7 +112,7 @@ export function createApp() {
   const smallJson = express.json({ limit: '3mb' });
   const uploadJson = express.json({ limit: '15mb' });
   const dataJson = express.json({ limit: '32mb' }); // Tally master exports and big item lists
-  app.use((req, res, next) => (/^\/api\/shop\/(tally\/(preview|import)|data-import|support\/recordings)$|^\/api\/platform\/app-downloads\//.test(req.path) ? dataJson : /^\/api\/shop\/(extract|attachments)$/.test(req.path) ? uploadJson : smallJson)(req, res, next));
+  app.use((req, res, next) => (/^\/api\/shop\/(tally\/(preview|import)|data-import|support\/recordings)$|^\/api\/platform\/app-downloads\//.test(req.path) ? dataJson : /^\/api\/shop\/(extract|attachments|hr\/files)$/.test(req.path) ? uploadJson : smallJson)(req, res, next));
 
   app.get('/api/health', async (_req, res) => {
     await query('SELECT 1');
@@ -143,7 +144,7 @@ export function createApp() {
   app.use('/api/kiosk', kioskRouter);
   app.use('/api/platform', platformRouter);
   app.use('/api/billing', requireShopUser({ allowExpired: true }), billingRouter);
-  app.use('/api/shop', requireShopUser(), idempotency, featureGate, aiContext, shopOutboundCtx, auditWrites, featuresRouter, coreRouter, catalogRouter, labelsRouter, appDevicesRouter, supportRouter, licensesRouter, transfersRouter, salesRouter, moneyRouter, purchasingRouter, reportsRouter, filesRouter, challansRouter, offersRouter, dataRouter, fieldRouter, attendanceRouter, hrRouter, gstinRouter, smsRouter, briefingRouter, inventoryRouter, accountingRouter, adminRouter);
+  app.use('/api/shop', requireShopUser(), idempotency, featureGate, aiContext, shopOutboundCtx, auditWrites, featuresRouter, coreRouter, catalogRouter, labelsRouter, appDevicesRouter, supportRouter, licensesRouter, transfersRouter, salesRouter, moneyRouter, purchasingRouter, reportsRouter, filesRouter, challansRouter, offersRouter, dataRouter, fieldRouter, attendanceRouter, hrRouter, peopleRouter, gstinRouter, smsRouter, briefingRouter, inventoryRouter, accountingRouter, adminRouter);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found', 'not_found')));
   app.use('/api', errorHandler);
 
