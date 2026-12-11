@@ -15,6 +15,10 @@
 .st-btn-lg { height: 52px; padding: 0 24px; font-size: 16px; }
 .st-btn-primary { background: var(--accent); color: var(--accent-ink); box-shadow: 0 1px 2px rgba(20, 45, 78, .12); }
 .st-btn-primary:hover { background: var(--accent-hover); color: var(--accent-ink); transform: translateY(-1px); }
+.st-nav-cta .st-btn-primary, .st-hero .st-btn-primary, .st-cta .st-btn-primary, .st-price .st-btn-primary { background: var(--flame); }
+.st-nav-cta .st-btn-primary:hover, .st-hero .st-btn-primary:hover, .st-cta .st-btn-primary:hover, .st-price .st-btn-primary:hover { background: var(--flame-hover); }
+.st-nav-cta .st-login { color: var(--flame-on-navy); font-weight: 600; }
+.st-nav-cta .st-login:hover { color: #ffa06b; }
 .st-btn-secondary { background: #fff; color: var(--navy); border-color: var(--ink-300); }
 .st-btn-secondary:hover { border-color: var(--navy); color: var(--navy); }
 .st-btn-ondark { background: transparent; color: #fff; border-color: rgba(255, 255, 255, .45); }
@@ -80,7 +84,8 @@
 .st-hero .mk { box-shadow: 0 30px 70px rgba(0, 0, 0, .35); border-color: rgba(255, 255, 255, .12); }
 .st-hero-grid { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: 56px; align-items: center; }
 .st-hero h1 { font-size: clamp(38px, 5vw, 62px); line-height: 1.04; font-weight: 700; margin: 14px 0 20px; }
-.st-hero h1 span { color: var(--emerald-on-navy); }
+/* The hero headline's highlighted words take the logo's orange, like the other highlighted words. */
+.st-hero h1 span { color: var(--flame-on-navy); }
 .st-lead { font-size: 19px; line-height: 1.6; max-width: 560px; }
 .st-ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
 .st-assure { list-style: none; padding: 0; margin: 26px 0 0; display: flex; flex-wrap: wrap; gap: 10px 22px; font-weight: 600; font-size: 14px; color: var(--ink-700); }
@@ -361,8 +366,8 @@
 /* ---------- Words picked out in the brand colour ---------- */
 /* A heading reads faster when the part that matters is in the accent colour. Nothing else about the palette
    changes: this is the same emerald the buttons and links already use, and on navy it switches to the lighter one. */
-.st-hl { color: var(--accent); }
-.st-hero .st-hl, .st-cta .st-hl, .st-foot .st-hl { color: var(--emerald-on-navy); }
+.st-hl { color: var(--flame); }
+.st-hero .st-hl, .st-cta .st-hl, .st-foot .st-hl { color: var(--flame-on-navy); }
 
 /* ---------- The features, with depth ---------- */
 /*

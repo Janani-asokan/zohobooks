@@ -67,6 +67,13 @@
   --accent-ink: #ffffff;
   --accent-soft: #ecf7f2;
   --accent-grad: #117a57;
+
+  /* The logo's orange. The theme stays navy and emerald; this is used deliberately, on a few highlighted words and
+     the sign-up buttons on the public site, the way the logo itself is used. Both values are AA on their ground:
+     4.65:1 on white, 5.9:1 on navy. */
+  --flame: #d1430a;
+  --flame-hover: #b83806;
+  --flame-on-navy: #ff8a4c;
   --sage-grad: linear-gradient(135deg, #334155 0%, #475569 100%);
   --blush-grad: linear-gradient(135deg, #ecf7f2 0%, #f3f6f9 100%);
   --cocoa-grad: linear-gradient(135deg, #142d4e 0%, #1d3c66 100%);

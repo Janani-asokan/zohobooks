@@ -10,7 +10,7 @@ import '@/styles/site.css';
 export function LxBrand({ dark = false }: { dark?: boolean }) {
   return (
     <span className={`st-brand ${dark ? 'dark' : ''}`}>
-      <span className="st-brand-mark"><BrandMark size={34} tone="on-dark" title="Corpus360Lite" /></span>
+      <span className="st-brand-mark"><BrandMark size={34} title="Corpus360Lite" /></span>
       <span className="st-brand-name">Corpus360<span>Lite</span></span>
     </span>
   );
