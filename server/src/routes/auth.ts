@@ -9,7 +9,7 @@ import { config } from '../config';
 import { query, tx, withTenant } from '../db';
 import { badRequest, h, HttpError, parse } from '../http';
 import { otpSettings, sendLoginOtp, smsNumber, verifyLoginOtp } from '../services/sms';
-import { otpWaOn, sendOtpWhatsapp } from '../services/whatsappCloud';
+import { otpWidgetOn, widgetSendOtp, widgetVerifyOtp } from '../services/msg91Whatsapp';
 import { googleSettings, verifyGoogleCredential } from '../services/googleAuth';
 import { mailConfigured, sendMail } from '../mailer';
 import { provisionShop } from '../services/provision';
@@ -155,17 +155,15 @@ const mobile10 = (v: string) => { const n = smsNumber(v); return n ? n.slice(2) 
 const OTP_SENT = 'If this number is on a Corpus360 login, an OTP is on its way. It\u2019s valid for 10 minutes.';
 
 /**
- * Over SMS, MSG91 both makes the code and checks it, so nothing about it is stored here. WhatsApp has no such
- * service: Meta only delivers the template, so the code is made here, stored as a SHA-256 hash and compared on the
- * way back. Only the hash is kept, so a copy of login_otps hands nobody a working code.
+ * Both channels are MSG91, and in both the code is made and checked by MSG91, never here.
+ *   SMS       the OTP API, keyed by the mobile number.
+ *   WhatsApp  the OTP widget, keyed by a reqId it returns when the code is sent. The reqId is stored so the
+ *             verify call can name the attempt; on its own it proves nothing, so it is not a secret.
  */
-const makeOtp = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-const otpHash = (code: string) => crypto.createHash('sha256').update(code).digest('hex');
-const sameHash = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-/** The ways a sign-in code can be sent right now: SMS needs MSG91, WhatsApp needs the approved template. */
+/** The ways a sign-in code can be sent right now. */
 async function otpChannels() {
-  const [sms, wa] = await Promise.all([otpSettings(), otpWaOn()]);
+  const [sms, wa] = await Promise.all([otpSettings(), otpWidgetOn()]);
   return { sms: !!sms?.enabled, whatsapp: wa, smsSet: sms };
 }
 
@@ -200,12 +198,11 @@ authRouter.post(
     if (!row.fresh && row.ago < OTP_GAP_S) throw new HttpError(429, `Wait ${OTP_GAP_S - row.ago} seconds before asking for another OTP.`, 'rate_limited');
     if (row.sends >= OTP_SENDS_PER_HOUR) throw new HttpError(429, 'Too many OTPs for this number. Try again in an hour, or sign in with your email.', 'rate_limited');
     if (via === 'whatsapp') {
-      const code = makeOtp();
-      await sendOtpWhatsapp(`91${m}`, code);
-      await query("UPDATE login_otps SET sends = sends + 1, tries = 0, sent_at = now(), code_hash = $2, channel = 'whatsapp' WHERE mobile = $1", [m, otpHash(code)]);
+      const reqId = await widgetSendOtp(`91${m}`);
+      await query("UPDATE login_otps SET sends = sends + 1, tries = 0, sent_at = now(), req_id = $2, channel = 'whatsapp' WHERE mobile = $1", [m, reqId]);
     } else {
       await sendLoginOtp(m, set!);
-      await query("UPDATE login_otps SET sends = sends + 1, tries = 0, sent_at = now(), code_hash = '', channel = 'sms' WHERE mobile = $1", [m]);
+      await query("UPDATE login_otps SET sends = sends + 1, tries = 0, sent_at = now(), req_id = '', channel = 'sms' WHERE mobile = $1", [m]);
     }
     res.json({ sent: true, message: OTP_SENT, wait: OTP_GAP_S, channel: via });
   }),
@@ -216,7 +213,7 @@ async function checkOtp(phone: string, otp: string, set: { authKey: string } | n
   const m = mobile10(phone);
   if (!m) throw badRequest('Enter your 10-digit mobile number.');
   const WRONG = new HttpError(401, 'That code isn’t right or has expired. Check your messages, or tap Resend.', 'invalid_otp');
-  const [o] = await query('SELECT tries, code_hash, sent_at > now() - interval \'10 minutes\' AS live FROM login_otps WHERE mobile = $1', [m]);
+  const [o] = await query('SELECT tries, req_id, sent_at > now() - interval \'10 minutes\' AS live FROM login_otps WHERE mobile = $1', [m]);
   if (!o || !o.live) throw WRONG;
   if (o.tries >= OTP_TRIES) throw new HttpError(429, 'Too many wrong codes. Tap Resend for a new OTP.', 'rate_limited');
   await query('UPDATE login_otps SET tries = tries + 1 WHERE mobile = $1', [m]);
@@ -224,9 +221,12 @@ async function checkOtp(phone: string, otp: string, set: { authKey: string } | n
   if (users.length !== 1) throw WRONG;
   const r = users[0];
   if (r.locked_until && new Date(r.locked_until) > new Date()) throw new HttpError(423, 'This login is locked after too many failed attempts. Try again later.', 'locked');
-  // A WhatsApp code was made here and is checked here; an SMS code belongs to MSG91 and is checked there.
-  if (o.code_hash) { if (!sameHash(o.code_hash, otpHash(otp))) throw WRONG; }
-  else if (!set || !(await verifyLoginOtp(m, otp, set))) throw WRONG;
+  // A WhatsApp code is checked by the widget, which also tells us which number it really verified; an SMS code
+  // is checked by the OTP API. In both cases MSG91 decides, and a number it does not confirm is refused here.
+  if (o.req_id) {
+    const verified = await widgetVerifyOtp(o.req_id, otp).catch(() => { throw WRONG; });
+    if (verified !== m) throw WRONG;
+  } else if (!set || !(await verifyLoginOtp(m, otp, set))) throw WRONG;
   await query('DELETE FROM login_otps WHERE mobile = $1', [m]);
   return r;
 }

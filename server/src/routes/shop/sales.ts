@@ -20,7 +20,7 @@ import { formatInvoiceNumber, fyLabel, invoiceCounterKey } from '../../../../sha
 import { EMAIL_RE, GSTIN_RE, gstinMatchesState, isInterState } from '../../../../shared/gst';
 import { parseCsv, toCsv } from '../../../../shared/csv';
 import { T } from './ctx';
-import { notifyPaymentOnWhatsapp } from '../../services/whatsappCloud';
+import { notifyPaymentOnWhatsapp } from '../../services/msg91Whatsapp';
 import { MOBILE_RULE, isValidMobileOrEmpty, normalizeMobile } from '../../../../shared/phone';
 
 export const salesRouter = Router();

@@ -1,0 +1,212 @@
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { app, freshDb, login } from './helpers';
+import { query } from '../src/db';
+
+/**
+ * WhatsApp through MSG91: the payment confirmation and the sign-in code. MSG91 is never really called; each test
+ * stubs fetch, reads back the request that would have gone out, and answers the way MSG91 does.
+ *
+ * The behaviour that matters most here is that MSG91 reports failures as HTTP 200 with an error payload. A wrong
+ * OTP, an expired token and an unapproved template all answer 200, so anything that trusted the status code would
+ * sign the wrong person in. Several tests below assert that a 200 error is treated as a failure.
+ */
+beforeAll(async () => {
+  await freshDb();
+  // WhatsApp and the widget use the authkey saved for SMS.
+  await query(`UPDATE platform_config SET sms = jsonb_build_object('authKey', 'k-test', 'templateId', 't-1', 'enabled', false) WHERE id = 1`);
+  await query("UPDATE users SET phone = '9840012345' WHERE email = 'owner@shop.com'");
+  await query('DELETE FROM login_otps');
+});
+afterAll(async () => { await query('UPDATE platform_config SET wa = NULL WHERE id = 1'); });
+afterEach(() => { vi.unstubAllGlobals(); });
+
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+
+/** Records every MSG91 call and answers each by URL. */
+function stubMsg91(reply: (url: string, body: any) => Response) {
+  const calls: Array<{ url: string; body: any }> = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: any, init: any) => {
+    const u = String(url);
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    calls.push({ url: u, body });
+    return reply(u, body);
+  }));
+  return calls;
+}
+
+const admin = () => login('admin@ledgerly.in', 'admin123');
+const agent = () => request.agent(app);
+const post = (a: ReturnType<typeof agent>, url: string, body: object) => a.post(url).set('X-Requested-With', 'ledgerly').send(body);
+
+const TEMPLATES = {
+  data: [
+    { template_name: 'payment_received', language: 'en', status: 'approved', components: [{ type: 'BODY', text: 'Hi {{1}}, we received {{2}} for invoice {{3}}.' }] },
+    { template_name: 'not_approved_yet', language: 'en', status: 'pending', components: [{ type: 'BODY', text: 'Hello {{1}}' }] },
+  ],
+};
+
+describe('reading the account from MSG91', () => {
+  it('lists the WhatsApp numbers and the approved templates, with their variable count', async () => {
+    const a = await admin();
+    stubMsg91((u) => {
+      if (u.includes('whatsapp-activation')) return json({ type: 'success', data: [{ whatsapp_number: '919000011111' }, { number: '919000022222' }] });
+      if (u.includes('get-template-client')) return json(TEMPLATES);
+      return json({ type: 'error', message: 'unexpected ' + u });
+    });
+    const nums = await a.get('/api/platform/whatsapp/numbers');
+    expect(nums.body.ok).toBe(true);
+    expect(nums.body.numbers).toEqual(expect.arrayContaining(['919000011111', '919000022222']));
+
+    const tpl = await a.get('/api/platform/whatsapp/templates?number=919000011111');
+    expect(tpl.body.ok).toBe(true);
+    const t = tpl.body.templates.find((x: any) => x.name === 'payment_received');
+    expect(t).toMatchObject({ language: 'en', status: 'approved', variables: 3 });
+    expect(t.body).toContain('{{1}}');
+  });
+
+  it('reports MSG91’s own wording when the key is wrong, instead of pretending it worked', async () => {
+    const a = await admin();
+    // MSG91 answers 200 with an error payload; res.ok would be true here.
+    stubMsg91(() => json({ type: 'error', message: 'Authentication Failure - Invalid Auth Value' }));
+    const nums = await a.get('/api/platform/whatsapp/numbers');
+    expect(nums.body.ok).toBe(false);
+    expect(nums.body.error).toContain('Authentication Failure');
+    expect(nums.body.numbers).toEqual([]);
+  });
+});
+
+describe('super admin settings', () => {
+  it('will not switch the payment message on without a number, a template and its variables', async () => {
+    const a = await admin();
+    const base = { integratedNumber: '', pay: { name: '', lang: '', enabled: true, vars: [] }, otp: { widgetId: '', enabled: false } };
+    expect((await a.put('/api/platform/whatsapp').send(base)).status).toBe(400);
+    expect((await a.put('/api/platform/whatsapp').send({ ...base, integratedNumber: '919000011111' })).status).toBe(400);
+    expect((await a.put('/api/platform/whatsapp').send({ ...base, integratedNumber: '919000011111', pay: { name: 'payment_received', lang: 'en', enabled: true, vars: [] } })).status).toBe(400);
+    // A widget ID is required before sign-in codes can be switched on.
+    expect((await a.put('/api/platform/whatsapp').send({ ...base, pay: { name: '', lang: '', enabled: false, vars: [] }, otp: { widgetId: '', enabled: true } })).status).toBe(400);
+  });
+
+  it('saves the number, template and variable order, and never returns the authkey', async () => {
+    const a = await admin();
+    const r = await a.put('/api/platform/whatsapp').send({
+      integratedNumber: '919000011111',
+      pay: { name: 'payment_received', lang: 'en', enabled: true, vars: ['customer', 'amount', 'invoice'] },
+      otp: { widgetId: '366c67724656383631313031', enabled: true },
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.pay).toMatchObject({ name: 'payment_received', enabled: true, vars: ['customer', 'amount', 'invoice'] });
+    expect(r.body.otp).toMatchObject({ widgetId: '366c67724656383631313031', enabled: true });
+    expect(JSON.stringify(r.body)).not.toContain('k-test');
+  });
+
+  it('is closed to a shop login', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    expect([401, 403]).toContain((await owner.get('/api/platform/whatsapp')).status);
+    expect([401, 403]).toContain((await owner.get('/api/platform/whatsapp/numbers')).status);
+    expect([401, 403]).toContain((await owner.put('/api/platform/whatsapp').send({})).status);
+  });
+});
+
+describe('payment confirmation', () => {
+  const issueInvoice = async (owner: any) => {
+    const customers = (await owner.get('/api/shop/customers')).body;
+    const withPhone = customers.find((c: any) => c.phone);
+    expect(withPhone, 'the seed needs a customer with a phone').toBeTruthy();
+    const item = (await owner.get('/api/shop/items')).body[0];
+    const day = new Date().toISOString().slice(0, 10);
+    const inv = await owner.post('/api/shop/invoices').send({ customerId: withPhone.id, date: day, dueDate: day, withGst: true, lines: [{ itemId: item.id, qty: 1 }] });
+    expect(inv.status).toBe(200);
+    return { inv: inv.body, day };
+  };
+
+  it('sends the chosen template, in the saved order, to the customer’s number', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const { inv, day } = await issueInvoice(owner);
+    const calls = stubMsg91(() => json({ type: 'success', message: 'queued' }));
+    const pay = await owner.post(`/api/shop/invoices/${inv.id}/payments`).send({ date: day, amount: inv.total, tdsAmount: 0, mode: 'UPI', reference: '', notes: '' });
+    expect(pay.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 150));
+
+    const sent = calls.find((c) => c.url.includes('whatsapp-outbound-message/bulk'));
+    expect(sent, 'a payment confirmation should have gone out').toBeTruthy();
+    expect(sent!.body.integrated_number).toBe('919000011111');
+    const t = sent!.body.payload.template;
+    expect(t.name).toBe('payment_received');
+    expect(t.language.code).toBe('en');
+    const group = t.to_and_components[0];
+    expect(group.to[0]).toMatch(/^91\d{10}$/);
+    // vars were saved as customer, amount, invoice.
+    expect(group.components.body_2.value).toContain('₹');
+    expect(group.components.body_3.value).toBe(inv.number);
+  });
+
+  it('keeps the payment when MSG91 refuses the message, including a 200 that carries an error', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const { inv, day } = await issueInvoice(owner);
+    stubMsg91(() => json({ type: 'error', message: 'Template not approved for this number' }));
+    const pay = await owner.post(`/api/shop/invoices/${inv.id}/payments`).send({ date: day, amount: inv.total, tdsAmount: 0, mode: 'Cash', reference: '', notes: '' });
+    expect(pay.status).toBe(200);
+    expect(pay.body.amountPaid).toBeCloseTo(inv.total, 2);
+  });
+});
+
+describe('sign-in codes through the OTP widget', () => {
+  it('offers the WhatsApp channel once the widget is on', async () => {
+    const r = await request(app).get('/api/auth/otp');
+    expect(r.body.whatsapp).toBe(true);
+    expect(r.body.on).toBe(true);
+  });
+
+  it('sends a code, keeps the reqId, and signs the owner in on the number MSG91 confirms', async () => {
+    const calls = stubMsg91((u) => {
+      if (u.endsWith('/sendOtp')) return json({ type: 'success', message: 'OTP sent successfully', reqId: 'req-abc-1' });
+      if (u.endsWith('/verifyOtp')) return json({ type: 'success', message: 'jwt-token-xyz' });
+      if (u.endsWith('/verifyAccessToken')) return json({ type: 'success', message: '919840012345' });
+      return json({ type: 'error', message: 'unexpected ' + u });
+    });
+    const a = agent();
+    const sent = await post(a, '/api/auth/otp/send', { phone: '9840012345', channel: 'whatsapp' });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    expect(sent.body.channel).toBe('whatsapp');
+
+    const send = calls.find((c) => c.url.endsWith('/sendOtp'))!;
+    expect(send.body).toMatchObject({ widgetId: '366c67724656383631313031', identifier: '919840012345' });
+
+    const [row] = await query<{ req_id: string; channel: string }>('SELECT req_id, channel FROM login_otps WHERE mobile = $1', ['9840012345']);
+    expect(row).toMatchObject({ req_id: 'req-abc-1', channel: 'whatsapp' });
+
+    const ok = await post(agent(), '/api/auth/otp/verify', { phone: '9840012345', otp: '123456' });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    const verify = calls.find((c) => c.url.endsWith('/verifyOtp'))!;
+    expect(verify.body).toMatchObject({ reqId: 'req-abc-1', otp: '123456' });
+    // The access token is exchanged for the identifier; we never trust the number the browser sent.
+    expect(calls.some((c) => c.url.endsWith('/verifyAccessToken') && c.body['access-token'] === 'jwt-token-xyz')).toBe(true);
+    expect(await query('SELECT 1 FROM login_otps WHERE mobile = $1', ['9840012345'])).toHaveLength(0);
+  });
+
+  it('refuses a wrong code even though MSG91 reports it with HTTP 200', async () => {
+    stubMsg91((u) => {
+      if (u.endsWith('/sendOtp')) return json({ type: 'success', reqId: 'req-abc-2' });
+      if (u.endsWith('/verifyOtp')) return json({ type: 'error', message: 'OTP not verified' });
+      return json({ type: 'error', message: 'unexpected' });
+    });
+    expect((await post(agent(), '/api/auth/otp/send', { phone: '9840012345', channel: 'whatsapp' })).status).toBe(200);
+    const bad = await post(agent(), '/api/auth/otp/verify', { phone: '9840012345', otp: '000000' });
+    expect(bad.status).toBe(401);
+  });
+
+  it('refuses when MSG91 verifies a different number than the one being signed in', async () => {
+    await query('DELETE FROM login_otps');
+    stubMsg91((u) => {
+      if (u.endsWith('/sendOtp')) return json({ type: 'success', reqId: 'req-abc-3' });
+      if (u.endsWith('/verifyOtp')) return json({ type: 'success', message: 'jwt-token-other' });
+      // A different mobile comes back: the sign-in must not be allowed.
+      if (u.endsWith('/verifyAccessToken')) return json({ type: 'success', message: '919111122222' });
+      return json({ type: 'error', message: 'unexpected' });
+    });
+    expect((await post(agent(), '/api/auth/otp/send', { phone: '9840012345', channel: 'whatsapp' })).status).toBe(200);
+    const r = await post(agent(), '/api/auth/otp/verify', { phone: '9840012345', otp: '123456' });
+    expect(r.status).toBe(401);
+  });
+});

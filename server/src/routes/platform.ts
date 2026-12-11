@@ -17,7 +17,8 @@ import { isStrongPassword, PASSWORD_RULE } from '../../../shared/permissions';
 import { platformSupportRouter } from './platformSupport';
 import { platformLogsRouter } from './platformLogs';
 import { appsInfo, setAndroid } from '../services/appDownloads';
-import { PAY_VALUES, waEnabled, waTemplates } from '../services/whatsappCloud';
+import { waDigits } from '../../../shared/support';
+import { PAY_VALUES, fetchWaNumbers, fetchWaTemplates, msg91Ready, sendWaTemplate, waSettings, widgetSendOtp } from '../services/msg91Whatsapp';
 import { ATTENDANCE_VALUES, attendanceSmsTemplate, DEFAULT_ATTENDANCE_VARS, sendAttendanceSms, DEFAULT_VARS, otpSettings, sendBillSms, sendLoginOtp, smsNumber, smsSettings, type SmsSettings } from '../services/sms';
 import { fetchTaxpayer, forgetProvider, lookupProvider, type LookupProvider } from '../services/gstinLookup';
 import { checkGstin } from '../../../shared/gst';
@@ -288,36 +289,81 @@ platformRouter.post('/sms/test', h(async (req, res) => {
 }));
 
 /**
- * WhatsApp templates a customer or a user receives: the payment confirmation and the sign-in code. Only the
- * template names, languages and variable order live here. The WhatsApp token and phone number stay in the
- * server's environment, so this form never handles a secret and never sends one back to the browser.
+ * WhatsApp through MSG91: the confirmation a customer gets when a payment is recorded, and the sign-in code.
+ *
+ * Nothing here is typed from memory. The sender number and the approved templates are fetched from MSG91 on
+ * demand, so the super admin picks from what the account really has and a template that was never approved
+ * cannot be switched on. The authkey is the one already saved for SMS and never passes through this form.
  */
 const waView = async () => {
-  const t = await waTemplates();
+  const [ready, s] = await Promise.all([msg91Ready(), waSettings()]);
   return {
-    apiReady: waEnabled(),
-    pay: { name: t.pay?.name ?? '', lang: t.pay?.lang ?? 'en', enabled: !!t.pay?.enabled, vars: t.pay?.vars ?? ['customer', 'shop', 'invoice', 'amount', 'balance'] },
-    otp: { name: t.otp?.name ?? '', lang: t.otp?.lang ?? 'en_US', enabled: !!t.otp?.enabled, codeInButton: !!t.otp?.codeInButton },
+    ready,
+    integratedNumber: s.integratedNumber ?? '',
+    pay: { name: s.pay?.name ?? '', lang: s.pay?.lang ?? '', enabled: !!s.pay?.enabled, vars: s.pay?.vars ?? [] },
+    otp: { widgetId: s.otp?.widgetId ?? '', enabled: !!s.otp?.enabled },
     values: PAY_VALUES,
   };
 };
 platformRouter.get('/whatsapp', h(async (_req, res) => res.json(await waView())));
+
+/** The numbers on the MSG91 account, for the sender dropdown. */
+platformRouter.get('/whatsapp/numbers', h(async (_req, res) => {
+  try { res.json({ ok: true, numbers: await fetchWaNumbers() }); }
+  catch (e) { res.json({ ok: false, error: (e as Error).message, numbers: [] }); }
+}));
+
+/** The approved templates for a number, with the body text and how many variables it takes. */
+platformRouter.get('/whatsapp/templates', h(async (req, res) => {
+  const number = String(req.query.number ?? '').replace(/\D/g, '');
+  try { res.json({ ok: true, templates: await fetchWaTemplates(number) }); }
+  catch (e) { res.json({ ok: false, error: (e as Error).message, templates: [] }); }
+}));
+
 platformRouter.put('/whatsapp', h(async (req, res) => {
-  // Meta's own rules: a template name is lower-case letters, digits and underscores; a language is a code like en or en_US.
-  const tplName = z.string().trim().max(512).regex(/^[a-z0-9_]*$/, 'Use the template name exactly as it appears in WhatsApp Manager (lower case, digits and _)');
-  const lang = z.string().trim().max(10).regex(/^[A-Za-z_]*$/, 'Use a language code such as en or en_US');
   const b = parse(z.object({
-    pay: z.object({ name: tplName.default(''), lang: lang.default('en'), enabled: z.boolean().default(false), vars: z.array(z.enum(PAY_VALUES)).max(10).default([]) }).default({ name: '', lang: 'en', enabled: false, vars: [] }),
-    otp: z.object({ name: tplName.default(''), lang: lang.default('en_US'), enabled: z.boolean().default(false), codeInButton: z.boolean().default(false) }).default({ name: '', lang: 'en_US', enabled: false, codeInButton: false }),
+    integratedNumber: z.string().trim().max(20).default(''),
+    pay: z.object({
+      name: z.string().trim().max(512).default(''),
+      lang: z.string().trim().max(10).default(''),
+      enabled: z.boolean().default(false),
+      vars: z.array(z.enum(PAY_VALUES)).max(10).default([]),
+    }).default({ name: '', lang: '', enabled: false, vars: [] }),
+    otp: z.object({
+      widgetId: z.string().trim().max(64).regex(/^[A-Za-z0-9]*$/, 'The widget ID is letters and digits only').default(''),
+      enabled: z.boolean().default(false),
+    }).default({ widgetId: '', enabled: false }),
   }), req.body);
-  if (b.pay.enabled && !b.pay.name) throw badRequest('Add the payment template name before switching it on');
-  if (b.otp.enabled && !b.otp.name) throw badRequest('Add the sign-in template name before switching it on');
-  if (b.pay.enabled && !b.pay.vars.length) throw badRequest('Choose which values go into the payment template, in the order the template uses them');
-  if (new Set(b.pay.vars).size !== b.pay.vars.length) throw badRequest('Each value can appear only once in the payment template');
-  if ((b.pay.enabled || b.otp.enabled) && !waEnabled()) throw badRequest('The WhatsApp Business API is not set up on the server yet, so nothing can be sent');
-  await query('UPDATE platform_config SET wa = $1 WHERE id = 1', [JSON.stringify({ pay: b.pay, otp: b.otp })]);
-  await tx((db) => audit(db, req, null, 'update', 'whatsapp_templates', 'meta', { pay: b.pay.name, payOn: b.pay.enabled, otp: b.otp.name, otpOn: b.otp.enabled }));
+  if (!(await msg91Ready())) throw badRequest('Add the MSG91 auth key under SMS first; WhatsApp uses the same key.');
+  if (b.pay.enabled) {
+    if (!b.integratedNumber) throw badRequest('Choose the WhatsApp number that sends the message');
+    if (!b.pay.name) throw badRequest('Choose the payment template before switching it on');
+    if (!b.pay.vars.length) throw badRequest('Say which value goes into each variable of the template');
+  }
+  if (new Set(b.pay.vars).size !== b.pay.vars.length) throw badRequest('Each value can appear only once in the template');
+  if (b.otp.enabled && !b.otp.widgetId) throw badRequest('Add the OTP widget ID before switching sign-in codes on');
+  await query('UPDATE platform_config SET wa = $1 WHERE id = 1', [JSON.stringify(b)]);
+  await tx((db) => audit(db, req, null, 'update', 'whatsapp_msg91', 'msg91', { number: b.integratedNumber, pay: b.pay.name, payOn: b.pay.enabled, widget: b.otp.widgetId, otpOn: b.otp.enabled }));
   res.json(await waView());
+}));
+
+/** Sends the chosen payment template to one number, with obvious sample values, before it is switched on. */
+platformRouter.post('/whatsapp/test', h(async (req, res) => {
+  const b = parse(z.object({ phone: z.string().trim().max(20), name: z.string().trim().max(512), lang: z.string().trim().max(10), vars: z.array(z.enum(PAY_VALUES)).max(10) }), req.body);
+  const to = waDigits(b.phone);
+  if (!to) throw badRequest('Enter the mobile number to send the test to');
+  const sample: Record<string, string> = { customer: 'Ravi Kumar', shop: 'Corpus360 test', invoice: 'TEST-0001', amount: '\u20b92,398.00', balance: '\u20b90.00', date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) };
+  try { await sendWaTemplate(to, b.name, b.lang, b.vars.map((v) => sample[v] ?? ''), 'wa_test'); res.json({ ok: true, to }); }
+  catch (e) { res.json({ ok: false, error: (e as Error).message }); }
+}));
+
+/** Sends a real sign-in code through the widget, so the channel is proved before anyone depends on it. */
+platformRouter.post('/whatsapp/otp-test', h(async (req, res) => {
+  const { phone } = parse(z.object({ phone: z.string().trim().max(20) }), req.body);
+  const to = waDigits(phone);
+  if (!to) throw badRequest('Enter the mobile number to send the code to');
+  try { const reqId = await widgetSendOtp(to); res.json({ ok: true, to, reqId }); }
+  catch (e) { res.json({ ok: false, error: (e as Error).message }); }
 }));
 
 /**

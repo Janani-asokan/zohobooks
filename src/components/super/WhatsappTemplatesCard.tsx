@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, MessageCircle, Save, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, MessageCircle, RefreshCw, Save, Send, X } from 'lucide-react';
 import { api } from '@/api/client';
 import { Badge, Field, Toggle } from '@/components/ui';
 import { useToast } from '@/context/ToastContext';
 
 type PayValue = 'customer' | 'shop' | 'invoice' | 'amount' | 'balance' | 'date';
 interface WaView {
-  apiReady: boolean;
+  ready: boolean;
+  integratedNumber: string;
   pay: { name: string; lang: string; enabled: boolean; vars: PayValue[] };
-  otp: { name: string; lang: string; enabled: boolean; codeInButton: boolean };
+  otp: { widgetId: string; enabled: boolean };
   values: PayValue[];
 }
+interface WaTemplate { name: string; language: string; status: string; body: string; variables: number }
+type Result = { ok: boolean; error?: string; to?: string } | null;
 
 /** What each value is, and what it looks like in a real message, so the order is easy to get right. */
 const LABELS: Record<PayValue, [string, string]> = {
@@ -24,25 +27,40 @@ const LABELS: Record<PayValue, [string, string]> = {
 };
 
 /**
- * Super admin → Configuration → WhatsApp messages. Two templates leave the platform: the confirmation a customer
- * gets when a shop records their payment, and the sign-in code.
+ * Super admin → Configuration → WhatsApp (MSG91). Two things leave the platform on WhatsApp: the confirmation a
+ * customer gets when a shop records their payment, and the sign-in code.
  *
- * Only the template names, languages and variable order are set here. Meta will not deliver a template it has not
- * approved, and every WhatsApp Business account has its own, so these cannot be hard-coded. The access token and
- * phone number ID stay in the server's environment and never pass through this form.
+ * Both use the MSG91 auth key already saved under SMS, so no key is entered or shown here. The sender number and
+ * the templates are fetched from MSG91 rather than typed, which means a template that does not exist, or is not
+ * approved yet, cannot be chosen at all — and the number of variables comes from the template itself.
  */
 export function WhatsappTemplatesCard() {
   const q = useQuery({ queryKey: ['platform', 'whatsapp'], queryFn: () => api.get<WaView>('/platform/whatsapp') });
   const qc = useQueryClient();
   const toast = useToast();
-  const [f, setF] = useState<Omit<WaView, 'values' | 'apiReady'>>({
-    pay: { name: '', lang: 'en', enabled: false, vars: ['customer', 'shop', 'invoice', 'amount', 'balance'] },
-    otp: { name: '', lang: 'en_US', enabled: false, codeInButton: false },
+  const [f, setF] = useState<Omit<WaView, 'values' | 'ready'>>({
+    integratedNumber: '', pay: { name: '', lang: '', enabled: false, vars: [] }, otp: { widgetId: '', enabled: false },
   });
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [phone, setPhone] = useState('');
+  const [payTest, setPayTest] = useState<Result>(null);
+  const [otpPhone, setOtpPhone] = useState('');
+  const [otpTest, setOtpTest] = useState<Result>(null);
   const s = q.data;
-  useEffect(() => { if (s) setF({ pay: s.pay, otp: s.otp }); }, [s]);
+  useEffect(() => { if (s) setF({ integratedNumber: s.integratedNumber, pay: s.pay, otp: s.otp }); }, [s]);
 
+  const numbers = useQuery({
+    queryKey: ['platform', 'whatsapp', 'numbers'],
+    queryFn: () => api.get<{ ok: boolean; error?: string; numbers: string[] }>('/platform/whatsapp/numbers'),
+    enabled: !!s?.ready,
+  });
+  const templates = useQuery({
+    queryKey: ['platform', 'whatsapp', 'templates', f.integratedNumber],
+    queryFn: () => api.get<{ ok: boolean; error?: string; templates: WaTemplate[] }>(`/platform/whatsapp/templates?number=${encodeURIComponent(f.integratedNumber)}`),
+    enabled: !!s?.ready && !!f.integratedNumber,
+  });
+
+  const chosen = templates.data?.templates.find((t) => t.name === f.pay.name && t.language === f.pay.lang);
   const all = s?.values ?? (Object.keys(LABELS) as PayValue[]);
   const unused = all.filter((v) => !f.pay.vars.includes(v));
   const setVars = (vars: PayValue[]) => setF({ ...f, pay: { ...f.pay, vars } });
@@ -53,85 +71,148 @@ export function WhatsappTemplatesCard() {
     [v[i], v[j]] = [v[j]!, v[i]!];
     setVars(v);
   };
+  // The template itself says how many variables it takes, so a mismatch is caught before anything is sent.
+  const wrongCount = !!chosen && chosen.variables !== f.pay.vars.length;
 
   const save = async () => {
-    setBusy(true);
+    setBusy('save');
     try {
       await api.put('/platform/whatsapp', f);
       await qc.invalidateQueries({ queryKey: ['platform', 'whatsapp'] });
-      toast('success', 'WhatsApp templates saved', [f.pay.enabled ? 'Payment confirmation: on.' : 'Payment confirmation: off.', f.otp.enabled ? 'Sign-in code: on.' : 'Sign-in code: off.'].join(' '));
-    } catch (e) { toast('error', (e as Error).message); } finally { setBusy(false); }
+      toast('success', 'WhatsApp settings saved', [f.pay.enabled ? 'Payment confirmation: on.' : 'Payment confirmation: off.', f.otp.enabled ? 'Sign-in codes: on.' : 'Sign-in codes: off.'].join(' '));
+    } catch (e) { toast('error', (e as Error).message); } finally { setBusy(''); }
+  };
+  const runPayTest = async () => {
+    setBusy('pay'); setPayTest(null);
+    try { setPayTest(await api.post('/platform/whatsapp/test', { phone, name: f.pay.name, lang: f.pay.lang, vars: f.pay.vars })); }
+    catch (e) { setPayTest({ ok: false, error: (e as Error).message }); } finally { setBusy(''); }
+  };
+  const runOtpTest = async () => {
+    setBusy('otp'); setOtpTest(null);
+    try { setOtpTest(await api.post('/platform/whatsapp/otp-test', { phone: otpPhone })); }
+    catch (e) { setOtpTest({ ok: false, error: (e as Error).message }); } finally { setBusy(''); }
   };
 
-  // The template body as Meta will fill it in, so a wrong order shows up here rather than in a customer's chat.
-  const preview = f.pay.vars.map((v, i) => `{{${i + 1}}} = ${LABELS[v][1]}`).join('   ·   ');
+  const result = (r: Result, good: string) => r && (
+    <div className="small" style={{ color: r.ok ? 'var(--green-700, #15803d)' : 'var(--red-600)' }}>
+      {r.ok ? `${good}${r.to ? ` to ${r.to}` : ''}.` : `MSG91 said: ${r.error}`}
+    </div>
+  );
 
   return (
     <section className="card">
       <div className="card-header">
         <div className="row" style={{ gap: 14 }}>
           <span className="stat-icon tone-sage"><MessageCircle size={19} /></span>
-          <div><h3>WhatsApp messages</h3><p>The payment confirmation a customer gets, and the sign-in code. Each one is an approved WhatsApp template.</p></div>
+          <div><h3>WhatsApp (MSG91)</h3><p>The payment confirmation a customer gets, and sign-in codes on WhatsApp. Both use the MSG91 key saved under SMS.</p></div>
         </div>
-        {s && <Badge tone={s.pay.enabled || s.otp.enabled ? 'green' : !s.apiReady ? 'gray' : 'amber'}>
-          {!s.apiReady ? 'API not set up' : [s.pay.enabled && 'Payments on', s.otp.enabled && 'Sign-in on'].filter(Boolean).join(' · ') || 'Set up, switched off'}
+        {s && <Badge tone={s.pay.enabled || s.otp.enabled ? 'green' : !s.ready ? 'gray' : 'amber'}>
+          {!s.ready ? 'No MSG91 key' : [s.pay.enabled && 'Payments on', s.otp.enabled && 'Sign-in on'].filter(Boolean).join(' · ') || 'Set up, switched off'}
         </Badge>}
       </div>
       <div className="card-body stack" style={{ gap: 12 }}>
-        {s && !s.apiReady && (
-          <div className="small" style={{ color: 'var(--amber-700, #92400e)' }}>
-            The WhatsApp Business API is not configured on the server, so nothing can be sent yet. Set WHATSAPP_TOKEN and
-            WHATSAPP_PHONE_ID in the server’s environment first; the names and settings below can be filled in now and saved once it is.
-          </div>
-        )}
-        <div className="small muted">
-          Get each template approved in WhatsApp Manager → Account tools → Message templates, then paste its exact name here.
-          Meta rejects a template it has not approved, and the name is case-sensitive (lower case, digits and underscores).
+        {s && !s.ready && <div className="small" style={{ color: 'var(--red-600)' }}>Add the MSG91 auth key under SMS above. WhatsApp uses the same key, so there is nothing else to enter.</div>}
+
+        {/* ---- Sender ---- */}
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <Field label="WhatsApp number that sends" hint="Read from your MSG91 account">
+            <select className="select" style={{ width: 240 }} value={f.integratedNumber} disabled={!s?.ready}
+              onChange={(e) => setF({ ...f, integratedNumber: e.target.value, pay: { ...f.pay, name: '', lang: '' } })}>
+              <option value="">Choose a number…</option>
+              {f.integratedNumber && !(numbers.data?.numbers ?? []).includes(f.integratedNumber) && <option value={f.integratedNumber}>{f.integratedNumber} (saved)</option>}
+              {(numbers.data?.numbers ?? []).map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </Field>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={!s?.ready || numbers.isFetching} onClick={() => void numbers.refetch()}>
+            <RefreshCw size={14} /> {numbers.isFetching ? 'Loading…' : 'Reload'}
+          </button>
+          {numbers.data && !numbers.data.ok && <div className="small" style={{ color: 'var(--red-600)' }}>MSG91 said: {numbers.data.error}</div>}
+          {numbers.data?.ok && !numbers.data.numbers.length && <div className="small muted">MSG91 returned no WhatsApp numbers on this account.</div>}
         </div>
 
+        <div className="divider" />
+
+        {/* ---- Payment confirmation ---- */}
         <div className="small strong">Payment confirmation</div>
         <div className="small muted">Sent when a shop records a payment against an issued invoice, to the customer’s saved mobile number. A counter sale at the POS does not send one.</div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <Field label="Template name"><input className="input mono" style={{ width: 260, maxWidth: '100%' }} value={f.pay.name} onChange={(e) => setF({ ...f, pay: { ...f.pay, name: e.target.value.trim().toLowerCase() } })} placeholder="e.g. payment_received" /></Field>
-          <Field label="Language code"><input className="input mono" style={{ width: 120 }} value={f.pay.lang} onChange={(e) => setF({ ...f, pay: { ...f.pay, lang: e.target.value.trim() } })} placeholder="en" /></Field>
+          <Field label="Approved template" hint={templates.isFetching ? 'Loading from MSG91…' : 'Only approved templates are listed'}>
+            <select className="select" style={{ width: 320, maxWidth: '100%' }} disabled={!f.integratedNumber}
+              value={f.pay.name ? `${f.pay.name}|${f.pay.lang}` : ''}
+              onChange={(e) => { const [name, lang] = e.target.value.split('|'); setF({ ...f, pay: { ...f.pay, name: name ?? '', lang: lang ?? '' } }); }}>
+              <option value="">Choose a template…</option>
+              {f.pay.name && !chosen && <option value={`${f.pay.name}|${f.pay.lang}`}>{f.pay.name} ({f.pay.lang}) — saved, not in the list</option>}
+              {(templates.data?.templates ?? []).map((t) => <option key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language}){t.variables ? ` — ${t.variables} variable${t.variables > 1 ? 's' : ''}` : ''}</option>)}
+            </select>
+          </Field>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={!f.integratedNumber || templates.isFetching} onClick={() => void templates.refetch()}>
+            <RefreshCw size={14} /> Reload
+          </button>
         </div>
-        <div className="small strong">Which value goes into {'{{1}}'}, {'{{2}}'} … (drag-free: use the arrows)</div>
-        <div className="stack" style={{ gap: 6 }}>
-          {f.pay.vars.map((v, i) => (
-            <div key={v} className="row" style={{ gap: 8, alignItems: 'center' }}>
-              <span className="mono small" style={{ width: 44 }}>{`{{${i + 1}}}`}</span>
-              <span style={{ minWidth: 150 }}>{LABELS[v][0]}</span>
-              <span className="small muted" style={{ flex: 1 }}>{LABELS[v][1]}</span>
-              <button type="button" className="icon-btn" title="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={14} /></button>
-              <button type="button" className="icon-btn" title="Move down" disabled={i === f.pay.vars.length - 1} onClick={() => move(i, 1)}><ArrowDown size={14} /></button>
-              <button type="button" className="icon-btn" title="Remove" onClick={() => setVars(f.pay.vars.filter((x) => x !== v))}><X size={14} /></button>
+        {templates.data && !templates.data.ok && <div className="small" style={{ color: 'var(--red-600)' }}>MSG91 said: {templates.data.error}</div>}
+        {chosen?.body && <div className="small muted" style={{ whiteSpace: 'pre-wrap', background: 'var(--light-grey)', padding: '8px 10px', borderRadius: 8 }}>{chosen.body}</div>}
+
+        {!!f.pay.name && (
+          <>
+            <div className="small strong">Which value goes into {'{{1}}'}, {'{{2}}'} …</div>
+            <div className="stack" style={{ gap: 6 }}>
+              {f.pay.vars.map((v, i) => (
+                <div key={v} className="row" style={{ gap: 8, alignItems: 'center' }}>
+                  <span className="mono small" style={{ width: 44 }}>{`{{${i + 1}}}`}</span>
+                  <span style={{ minWidth: 150 }}>{LABELS[v][0]}</span>
+                  <span className="small muted" style={{ flex: 1 }}>{LABELS[v][1]}</span>
+                  <button type="button" className="icon-btn" title="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={14} /></button>
+                  <button type="button" className="icon-btn" title="Move down" disabled={i === f.pay.vars.length - 1} onClick={() => move(i, 1)}><ArrowDown size={14} /></button>
+                  <button type="button" className="icon-btn" title="Remove" onClick={() => setVars(f.pay.vars.filter((x) => x !== v))}><X size={14} /></button>
+                </div>
+              ))}
+              {unused.length > 0 && (
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                  {unused.map((v) => <button key={v} type="button" className="btn btn-secondary btn-sm" onClick={() => setVars([...f.pay.vars, v])}>+ {LABELS[v][0]}</button>)}
+                </div>
+              )}
             </div>
-          ))}
-          {!f.pay.vars.length && <div className="small muted">No values yet. Add the ones your template uses, in its order.</div>}
-          {unused.length > 0 && (
-            <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-              {unused.map((v) => <button key={v} type="button" className="btn btn-secondary btn-sm" onClick={() => setVars([...f.pay.vars, v])}>+ {LABELS[v][0]}</button>)}
+            {wrongCount && <div className="small" style={{ color: 'var(--red-600)' }}>This template takes {chosen!.variables} variable{chosen!.variables === 1 ? '' : 's'}, but {f.pay.vars.length} {f.pay.vars.length === 1 ? 'is' : 'are'} listed. MSG91 will refuse the message until they match.</div>}
+            <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              <Field label="Send a test to" hint="Your own number; the sample values are obvious">
+                <input className="input" style={{ width: 180 }} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98400 12345" />
+              </Field>
+              <button type="button" className="btn btn-secondary" disabled={!phone || !f.pay.name || busy === 'pay'} onClick={() => void runPayTest()}>
+                <Send size={15} /> {busy === 'pay' ? 'Sending…' : 'Send test'}
+              </button>
+              {result(payTest, 'Sent')}
             </div>
-          )}
-        </div>
-        {!!f.pay.vars.length && <div className="small muted mono">{preview}</div>}
+          </>
+        )}
         <Toggle checked={f.pay.enabled} onChange={(v) => setF({ ...f, pay: { ...f.pay, enabled: v } })} label="Send a WhatsApp confirmation when a payment is recorded" />
 
         <div className="divider" />
-        <div className="small strong">Sign-in code on WhatsApp</div>
+
+        {/* ---- Sign-in codes ---- */}
+        <div className="small strong">Sign-in codes on WhatsApp</div>
         <div className="small muted">
-          An authentication template, whose only body variable is the code. The sign-in page then offers “Send code on WhatsApp”
-          beside the SMS option. If the template has a one-tap copy button, switch on the button copy below, otherwise Meta refuses the send.
+          Your MSG91 OTP widget sends and checks the code; the channels it uses are set in MSG91 under Channels Configuration.
+          The sign-in page then offers “Send code on WhatsApp” beside the SMS option. Turn captcha validation and invisible OTP
+          off in the widget settings — MSG91 does not support either from a server.
         </div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <Field label="Template name"><input className="input mono" style={{ width: 260, maxWidth: '100%' }} value={f.otp.name} onChange={(e) => setF({ ...f, otp: { ...f.otp, name: e.target.value.trim().toLowerCase() } })} placeholder="e.g. login_code" /></Field>
-          <Field label="Language code"><input className="input mono" style={{ width: 120 }} value={f.otp.lang} onChange={(e) => setF({ ...f, otp: { ...f.otp, lang: e.target.value.trim() } })} placeholder="en_US" /></Field>
+          <Field label="Widget ID" hint="MSG91 → OTP → Widgets → Widget Summary">
+            <input className="input mono" style={{ width: 300, maxWidth: '100%' }} value={f.otp.widgetId}
+              onChange={(e) => setF({ ...f, otp: { ...f.otp, widgetId: e.target.value.trim() } })} placeholder="e.g. 366c67724656383631313031" />
+          </Field>
+          <Field label="Send a test code to">
+            <input className="input" style={{ width: 180 }} value={otpPhone} onChange={(e) => setOtpPhone(e.target.value)} placeholder="98400 12345" />
+          </Field>
+          <button type="button" className="btn btn-secondary" disabled={!otpPhone || !f.otp.widgetId || busy === 'otp'} onClick={() => void runOtpTest()}>
+            <Send size={15} /> {busy === 'otp' ? 'Sending…' : 'Send test code'}
+          </button>
+          {result(otpTest, 'Code sent')}
         </div>
-        <Toggle checked={f.otp.codeInButton} onChange={(v) => setF({ ...f, otp: { ...f.otp, codeInButton: v } })} label="The template has a one-tap copy button" />
+        <div className="small muted">Save the widget ID before testing — the test uses the saved one.</div>
         <Toggle checked={f.otp.enabled} onChange={(v) => setF({ ...f, otp: { ...f.otp, enabled: v } })} label="Offer sign-in codes on WhatsApp" />
 
         <div className="row">
-          <button className="btn btn-primary" disabled={busy} onClick={() => void save()}><Save size={15} /> {busy ? 'Saving…' : 'Save'}</button>
+          <button className="btn btn-primary" disabled={busy === 'save'} onClick={() => void save()}><Save size={15} /> {busy === 'save' ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
     </section>
