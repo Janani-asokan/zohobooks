@@ -13,8 +13,8 @@ interface WaView {
   otp: { widgetId: string; enabled: boolean };
   values: PayValue[];
 }
-interface WaTemplate { name: string; language: string; status: string; body: string; variables: number }
-type Result = { ok: boolean; error?: string; to?: string } | null;
+interface WaTemplate { name: string; language: string; status: string; body: string; variables: number; category: string }
+type Result = { ok: boolean; error?: string; to?: string; said?: string } | null;
 
 /** What each value is, and what it looks like in a real message, so the order is easy to get right. */
 const LABELS: Record<PayValue, [string, string]> = {
@@ -79,7 +79,11 @@ export function WhatsappTemplatesCard() {
     setVars(v);
   };
   // The template itself says how many variables it takes, so a mismatch is caught before anything is sent.
-  const wrongCount = !!chosen && chosen.variables !== f.pay.vars.length;
+  const wrongCount = !!chosen && !!chosen.body && chosen.variables !== f.pay.vars.length;
+  // WhatsApp will not deliver an authentication template as anything but a sign-in code, whatever MSG91 accepts.
+  const authTemplate = (chosen?.category === 'AUTHENTICATION') || /(^|_)(otp|auth|authentication)(_|$)/i.test(f.pay.name);
+  // MSG91 does not always return the template's text; without it the variable count cannot be checked here.
+  const bodyUnknown = !!f.pay.name && !!chosen && !chosen.body;
 
   const save = async () => {
     setBusy('save');
@@ -100,9 +104,12 @@ export function WhatsappTemplatesCard() {
     catch (e) { setOtpTest({ ok: false, error: (e as Error).message }); } finally { setBusy(''); }
   };
 
+  // MSG91 queues the message and answers at once, so a success here means it accepted the request — not that
+  // WhatsApp delivered anything. Saying "sent" would have the super admin hunting the phone for a message that
+  // WhatsApp refused further down the line.
   const result = (r: Result, good: string) => r && (
     <div className="small" style={{ color: r.ok ? 'var(--green-700, #15803d)' : 'var(--red-600)' }}>
-      {r.ok ? `${good}${r.to ? ` to ${r.to}` : ''}.` : `MSG91 said: ${r.error}`}
+      {r.ok ? `${good}${r.to ? ` for ${r.to}` : ''}${r.said ? ` — “${r.said}”` : ''}. If nothing arrives, WhatsApp refused it after MSG91 accepted it: check the template's category and its variable count.` : `MSG91 said: ${r.error}`}
     </div>
   );
 
@@ -205,6 +212,12 @@ export function WhatsappTemplatesCard() {
                 </div>
               )}
             </div>
+            {authTemplate && <div className="small" style={{ color: 'var(--red-600)' }}>
+              This looks like an authentication template. WhatsApp only lets those carry a sign-in code, and they need a copy-code button,
+              so it will never be delivered as a payment confirmation. Create a Utility template in MSG91 for this — the sign-in code
+              below is the only thing an authentication template is for.
+            </div>}
+            {bodyUnknown && <div className="small muted">MSG91 did not return this template’s text, so the number of variables can’t be checked here. Match it to the template in MSG91 yourself.</div>}
             {wrongCount && <div className="small" style={{ color: 'var(--red-600)' }}>This template takes {chosen!.variables} variable{chosen!.variables === 1 ? '' : 's'}, but {f.pay.vars.length} {f.pay.vars.length === 1 ? 'is' : 'are'} listed. MSG91 will refuse the message until they match.</div>}
             <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
               <Field label="Send a test to" hint="Your own number; the sample values are obvious">
@@ -213,7 +226,7 @@ export function WhatsappTemplatesCard() {
               <button type="button" className="btn btn-secondary" disabled={!phone || !f.pay.name || busy === 'pay'} onClick={() => void runPayTest()}>
                 <Send size={15} /> {busy === 'pay' ? 'Sending…' : 'Send test'}
               </button>
-              {result(payTest, 'Sent')}
+              {result(payTest, 'MSG91 accepted it')}
             </div>
           </>
         )}
@@ -239,7 +252,7 @@ export function WhatsappTemplatesCard() {
           <button type="button" className="btn btn-secondary" disabled={!otpPhone || !f.otp.widgetId || busy === 'otp'} onClick={() => void runOtpTest()}>
             <Send size={15} /> {busy === 'otp' ? 'Sending…' : 'Send test code'}
           </button>
-          {result(otpTest, 'Code sent')}
+          {result(otpTest, 'MSG91 accepted the code')}
         </div>
         <Toggle checked={f.otp.enabled} onChange={(v) => setF({ ...f, otp: { ...f.otp, enabled: v } })} label="Offer sign-in codes on WhatsApp" />
 

@@ -353,7 +353,10 @@ platformRouter.post('/whatsapp/test', h(async (req, res) => {
   const to = waDigits(b.phone);
   if (!to) throw badRequest('Enter the mobile number to send the test to');
   const sample: Record<string, string> = { customer: 'Ravi Kumar', shop: 'Corpus360 test', invoice: 'TEST-0001', amount: '\u20b92,398.00', balance: '\u20b90.00', date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) };
-  try { await sendWaTemplate(to, b.name, b.lang, b.vars.map((v) => sample[v] ?? ''), 'wa_test', b.number.replace(/\D/g, '')); res.json({ ok: true, to }); }
+  // MSG91 only queues the message here; WhatsApp can still refuse to deliver it afterwards (a template in the
+  // wrong category, a number that has never messaged the business, a variable count that does not match). So the
+  // reply says what MSG91 answered rather than claiming the customer received anything.
+  try { const said = await sendWaTemplate(to, b.name, b.lang, b.vars.map((v) => sample[v] ?? ''), 'wa_test', b.number.replace(/\D/g, '')); res.json({ ok: true, to, said: typeof said.message === 'string' ? said.message : '' }); }
   catch (e) { res.json({ ok: false, error: (e as Error).message }); }
 }));
 

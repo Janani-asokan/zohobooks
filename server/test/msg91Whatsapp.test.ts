@@ -41,7 +41,7 @@ const post = (a: ReturnType<typeof agent>, url: string, body: object) => a.post(
 
 const TEMPLATES = {
   data: [
-    { template_name: 'payment_received', language: 'en', status: 'approved', components: [{ type: 'BODY', text: 'Hi {{1}}, we received {{2}} for invoice {{3}}.' }] },
+    { template_name: 'payment_received', language: 'en', status: 'approved', category: 'UTILITY', components: [{ type: 'BODY', text: 'Hi {{1}}, we received {{2}} for invoice {{3}}.' }] },
     { template_name: 'not_approved_yet', language: 'en', status: 'pending', components: [{ type: 'BODY', text: 'Hello {{1}}' }] },
   ],
 };
@@ -134,12 +134,29 @@ describe('MSG91 answering with a redirect', () => {
   });
 });
 
+describe('what a test really proves', () => {
+  it('reports the category, so an authentication template can be spotted before it is chosen', async () => {
+    const a = await admin();
+    stubMsg91(() => json({ data: [{ template_name: 'corpus_360_authentication_otp', language: 'en', status: 'approved', category: 'AUTHENTICATION', components: [{ type: 'BODY', text: 'Your code is {{1}}' }] }] }));
+    const r = await a.get('/api/platform/whatsapp/templates?number=919000011111');
+    expect(r.body.templates[0].category).toBe('AUTHENTICATION');
+  });
+
+  it('passes back what MSG91 answered, because accepting a message is not delivering it', async () => {
+    const a = await admin();
+    stubMsg91(() => json({ type: 'success', message: 'queued for delivery' }));
+    const r = await a.post('/api/platform/whatsapp/test').send({ phone: '6383495030', name: 'payment_received', lang: 'en', vars: ['customer'], number: '919000011111' });
+    expect(r.body.ok).toBe(true);
+    expect(r.body.said).toBe('queued for delivery');
+  });
+});
+
 describe('testing before saving', () => {
   it('tests the widget ID typed into the form, not the saved one', async () => {
     const a = await admin();
     await query("UPDATE platform_config SET wa = jsonb_set(wa, '{otp,widgetId}', '\"\"') WHERE id = 1");
     const calls = stubMsg91(() => json({ type: 'success', message: 'OTP sent successfully', reqId: 'req-form-1' }));
-    const r = await post(a, '/api/platform/whatsapp/otp-test', { phone: '6383495030', widgetId: 'typed123widget' });
+    const r = await a.post('/api/platform/whatsapp/otp-test').send({ phone: '6383495030', widgetId: 'typed123widget' });
     expect(r.body.ok, JSON.stringify(r.body)).toBe(true);
     expect(calls.find((c) => c.url.endsWith('/sendOtp'))!.body.widgetId).toBe('typed123widget');
     await query(`UPDATE platform_config SET wa = jsonb_set(wa, '{otp,widgetId}', '"366c67724656383631313031"') WHERE id = 1`);
@@ -148,7 +165,7 @@ describe('testing before saving', () => {
   it('tests the sender number typed into the form, not the saved one', async () => {
     const a = await admin();
     const calls = stubMsg91(() => json({ type: 'success', message: 'queued' }));
-    const r = await post(a, '/api/platform/whatsapp/test', { phone: '6383495030', name: 'payment_received', lang: 'en', vars: ['customer'], number: '918888877777' });
+    const r = await a.post('/api/platform/whatsapp/test').send({ phone: '6383495030', name: 'payment_received', lang: 'en', vars: ['customer'], number: '918888877777' });
     expect(r.body.ok, JSON.stringify(r.body)).toBe(true);
     expect(calls.find((c) => c.url.includes('bulk'))!.body.integrated_number).toBe('918888877777');
   });

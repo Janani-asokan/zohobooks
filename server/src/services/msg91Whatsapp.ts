@@ -138,7 +138,7 @@ function collectNumbers(v: unknown, out: string[] = []): string[] {
   return [...new Set(out)];
 }
 
-export interface WaTemplate { name: string; language: string; status: string; body: string; variables: number }
+export interface WaTemplate { name: string; language: string; status: string; body: string; variables: number; category: string }
 
 /** The templates approved for a number, so the super admin picks one rather than typing its name. */
 export async function fetchWaTemplates(number: string): Promise<WaTemplate[]> {
@@ -158,7 +158,10 @@ function collectTemplates(v: unknown, out: WaTemplate[] = []): WaTemplate[] {
     const language = typeof o.language === 'string' ? o.language : typeof o.template_language === 'string' ? o.template_language : o.language?.code ?? '';
     if (name && language) {
       const text = templateBody(o);
-      out.push({ name, language, status: String(o.status ?? o.template_status ?? '').toLowerCase(), body: text, variables: countVars(text) });
+      // WhatsApp's own category. An AUTHENTICATION template may only carry a sign-in code and needs a copy-code
+      // button, so it can never serve as a payment confirmation; the card warns rather than letting it be chosen.
+      const category = String(o.category ?? o.template_category ?? o.type ?? '').toUpperCase();
+      out.push({ name, language, status: String(o.status ?? o.template_status ?? '').toLowerCase(), body: text, variables: countVars(text), category });
     } else {
       for (const x of Object.values(o)) collectTemplates(x, out);
     }
@@ -189,7 +192,7 @@ export interface PaymentFacts { customer: string; shop: string; invoice: string;
  * Sends an approved template to one number. `to_and_components` groups recipients with the values for them; we
  * always send a single group of one, because each confirmation carries that customer's own figures.
  */
-export async function sendWaTemplate(to: string, name: string, lang: string, values: string[], feature = 'wa_template', from?: string) {
+export async function sendWaTemplate(to: string, name: string, lang: string, values: string[], feature = 'wa_template', from?: string): Promise<Record<string, any>> {
   const key = await need();
   // `from` overrides the saved sender, so a test can prove a number before it is saved.
   const sender = from || (await waSettings()).integratedNumber;
