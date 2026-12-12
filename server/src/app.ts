@@ -177,7 +177,20 @@ export function createApp() {
     }));
     // A missing download must not fall through to the web page (it would save the page as an .exe).
     app.get('/downloads/*', (_req, res) => { res.status(404).type('text/plain').send('This download is not ready yet. Please try again in a few minutes.'); });
-    app.get('*', (_req, res) => res.sendFile(index));
+    /*
+     * A request for a file that the build did not produce must say so, not quietly hand back the web page. Serving
+     * index.html with a 200 is worse than a 404: the caller cannot tell the file is missing. It is how /favicon.ico,
+     * /robots.txt and /sitemap.xml each came to answer crawlers with an HTML page, which left a stale icon in search
+     * results and no sitemap at all. It would do the same to a search engine's verification file.
+     *
+     * Only names that end in a known file extension are treated this way; every other path is a page of the app
+     * (/pricing, /policies/privacy-policy, /app/sales/invoices) and still gets index.html so the router can route it.
+     */
+    const STATIC_FILE = /\.(ico|txt|xml|json|webmanifest|png|jpe?g|gif|webp|avif|svg|js|mjs|css|map|woff2?|ttf|otf|eot|pdf|csv|xlsx?|zip|apk|aab|exe|dmg|wasm)$/i;
+    app.get('*', (req, res) => {
+      if (STATIC_FILE.test(req.path)) { res.status(404).type('text/plain').send('Not found'); return; }
+      res.sendFile(index);
+    });
   }
   app.use(errorHandler);
   return app;

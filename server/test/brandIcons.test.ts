@@ -86,3 +86,30 @@ describe('what crawlers ask for by name', () => {
     for (const s of slugs) expect(xml, s).toContain(`/policies/${s}</loc>`);
   });
 });
+
+/*
+ * The rule that stops all of the above going wrong again: a missing file must 404, not quietly answer with the web
+ * page. This is the regex the server uses, kept honest here so the two cannot drift apart.
+ */
+describe('a missing file answers 404, not the web page', () => {
+  const STATIC_FILE = /\.(ico|txt|xml|json|webmanifest|png|jpe?g|gif|webp|avif|svg|js|mjs|css|map|woff2?|ttf|otf|eot|pdf|csv|xlsx?|zip|apk|aab|exe|dmg|wasm)$/i;
+
+  it('treats the names crawlers and browsers ask for as files', () => {
+    for (const p of ['/favicon.ico', '/robots.txt', '/sitemap.xml', '/manifest.webmanifest', '/icon-192.png',
+      '/google1a2b3c4d5e6f.html'.replace('.html', '.txt'), '/assets/index-abc123.js', '/apple-touch-icon.png'])
+      expect(STATIC_FILE.test(p), p).toBe(true);
+  });
+
+  it('still hands every page of the app to the router', () => {
+    for (const p of ['/', '/pricing', '/policies', '/policies/privacy-policy', '/app/sales/invoices',
+      '/app/attendance', '/login', '/share/abc123', '/invoices/42/print', '/super-admin'])
+      expect(STATIC_FILE.test(p), p).toBe(false);
+  });
+
+  it('matches the rule the server actually ships', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../src/app.ts'), 'utf8');
+    const m = /const STATIC_FILE = (\/.+\/i);/.exec(src);
+    expect(m, 'STATIC_FILE not found in app.ts').not.toBeNull();
+    expect(m![1]).toBe(STATIC_FILE.toString());
+  });
+});
