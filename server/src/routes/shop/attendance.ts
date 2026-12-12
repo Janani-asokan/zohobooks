@@ -333,17 +333,28 @@ attendanceRouter.delete('/attendance/kiosks/:id', T(async (db, req, c) => {
 
 /* ---------- Staff thumbs (links between a person and the scanner) ---------- */
 
+/**
+ * Registering a finger is something everyone does for themselves, so none of these endpoints asks for a
+ * permission to act on your own record: anyone signed in can see, add and remove their own fingers. Touching
+ * somebody else's — or seeing the whole shop's list — still needs attendance.manage, so nobody can enrol a
+ * finger in another person's name or read who else has registered.
+ */
+const selfOnly = (c: UserCtx, userId: string) => {
+  if (!canManage(c) && userId !== c.id) throw forbidden('You can register only your own finger. Ask the owner to register someone else’s.');
+};
+
 attendanceRouter.get('/attendance/thumbs', T(async (db, _req, c) => {
-  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const mine = !canManage(c);
   return (await many(db, `SELECT t.id, t.user_id, u.name, t.scanner_id, t.finger, t.template IS NOT NULL AS has_template, t.created_at
-      FROM attendance_thumbs t JOIN users u ON u.id = t.user_id WHERE t.shop_id = $1 AND t.removed_at IS NULL ORDER BY u.name, t.created_at`, [c.shopId]))
+      FROM attendance_thumbs t JOIN users u ON u.id = t.user_id
+      WHERE t.shop_id = $1 AND t.removed_at IS NULL AND ($2::uuid IS NULL OR t.user_id = $2) ORDER BY u.name, t.created_at`, [c.shopId, mine ? c.id : null]))
     .map((t) => ({ id: t.id, userId: t.user_id, name: t.name, scannerId: t.scanner_id, finger: t.finger, hasTemplate: t.has_template, createdAt: t.created_at }));
 }));
 
 /** Links a staff member to the ID their finger has in the scanner (scanners that recognise the finger themselves). */
 attendanceRouter.post('/attendance/thumbs', T(async (db, req, c) => {
-  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
   const b = parse(z.object({ userId: z.string().uuid(), scannerId: z.string().trim().regex(/^[A-Za-z0-9_-]{1,40}$/, 'The scanner ID is letters and numbers, as the scanner shows it'), finger: z.string().trim().max(30).default('') }), req.body);
+  selfOnly(c, b.userId);
   const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [c.shopId, b.userId]);
   if (!u) throw notFound('Staff member');
   const taken = await one(db, 'SELECT u.name FROM attendance_thumbs t JOIN users u ON u.id = t.user_id WHERE t.shop_id = $1 AND t.scanner_id = $2 AND t.removed_at IS NULL', [c.shopId, b.scannerId]);
@@ -354,8 +365,8 @@ attendanceRouter.post('/attendance/thumbs', T(async (db, req, c) => {
 }));
 
 attendanceRouter.delete('/attendance/thumbs/:id', T(async (db, req, c) => {
-  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
-  const r = await db.query('UPDATE attendance_thumbs SET removed_at = now(), template = NULL WHERE shop_id = $1 AND id = $2 AND removed_at IS NULL', [c.shopId, req.params.id]);
+  const r = await db.query(`UPDATE attendance_thumbs SET removed_at = now(), template = NULL
+      WHERE shop_id = $1 AND id = $2 AND removed_at IS NULL AND ($3::uuid IS NULL OR user_id = $3)`, [c.shopId, req.params.id, canManage(c) ? null : c.id]);
   if (!r.rowCount) throw notFound('Thumb');
   await audit(db, req, c.shopId, 'delete', 'attendance_thumb', req.params.id, {});
   return { ok: true };
@@ -363,8 +374,8 @@ attendanceRouter.delete('/attendance/thumbs/:id', T(async (db, req, c) => {
 
 /** A 6-digit code, valid 15 minutes, to enrol this person's finger on the kiosk itself (scanners that need it). */
 attendanceRouter.post('/attendance/thumbs/enrol-code', T(async (db, req, c) => {
-  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
   const b = parse(z.object({ userId: z.string().uuid(), finger: z.string().trim().max(30).default('') }), req.body);
+  selfOnly(c, b.userId);
   const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [c.shopId, b.userId]);
   if (!u) throw notFound('Staff member');
   return { code: await newEnrolCode(db, c.shopId, u.id, b.finger), name: u.name, minutes: 15 };

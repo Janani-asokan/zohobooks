@@ -13,8 +13,84 @@ type Staff = { id: string; name: string; role: string; active: boolean };
 type SmsSet = { on: boolean; to: string; available: boolean; sendsTo: string };
 const ago = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Never');
 
-/** Attendance → Thumb scanner: kiosks (tablet / PC with the USB scanner), whose thumb is whose, and punch SMS. */
-export function ThumbScanner() {
+/**
+ * Attendance → Thumb scanner. Everyone gets this tab, because registering a finger is something each person does
+ * for themselves. Whoever manages attendance sees the whole thing — kiosks, the shop's register of fingers and the
+ * punch SMS switch — and everybody else sees their own fingers and can add or remove them.
+ */
+export function ThumbScanner({ canManage }: { canManage: boolean }) {
+  return canManage ? <ScannerAdmin /> : <MyFinger />;
+}
+
+/** Register my own finger: the one thing every signed-in person can do here, whatever their role. */
+function MyFinger() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { me } = useAuth();
+  const myId = me?.kind === 'user' ? me.user.id : '';
+  const myName = me?.kind === 'user' ? me.user.name : '';
+  const thumbs = useQuery({ queryKey: ['attendance', 'thumbs'], queryFn: () => api.get<Thumb[]>('/shop/attendance/thumbs') });
+  const [add, setAdd] = useState<{ scannerId: string; finger: string; mode: 'id' | 'kiosk' } | null>(null);
+  const [code, setCode] = useState<{ code: string; name: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const refresh = () => qc.invalidateQueries({ queryKey: ['attendance'] });
+  const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } catch (e) { toast('error', e instanceof ApiError ? e.message : (e as Error).message); } finally { setBusy(false); } };
+  const save = () => run(async () => {
+    if (!add) return;
+    if (add.mode === 'kiosk') {
+      const r = await api.post<{ code: string; name: string }>('/shop/attendance/thumbs/enrol-code', { userId: myId, finger: add.finger });
+      setAdd(null); setCode(r);
+    } else {
+      await api.post('/shop/attendance/thumbs', { userId: myId, scannerId: add.scannerId, finger: add.finger });
+      setAdd(null); toast('success', 'Your finger is registered'); await refresh();
+    }
+  });
+  return (
+    <div className="stack" style={{ gap: 16 }}>
+      <section className="card card-body">
+        <div className="row between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div><h3 style={{ margin: 0 }}><Fingerprint size={18} /> My fingerprint</h3>
+            <p className="small muted" style={{ margin: '4px 0 0' }}>Register your finger once and you can punch in and out at the shop’s thumb scanner — no phone, no password. You can add up to a few fingers and remove them yourself.</p></div>
+          <button className="btn btn-primary btn-sm" disabled={!myId} onClick={() => setAdd({ scannerId: '', finger: 'Right thumb', mode: 'kiosk' })}><Plus size={15} /> Register my finger</button>
+        </div>
+        {thumbs.data?.length ? (
+          <div className="table-wrap" style={{ marginTop: 10 }}>
+            <table className="table"><thead><tr><th>Finger</th><th>Where it is stored</th><th /></tr></thead>
+              <tbody>{thumbs.data.map((t) => (
+                <tr key={t.id}><td className="strong">{t.finger || 'Thumb'}</td><td className="mono">{t.hasTemplate ? 'Stored on kiosk' : t.scannerId}</td>
+                  <td className="num"><button className="icon-btn" title="Remove" disabled={busy} onClick={() => void run(async () => { await api.del(`/shop/attendance/thumbs/${t.id}`); await refresh(); toast('info', 'Finger removed'); })}><Trash2 size={15} /></button></td></tr>
+              ))}</tbody></table>
+          </div>
+        ) : <EmptyState icon={Fingerprint} title="No finger registered yet" text="Register a finger to punch in at the shop’s thumb scanner." />}
+      </section>
+
+      <Modal open={!!add} onClose={() => setAdd(null)} title="Register my finger"
+        footer={<><button className="btn btn-secondary" onClick={() => setAdd(null)}>Cancel</button><button className="btn btn-primary" disabled={busy || (add?.mode === 'id' && !add.scannerId.trim())} onClick={save}>{busy && <Loader2 size={15} className="spin" />} {add?.mode === 'kiosk' ? 'Get my code' : 'Link my finger'}</button></>}>
+        {add && (
+          <div className="stack" style={{ gap: 12 }}>
+            <Field label="Finger"><select className="select" value={add.finger} onChange={(e) => setAdd({ ...add, finger: e.target.value })}>{['Right thumb', 'Left thumb', 'Right index', 'Left index'].map((f) => <option key={f}>{f}</option>)}</select></Field>
+            <div className="segmented">
+              <button type="button" className={add.mode === 'kiosk' ? 'active' : ''} onClick={() => setAdd({ ...add, mode: 'kiosk' })}>Register on the kiosk</button>
+              <button type="button" className={add.mode === 'id' ? 'active' : ''} onClick={() => setAdd({ ...add, mode: 'id' })}>I have the scanner’s ID</button>
+            </div>
+            {add.mode === 'id'
+              ? <Field label="Scanner ID" hint="The number your scanner gave this finger when you saved it on the scanner"><input className="input mono" value={add.scannerId} onChange={(e) => setAdd({ ...add, scannerId: e.target.value.trim() })} placeholder="e.g. 7" /></Field>
+              : <p className="small muted" style={{ margin: 0 }}>You’ll get a 6-digit code. At the kiosk tap <strong>Register a thumb</strong>, type the code, then place your finger on the scanner.</p>}
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={!!code} onClose={() => { setCode(null); void refresh(); }} title={`Your code${myName ? `, ${myName}` : ''}`} subtitle="Valid for 15 minutes, once."
+        footer={<button className="btn btn-primary" onClick={() => { setCode(null); void refresh(); }}>Done</button>}>
+        <div style={{ fontSize: 40, fontWeight: 700, letterSpacing: 10, textAlign: 'center', padding: 10 }} className="mono">{code?.code}</div>
+        <p className="small muted">At the kiosk: tap <strong>Register a thumb</strong> → type this code → place your finger on the scanner.</p>
+      </Modal>
+    </div>
+  );
+}
+
+/** Kiosks (tablet / PC with the USB scanner), the shop's register of fingers, and the punch SMS switch. */
+function ScannerAdmin() {
   const qc = useQueryClient();
   const toast = useToast();
   const { me } = useAuth();

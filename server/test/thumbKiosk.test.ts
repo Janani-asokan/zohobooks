@@ -186,3 +186,48 @@ describe('punch SMS to the owner', () => {
     expect(r.status).not.toBe(403);
   });
 });
+
+/*
+ * Registering a finger is each person's own business: everyone signed in can see, add and remove their own,
+ * whatever their role, because otherwise a shop's staff cannot get onto the scanner without the owner at their
+ * elbow. What stays behind attendance.manage is everybody else: another person's finger, and the shop-wide list.
+ */
+describe('anyone can register their own finger', () => {
+  it('sales staff enrol, list and remove their own finger without the attendance permission', async () => {
+    const sales = await login('sales@shop.com', 'sales123');
+    const salesId = (await query("SELECT id FROM users WHERE email = 'sales@shop.com'"))[0].id;
+    const code = await sales.post('/api/shop/attendance/thumbs/enrol-code').send({ userId: salesId, finger: 'Left index' });
+    expect(code.status, JSON.stringify(code.body)).toBe(200);
+    expect(code.body.code).toMatch(/^\d{6}$/);
+
+    const link = await sales.post('/api/shop/attendance/thumbs').send({ userId: salesId, scannerId: '31', finger: 'Left index' });
+    expect(link.status, JSON.stringify(link.body)).toBe(200);
+
+    const list = await sales.get('/api/shop/attendance/thumbs');
+    expect(list.status).toBe(200);
+    expect(list.body.every((t: { userId: string }) => t.userId === salesId)).toBe(true);
+    expect(list.body.some((t: { scannerId: string }) => t.scannerId === '31')).toBe(true);
+
+    expect((await sales.del(`/api/shop/attendance/thumbs/${link.body.id}`)).status).toBe(200);
+  });
+
+  it('but not someone else’s finger, and not the whole shop’s list', async () => {
+    const sales = await login('sales@shop.com', 'sales123');
+    const managerId = (await query("SELECT id FROM users WHERE email = 'manager@shop.com'"))[0].id;
+    const mine = (await sales.get('/api/shop/attendance/thumbs')).body.length;
+
+    const forOther = await sales.post('/api/shop/attendance/thumbs').send({ userId: managerId, scannerId: '77' });
+    expect(forOther.status).toBe(403);
+    expect(forOther.body.error).toMatch(/only your own finger/i);
+    expect((await sales.post('/api/shop/attendance/thumbs/enrol-code').send({ userId: managerId })).status).toBe(403);
+
+    // The owner has more fingers on file than the one person's list sales staff are shown.
+    const owner = await login('owner@shop.com', 'owner123');
+    expect((await owner.get('/api/shop/attendance/thumbs')).body.length).toBeGreaterThan(mine);
+
+    // A finger that is not theirs cannot be removed either.
+    const otherId = (await owner.post('/api/shop/attendance/thumbs').send({ userId: managerId, scannerId: '78' })).body.id;
+    expect((await sales.del(`/api/shop/attendance/thumbs/${otherId}`)).status).toBe(404);
+    expect((await owner.del(`/api/shop/attendance/thumbs/${otherId}`)).status).toBe(200);
+  });
+});

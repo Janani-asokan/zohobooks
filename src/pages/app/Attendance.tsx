@@ -42,7 +42,10 @@ export default function Attendance() {
     ['me', 'Check in'],
     ...(approver ? [['team', d!.canManage ? 'Team today' : 'My team']] as Array<[Tab, string]> : []),
     ['summary', 'Attendance summary'], ['leave', 'Leave tracker'], ['holidays', 'Holidays'],
-    ...(d?.canManage ? [['shifts', 'Shifts & setup'], ['thumb', 'Thumb scanner']] as Array<[Tab, string]> : []),
+    ...(d?.canManage ? [['shifts', 'Shifts & setup']] as Array<[Tab, string]> : []),
+    // Registering a finger is each person's own business, so this tab is there for everyone. It shows the
+    // whole scanner setup to whoever manages attendance, and just your own fingers to everybody else.
+    ['thumb', d?.canManage ? 'Thumb scanner' : 'My fingerprint'],
   ];
   const asked = params.get('tab') ?? 'me';
   const want = (LEGACY[asked] ?? asked) as Tab;
@@ -56,14 +59,15 @@ export default function Attendance() {
           {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => go(k)}>{l}</button>)}
         </div>
       )}
-      {/* Registering a thumb and the team board sit behind one permission. Without it the tabs simply were not
-          there, which reads as a broken page: say which role is signed in, in which business, and what to do. */}
+      {/* The team board and the shop's setup sit behind one permission. Without it the tabs simply were not there,
+          which reads as a broken page: say which role is signed in, in which business, and what to do. */}
       {d && !d.canManage && (
         <div className="card card-body hr-why" style={{ marginBottom: 16 }}>
-          <strong>Registering thumbs and the team board aren’t shown for your role.</strong>
+          <strong>You can check in and register your own finger. The whole shop’s attendance isn’t shown for your role.</strong>
           <p className="small muted" style={{ margin: '6px 0 0' }}>
-            You are signed in as <strong>{d.role}</strong> in <strong>{d.business || 'this business'}</strong>, and the
-            “Shifts &amp; setup” and “Thumb scanner” tabs need the <strong>Staff attendance</strong> permission.
+            You are signed in as <strong>{d.role}</strong> in <strong>{d.business || 'this business'}</strong>. Checking
+            in, your own summary, leave, holidays and <strong>My fingerprint</strong> are all yours to use. Everyone
+            else’s check-ins and the “Shifts &amp; setup” tab need the <strong>Staff attendance</strong> permission.
             {' '}An Owner always has it — if you own another business, switch to it with the business name at the top of
             the page. Otherwise this business’s owner can tick <strong>Staff attendance</strong> for your role under{' '}
             <strong>Settings → Users &amp; roles → Roles &amp; permissions</strong>.
@@ -77,7 +81,7 @@ export default function Attendance() {
         : tab === 'leave' ? <LeaveTracker canManage={d.canManage} goTab={go} />
         : tab === 'holidays' ? <Holidays canManage={d.canManage} />
         : tab === 'shifts' ? <ShiftsSetup places={<Places />} />
-        : <ThumbScanner />}
+        : <ThumbScanner canManage={d.canManage} />}
     </div>
   );
 }
