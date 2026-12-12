@@ -103,3 +103,6 @@
 .hr-register td:first-child, .hr-register th:first-child { min-width: 170px; }
 .hr-register th:nth-child(-n+6), .hr-register td:nth-child(-n+6) { white-space: nowrap; }
 .hr-register td:first-child { white-space: normal; }
+
+/* Why a tab isn't there. An amber note, not an error: nothing is broken, the role just doesn't carry it. */
+.hr-why { border-left: 4px solid var(--amber-400, #f0b429); background: var(--amber-50, #fffaf0); }

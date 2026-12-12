@@ -55,6 +55,9 @@ attendanceRouter.get('/attendance/me', T(async (db, req, c) => {
   const b = await homeBranch(db, c.shopId, c.id);
   return {
     level: lvl, needs: needs(lvl), canManage: canManage(c), day: today(),
+    // Said out loud so a manager who cannot see the register and the team board is told why, and in which
+    // business: the permission comes from the role held in the business being worked in, not the home one.
+    role: c.role, business: (await one(db, 'SELECT name FROM shops WHERE id = $1', [c.shopId]))?.name ?? '',
     reportees: Number((await one(db, 'SELECT count(*)::int AS n FROM attendance_staff WHERE shop_id = $1 AND manager_id = $2', [c.shopId, c.id]))!.n),
     state: marks.length && marks[marks.length - 1]!.kind === 'in' ? 'in' : 'out', marks,
     branch: b && { id: b.id, name: b.name, located: b.geo_lat !== null, radiusM: b.geo_radius_m },

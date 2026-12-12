@@ -21,6 +21,7 @@ interface Me {
   level: 'manual' | 'face' | 'biometric'; needs: { selfie: boolean; biometric: boolean }; canManage: boolean; reportees: number; day: string; state: 'in' | 'out'; marks: MarkRow[];
   branch: { id: string; name: string; located: boolean; radiusM: number } | null;
   devices: Array<{ id: string; credentialId: string; label: string; createdAt: string; lastUsedAt: string | null }>;
+  role: string; business: string;
 }
 const METHOD: Record<MarkRow['method'], string> = { biometric: 'Fingerprint', selfie: 'Selfie', location: 'Location', manual: 'By hand', thumb: 'Thumb scanner', rd: 'Fingerprint scanner' };
 
@@ -53,6 +54,20 @@ export default function Attendance() {
       {d && (
         <div className="tabs hr-tabs" role="tablist" style={{ marginBottom: 16 }}>
           {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => go(k)}>{l}</button>)}
+        </div>
+      )}
+      {/* Registering a thumb and the team board sit behind one permission. Without it the tabs simply were not
+          there, which reads as a broken page: say which role is signed in, in which business, and what to do. */}
+      {d && !d.canManage && (
+        <div className="card card-body hr-why" style={{ marginBottom: 16 }}>
+          <strong>Registering thumbs and the team board aren’t shown for your role.</strong>
+          <p className="small muted" style={{ margin: '6px 0 0' }}>
+            You are signed in as <strong>{d.role}</strong> in <strong>{d.business || 'this business'}</strong>, and the
+            “Shifts &amp; setup” and “Thumb scanner” tabs need the <strong>Staff attendance</strong> permission.
+            {' '}An Owner always has it — if you own another business, switch to it with the business name at the top of
+            the page. Otherwise this business’s owner can tick <strong>Staff attendance</strong> for your role under{' '}
+            <strong>Settings → Users &amp; roles → Roles &amp; permissions</strong>.
+          </p>
         </div>
       )}
       {!d ? <div className="skeleton" style={{ height: 240 }} />
