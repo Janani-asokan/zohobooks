@@ -91,12 +91,12 @@ export function WhatsappTemplatesCard() {
   };
   const runPayTest = async () => {
     setBusy('pay'); setPayTest(null);
-    try { setPayTest(await api.post('/platform/whatsapp/test', { phone, name: f.pay.name, lang: f.pay.lang, vars: f.pay.vars })); }
+    try { setPayTest(await api.post('/platform/whatsapp/test', { phone, name: f.pay.name, lang: f.pay.lang, vars: f.pay.vars, number: f.integratedNumber })); }
     catch (e) { setPayTest({ ok: false, error: (e as Error).message }); } finally { setBusy(''); }
   };
   const runOtpTest = async () => {
     setBusy('otp'); setOtpTest(null);
-    try { setOtpTest(await api.post('/platform/whatsapp/otp-test', { phone: otpPhone })); }
+    try { setOtpTest(await api.post('/platform/whatsapp/otp-test', { phone: otpPhone, widgetId: f.otp.widgetId })); }
     catch (e) { setOtpTest({ ok: false, error: (e as Error).message }); } finally { setBusy(''); }
   };
 
@@ -241,7 +241,6 @@ export function WhatsappTemplatesCard() {
           </button>
           {result(otpTest, 'Code sent')}
         </div>
-        <div className="small muted">Save the widget ID before testing — the test uses the saved one.</div>
         <Toggle checked={f.otp.enabled} onChange={(v) => setF({ ...f, otp: { ...f.otp, enabled: v } })} label="Offer sign-in codes on WhatsApp" />
 
         <div className="row">

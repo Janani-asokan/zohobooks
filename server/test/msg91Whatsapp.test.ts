@@ -134,6 +134,26 @@ describe('MSG91 answering with a redirect', () => {
   });
 });
 
+describe('testing before saving', () => {
+  it('tests the widget ID typed into the form, not the saved one', async () => {
+    const a = await admin();
+    await query("UPDATE platform_config SET wa = jsonb_set(wa, '{otp,widgetId}', '\"\"') WHERE id = 1");
+    const calls = stubMsg91(() => json({ type: 'success', message: 'OTP sent successfully', reqId: 'req-form-1' }));
+    const r = await post(a, '/api/platform/whatsapp/otp-test', { phone: '6383495030', widgetId: 'typed123widget' });
+    expect(r.body.ok, JSON.stringify(r.body)).toBe(true);
+    expect(calls.find((c) => c.url.endsWith('/sendOtp'))!.body.widgetId).toBe('typed123widget');
+    await query(`UPDATE platform_config SET wa = jsonb_set(wa, '{otp,widgetId}', '"366c67724656383631313031"') WHERE id = 1`);
+  });
+
+  it('tests the sender number typed into the form, not the saved one', async () => {
+    const a = await admin();
+    const calls = stubMsg91(() => json({ type: 'success', message: 'queued' }));
+    const r = await post(a, '/api/platform/whatsapp/test', { phone: '6383495030', name: 'payment_received', lang: 'en', vars: ['customer'], number: '918888877777' });
+    expect(r.body.ok, JSON.stringify(r.body)).toBe(true);
+    expect(calls.find((c) => c.url.includes('bulk'))!.body.integrated_number).toBe('918888877777');
+  });
+});
+
 describe('payment confirmation', () => {
   const issueInvoice = async (owner: any) => {
     const customers = (await owner.get('/api/shop/customers')).body;

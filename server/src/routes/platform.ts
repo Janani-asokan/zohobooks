@@ -349,20 +349,21 @@ platformRouter.put('/whatsapp', h(async (req, res) => {
 
 /** Sends the chosen payment template to one number, with obvious sample values, before it is switched on. */
 platformRouter.post('/whatsapp/test', h(async (req, res) => {
-  const b = parse(z.object({ phone: z.string().trim().max(20), name: z.string().trim().max(512), lang: z.string().trim().max(10), vars: z.array(z.enum(PAY_VALUES)).max(10) }), req.body);
+  const b = parse(z.object({ phone: z.string().trim().max(20), name: z.string().trim().max(512), lang: z.string().trim().max(10), vars: z.array(z.enum(PAY_VALUES)).max(10), number: z.string().trim().max(20).default('') }), req.body);
   const to = waDigits(b.phone);
   if (!to) throw badRequest('Enter the mobile number to send the test to');
   const sample: Record<string, string> = { customer: 'Ravi Kumar', shop: 'Corpus360 test', invoice: 'TEST-0001', amount: '\u20b92,398.00', balance: '\u20b90.00', date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) };
-  try { await sendWaTemplate(to, b.name, b.lang, b.vars.map((v) => sample[v] ?? ''), 'wa_test'); res.json({ ok: true, to }); }
+  try { await sendWaTemplate(to, b.name, b.lang, b.vars.map((v) => sample[v] ?? ''), 'wa_test', b.number.replace(/\D/g, '')); res.json({ ok: true, to }); }
   catch (e) { res.json({ ok: false, error: (e as Error).message }); }
 }));
 
 /** Sends a real sign-in code through the widget, so the channel is proved before anyone depends on it. */
 platformRouter.post('/whatsapp/otp-test', h(async (req, res) => {
-  const { phone } = parse(z.object({ phone: z.string().trim().max(20) }), req.body);
-  const to = waDigits(phone);
+  // The widget ID comes from the form, not the saved settings: the test exists to prove an ID before it is saved.
+  const b = parse(z.object({ phone: z.string().trim().max(20), widgetId: z.string().trim().max(64).regex(/^[A-Za-z0-9]*$/, 'The widget ID is letters and digits only').default('') }), req.body);
+  const to = waDigits(b.phone);
   if (!to) throw badRequest('Enter the mobile number to send the code to');
-  try { const reqId = await widgetSendOtp(to); res.json({ ok: true, to, reqId }); }
+  try { const reqId = await widgetSendOtp(to, b.widgetId); res.json({ ok: true, to, reqId }); }
   catch (e) { res.json({ ok: false, error: (e as Error).message }); }
 }));
 

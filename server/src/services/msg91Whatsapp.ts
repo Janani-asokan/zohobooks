@@ -189,15 +189,16 @@ export interface PaymentFacts { customer: string; shop: string; invoice: string;
  * Sends an approved template to one number. `to_and_components` groups recipients with the values for them; we
  * always send a single group of one, because each confirmation carries that customer's own figures.
  */
-export async function sendWaTemplate(to: string, name: string, lang: string, values: string[], feature = 'wa_template') {
+export async function sendWaTemplate(to: string, name: string, lang: string, values: string[], feature = 'wa_template', from?: string) {
   const key = await need();
-  const s = await waSettings();
-  if (!s.integratedNumber) throw new HttpError(501, 'No WhatsApp sender number is chosen.', 'not_configured');
+  // `from` overrides the saved sender, so a test can prove a number before it is saved.
+  const sender = from || (await waSettings()).integratedNumber;
+  if (!sender) throw new HttpError(501, 'No WhatsApp sender number is chosen.', 'not_configured');
   const components = Object.fromEntries(values.map((value, i) => [`body_${i + 1}`, { type: 'text', value }]));
   return msg91Json(feature, `${WA_BASE}/whatsapp-outbound-message/bulk`, {
     method: 'POST',
     body: JSON.stringify({
-      integrated_number: s.integratedNumber,
+      integrated_number: sender,
       content_type: 'template',
       payload: {
         messaging_product: 'whatsapp',
@@ -246,13 +247,18 @@ export async function notifyPaymentOnWhatsapp(
 
 /* ---------- Sign-in codes through the OTP widget ---------- */
 
-/** Sends a code to a mobile number. Returns MSG91's reqId, which every later call needs. */
-export async function widgetSendOtp(identifier: string): Promise<string> {
+/**
+ * Sends a code to a mobile number. Returns MSG91's reqId, which every later call needs.
+ *
+ * `widgetId` overrides the saved one, which is how the super admin tests a widget before saving it: the point of
+ * the test is to find out whether the ID is right, so insisting it be saved first would be the wrong way round.
+ */
+export async function widgetSendOtp(identifier: string, widgetId?: string): Promise<string> {
   const key = await need();
-  const s = await waSettings();
-  if (!s.otp?.widgetId) throw new HttpError(501, 'No OTP widget is configured.', 'not_configured');
+  const id = widgetId || (await waSettings()).otp?.widgetId;
+  if (!id) throw new HttpError(501, 'No OTP widget is configured.', 'not_configured');
   const body = (await msg91Json('widget_send', `${WIDGET_BASE}/sendOtp`, {
-    method: 'POST', body: JSON.stringify({ widgetId: s.otp.widgetId, identifier }),
+    method: 'POST', body: JSON.stringify({ widgetId: id, identifier }),
   }, key)) as Record<string, any>;
   const reqId = String(body.reqId ?? body.data?.reqId ?? body.message ?? '');
   if (!reqId) throw new HttpError(502, 'MSG91 accepted the request but sent no reqId back.', 'msg91_error');
