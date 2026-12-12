@@ -145,7 +145,7 @@ function Devices({ me, canBio, hasKey }: { me: Me; canBio: boolean | null; hasKe
   );
 }
 
-/** Says whether a fingerprint scanner (Mantra MFS110 and the like) is plugged into this computer. */
+/** Says whether a fingerprint scanner (Mantra MFS100 / MFS110 and the like) is plugged into this computer. */
 function RdDeviceLine() {
   const [dev, setDev] = useState<RdDevice | null | undefined>(undefined);
   useEffect(() => { void rdAvailable().then(setDev); }, []);
@@ -227,7 +227,7 @@ function CheckModal({ me, canBio, onClose }: { me: Me; canBio: boolean; onClose:
 }
 
 /**
- * A UIDAI registered fingerprint scanner (Mantra MFS110 and the like) plugged into this computer. It is offered when
+ * A UIDAI registered fingerprint scanner (Mantra MFS100 / MFS110 and the like) plugged into this computer. It is offered when
  * one is found, and takes the place of the device's own fingerprint or face unlock on PCs that have none.
  */
 function RdStep({ scan, onScan, needed }: { scan: RdCapture | null; onScan: (c: RdCapture) => void; needed: boolean }) {
