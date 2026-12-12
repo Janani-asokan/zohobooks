@@ -19,7 +19,7 @@ import { computeTotals } from '../../../../shared/calc';
 import { formatInvoiceNumber, fyLabel, invoiceCounterKey } from '../../../../shared/fy';
 import { EMAIL_RE, GSTIN_RE, gstinMatchesState, isInterState } from '../../../../shared/gst';
 import { parseCsv, toCsv } from '../../../../shared/csv';
-import { T } from './ctx';
+import { afterCommit, T } from './ctx';
 import { notifyPaymentOnWhatsapp } from '../../services/msg91Whatsapp';
 import { MOBILE_RULE, isValidMobileOrEmpty, normalizeMobile } from '../../../../shared/phone';
 
@@ -471,16 +471,12 @@ salesRouter.delete(
 salesRouter.post(
   '/invoices/:id/payments',
   perm('payments.write'),
-  // Not T(): the customer's WhatsApp confirmation has to go out after the transaction commits, so a message is
-  // never sent for a payment that was rolled back, and a WhatsApp outage can never fail a recorded payment.
-  h(async (req, res) => {
-    const c = userCtx(req);
-    const out = await withTenant(c.shopId, async (db) => {
-      const pay = await recordPayment(db, req, c.shopId, req.params.id!, parse(paymentInput, req.body));
-      return { inv: await getInvoice(db, c.shopId, req.params.id!), paid: Number(pay.amount) + Number(pay.tds_amount) };
-    });
-    void notifyPaymentOnWhatsapp(c.shopId, out.inv, out.paid);
-    res.json(out.inv);
+  T(async (db, req, c) => {
+    const pay = await recordPayment(db, req, c.shopId, req.params.id!, parse(paymentInput, req.body));
+    const inv = await getInvoice(db, c.shopId, req.params.id!);
+    const paid = Number(pay.amount) + Number(pay.tds_amount);
+    afterCommit(req, () => notifyPaymentOnWhatsapp(c.shopId, inv, paid));
+    return inv;
   }),
 );
 salesRouter.delete(
@@ -764,12 +760,19 @@ salesRouter.post(
         left -= amount;
         if (amount > 0) await recordPayment(db, req, c.shopId, inv.id, { date: today, amount, tdsAmount: 0, mode: p.mode, reference: p.reference, notes: 'POS · split' });
       }
-      return { invoice: await getInvoice(db, c.shopId, inv.id), change: 0 };
+      const invoice = await getInvoice(db, c.shopId, inv.id);
+      afterCommit(req, () => notifyPaymentOnWhatsapp(c.shopId, invoice, paid));
+      return { invoice, change: 0 };
     }
     // Offline: the cash was already taken at the counter, so the bill is settled as it was.
     if (!offline && b.mode === 'Cash' && b.tendered !== undefined && b.tendered < inv.total) throw badRequest('Cash tendered is less than the bill total');
     await recordPayment(db, req, c.shopId, inv.id, { date: today, amount: inv.total, tdsAmount: 0, mode: b.mode, reference: b.reference, notes: 'POS' });
-    return { invoice: await getInvoice(db, c.shopId, inv.id), change: b.mode === 'Cash' && b.tendered ? Math.max(0, b.tendered - inv.total) : 0 };
+    const invoice = await getInvoice(db, c.shopId, inv.id);
+    // A counter sale is paid in full as it is rung up, so the customer gets the same confirmation as a payment
+    // against an invoice — but only when the bill has a saved customer with a mobile number. A bill repeated by
+    // an offline device under the same clientRef returns above, so a retried send never confirms twice.
+    afterCommit(req, () => notifyPaymentOnWhatsapp(c.shopId, invoice, invoice.total));
+    return { invoice, change: b.mode === 'Cash' && b.tendered ? Math.max(0, b.tendered - inv.total) : 0 };
   }),
 );
 

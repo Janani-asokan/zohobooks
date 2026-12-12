@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, MessageCircle, RefreshCw, Save, Send, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, MessageCircle, Pencil, RefreshCw, Save, Send, X } from 'lucide-react';
 import { api } from '@/api/client';
 import { Badge, Field, Toggle } from '@/components/ui';
 import { useToast } from '@/context/ToastContext';
@@ -45,6 +45,10 @@ export function WhatsappTemplatesCard() {
   const [phone, setPhone] = useState('');
   const [payTest, setPayTest] = useState<Result>(null);
   const [otpPhone, setOtpPhone] = useState('');
+  // MSG91's own lists are a convenience, not the source of truth. If the account cannot read them — the lookup is
+  // a different permission from sending, and it answers differently per account — the sender and the template can
+  // be typed in exactly as MSG91 shows them, and everything else works the same.
+  const [manual, setManual] = useState(false);
   const [otpTest, setOtpTest] = useState<Result>(null);
   const s = q.data;
   useEffect(() => { if (s) setF({ integratedNumber: s.integratedNumber, pay: s.pay, otp: s.otp }); }, [s]);
@@ -61,6 +65,9 @@ export function WhatsappTemplatesCard() {
   });
 
   const chosen = templates.data?.templates.find((t) => t.name === f.pay.name && t.language === f.pay.lang);
+  // Typing them in is offered as soon as a lookup fails, so a refused list never blocks the whole feature.
+  const lookupFailed = (numbers.data && !numbers.data.ok) || (templates.data && !templates.data.ok) || numbers.isError || templates.isError;
+  const byHand = manual || !!lookupFailed;
   const all = s?.values ?? (Object.keys(LABELS) as PayValue[]);
   const unused = all.filter((v) => !f.pay.vars.includes(v));
   const setVars = (vars: PayValue[]) => setF({ ...f, pay: { ...f.pay, vars } });
@@ -115,41 +122,67 @@ export function WhatsappTemplatesCard() {
 
         {/* ---- Sender ---- */}
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <Field label="WhatsApp number that sends" hint="Read from your MSG91 account">
-            <select className="select" style={{ width: 240 }} value={f.integratedNumber} disabled={!s?.ready}
-              onChange={(e) => setF({ ...f, integratedNumber: e.target.value, pay: { ...f.pay, name: '', lang: '' } })}>
-              <option value="">Choose a number…</option>
-              {f.integratedNumber && !(numbers.data?.numbers ?? []).includes(f.integratedNumber) && <option value={f.integratedNumber}>{f.integratedNumber} (saved)</option>}
-              {(numbers.data?.numbers ?? []).map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
+          <Field label="WhatsApp number that sends" hint={byHand ? 'With the country code, e.g. 919840012345' : 'Read from your MSG91 account'}>
+            {byHand ? (
+              <input className="input mono" style={{ width: 240 }} value={f.integratedNumber} disabled={!s?.ready} placeholder="919840012345"
+                onChange={(e) => setF({ ...f, integratedNumber: e.target.value.replace(/\D/g, '') })} />
+            ) : (
+              <select className="select" style={{ width: 240 }} value={f.integratedNumber} disabled={!s?.ready}
+                onChange={(e) => setF({ ...f, integratedNumber: e.target.value, pay: { ...f.pay, name: '', lang: '' } })}>
+                <option value="">Choose a number…</option>
+                {f.integratedNumber && !(numbers.data?.numbers ?? []).includes(f.integratedNumber) && <option value={f.integratedNumber}>{f.integratedNumber} (saved)</option>}
+                {(numbers.data?.numbers ?? []).map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            )}
           </Field>
-          <button type="button" className="btn btn-secondary btn-sm" disabled={!s?.ready || numbers.isFetching} onClick={() => void numbers.refetch()}>
-            <RefreshCw size={14} /> {numbers.isFetching ? 'Loading…' : 'Reload'}
+          {!byHand && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={!s?.ready || numbers.isFetching} onClick={() => void numbers.refetch()}>
+              <RefreshCw size={14} /> {numbers.isFetching ? 'Loading…' : 'Reload'}
+            </button>
+          )}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setManual(!byHand); if (byHand) { void numbers.refetch(); void templates.refetch(); } }}>
+            <Pencil size={14} /> {byHand ? 'Read them from MSG91 instead' : 'Type them in instead'}
           </button>
-          {numbers.data && !numbers.data.ok && <div className="small" style={{ color: 'var(--red-600)' }}>MSG91 said: {numbers.data.error}</div>}
-          {numbers.data?.ok && !numbers.data.numbers.length && <div className="small muted">MSG91 returned no WhatsApp numbers on this account.</div>}
         </div>
+        {numbers.data && !numbers.data.ok && <div className="small" style={{ color: 'var(--red-600)' }}>MSG91 would not list the numbers: {numbers.data.error}</div>}
+        {numbers.data?.ok && !numbers.data.numbers.length && !byHand && <div className="small muted">MSG91 returned no WhatsApp numbers on this account.</div>}
+        {byHand && <div className="small muted">Copy the sender and the template name from MSG91 → WhatsApp. Sending does not depend on these lists, so a test will still go out.</div>}
 
         <div className="divider" />
 
         {/* ---- Payment confirmation ---- */}
         <div className="small strong">Payment confirmation</div>
-        <div className="small muted">Sent when a shop records a payment against an issued invoice, to the customer’s saved mobile number. A counter sale at the POS does not send one.</div>
+        <div className="small muted">Sent to the customer’s saved mobile number when a shop records a payment against an issued invoice, and when a counter sale is rung up at the POS. A walk-in bill with no customer saved against it sends nothing, because there is no number to send to.</div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <Field label="Approved template" hint={templates.isFetching ? 'Loading from MSG91…' : 'Only approved templates are listed'}>
-            <select className="select" style={{ width: 320, maxWidth: '100%' }} disabled={!f.integratedNumber}
-              value={f.pay.name ? `${f.pay.name}|${f.pay.lang}` : ''}
-              onChange={(e) => { const [name, lang] = e.target.value.split('|'); setF({ ...f, pay: { ...f.pay, name: name ?? '', lang: lang ?? '' } }); }}>
-              <option value="">Choose a template…</option>
-              {f.pay.name && !chosen && <option value={`${f.pay.name}|${f.pay.lang}`}>{f.pay.name} ({f.pay.lang}) — saved, not in the list</option>}
-              {(templates.data?.templates ?? []).map((t) => <option key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language}){t.variables ? ` — ${t.variables} variable${t.variables > 1 ? 's' : ''}` : ''}</option>)}
-            </select>
-          </Field>
-          <button type="button" className="btn btn-secondary btn-sm" disabled={!f.integratedNumber || templates.isFetching} onClick={() => void templates.refetch()}>
-            <RefreshCw size={14} /> Reload
-          </button>
+          {byHand ? (
+            <>
+              <Field label="Template name" hint="Exactly as MSG91 shows it">
+                <input className="input mono" style={{ width: 260, maxWidth: '100%' }} value={f.pay.name} placeholder="payment_confirmation"
+                  onChange={(e) => setF({ ...f, pay: { ...f.pay, name: e.target.value.trim() } })} />
+              </Field>
+              <Field label="Language" hint="The template's own code">
+                <input className="input mono" style={{ width: 110 }} value={f.pay.lang} placeholder="en"
+                  onChange={(e) => setF({ ...f, pay: { ...f.pay, lang: e.target.value.trim() } })} />
+              </Field>
+            </>
+          ) : (
+            <>
+              <Field label="Approved template" hint={templates.isFetching ? 'Loading from MSG91…' : 'Only approved templates are listed'}>
+                <select className="select" style={{ width: 320, maxWidth: '100%' }} disabled={!f.integratedNumber}
+                  value={f.pay.name ? `${f.pay.name}|${f.pay.lang}` : ''}
+                  onChange={(e) => { const [name, lang] = e.target.value.split('|'); setF({ ...f, pay: { ...f.pay, name: name ?? '', lang: lang ?? '' } }); }}>
+                  <option value="">Choose a template…</option>
+                  {f.pay.name && !chosen && <option value={`${f.pay.name}|${f.pay.lang}`}>{f.pay.name} ({f.pay.lang}) — saved, not in the list</option>}
+                  {(templates.data?.templates ?? []).map((t) => <option key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language}){t.variables ? ` — ${t.variables} variable${t.variables > 1 ? 's' : ''}` : ''}</option>)}
+                </select>
+              </Field>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={!f.integratedNumber || templates.isFetching} onClick={() => void templates.refetch()}>
+                <RefreshCw size={14} /> Reload
+              </button>
+            </>
+          )}
         </div>
-        {templates.data && !templates.data.ok && <div className="small" style={{ color: 'var(--red-600)' }}>MSG91 said: {templates.data.error}</div>}
+        {templates.data && !templates.data.ok && !byHand && <div className="small" style={{ color: 'var(--red-600)' }}>MSG91 said: {templates.data.error}</div>}
         {chosen?.body && <div className="small muted" style={{ whiteSpace: 'pre-wrap', background: 'var(--light-grey)', padding: '8px 10px', borderRadius: 8 }}>{chosen.body}</div>}
 
         {!!f.pay.name && (

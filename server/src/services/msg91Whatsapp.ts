@@ -73,17 +73,41 @@ export async function otpWidgetOn() {
 /**
  * Sends a request and decides whether it worked from the body, not the status code. MSG91 answers 200 with
  * `{"type":"error","message":"Invalid OTP"}` for most failures, so `res.ok` means nothing here.
+ *
+ * It also answers some paths with a redirect once the key has been accepted — a missing trailing slash, served by
+ * the gateway in front of the API. fetch follows a redirect only when it carries a Location header, and this one
+ * does not always, so the redirect is followed here instead of being reported as a failure.
  */
 async function msg91Json(feature: string, url: string, init: RequestInit, key: string) {
-  const res = await trackedFetch('msg91', feature, url, {
-    ...init,
-    headers: { authkey: key, accept: 'application/json', 'content-type': 'application/json', ...(init.headers ?? {}) },
-    signal: AbortSignal.timeout(20_000),
-  });
-  const body = (await res.json().catch(() => null)) as { type?: string; message?: unknown; data?: unknown; hasError?: boolean } | null;
-  const message = typeof body?.message === 'string' ? body.message : '';
-  const failed = !res.ok || body?.type === 'error' || body?.hasError === true || (!body && !res.ok);
-  if (failed) throw new HttpError(502, message || `MSG91 refused the request (HTTP ${res.status}).`, 'msg91_error');
+  const send = (u: string) =>
+    trackedFetch('msg91', feature, u, {
+      ...init,
+      headers: { authkey: key, accept: 'application/json', 'content-type': 'application/json', ...(init.headers ?? {}) },
+      signal: AbortSignal.timeout(20_000),
+    });
+
+  let res = await send(url);
+  if (res.status >= 300 && res.status < 400) {
+    const [path, qs] = url.split('?');
+    const where = res.headers.get('location') || (path!.endsWith('/') ? '' : `${path}/${qs ? `?${qs}` : ''}`);
+    if (where) res = await send(new URL(where, url).toString());
+  }
+
+  const text = await res.text().catch(() => '');
+  let body: Record<string, any> | null = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+
+  // MSG91 names the reason differently per product: `message` on the widget, `errors` on WhatsApp. When it sends
+  // neither — an HTML error page from the gateway, say — the status and the first of the reply go in instead, so
+  // the super admin sees what actually came back rather than a number on its own.
+  const said = [body?.message, body?.errors, body?.error]
+    .map((v) => (typeof v === 'string' ? v : v ? JSON.stringify(v) : ''))
+    .find(Boolean);
+  const failed = !res.ok || body?.type === 'error' || body?.hasError === true;
+  if (failed) {
+    const detail = said || (text ? text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : '');
+    throw new HttpError(502, `MSG91 refused the request (HTTP ${res.status}).${detail ? ` It said: ${detail}` : ''}`, 'msg91_error');
+  }
   return body ?? {};
 }
 

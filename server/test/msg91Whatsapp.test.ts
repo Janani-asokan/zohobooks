@@ -108,6 +108,32 @@ describe('super admin settings', () => {
   });
 });
 
+describe('MSG91 answering with a redirect', () => {
+  it('follows a 308 that carries no Location, which is how the gateway asks for the trailing slash', async () => {
+    const a = await admin();
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: any) => {
+      const u = String(url);
+      seen.push(u);
+      if (u.includes('whatsapp-activation') && !u.includes('activation/')) return new Response('', { status: 308 });
+      return json({ data: [{ number: '919000011111' }] });
+    }));
+    const r = await a.get('/api/platform/whatsapp/numbers');
+    expect(r.status).toBe(200);
+    expect(r.body.ok, JSON.stringify(r.body)).toBe(true);
+    expect(seen[1]).toContain('whatsapp-activation/');
+    expect(r.body.numbers).toContain('919000011111');
+  });
+
+  it('reports what MSG91 actually said when a call fails, not just the status', async () => {
+    const a = await admin();
+    vi.stubGlobal('fetch', vi.fn(async () => json({ status: 'fail', hasError: true, errors: 'Unauthorized' }, 401)));
+    const r = await a.get('/api/platform/whatsapp/numbers');
+    expect(r.body.ok).toBe(false);
+    expect(r.body.error).toContain('Unauthorized');
+  });
+});
+
 describe('payment confirmation', () => {
   const issueInvoice = async (owner: any) => {
     const customers = (await owner.get('/api/shop/customers')).body;
@@ -139,6 +165,32 @@ describe('payment confirmation', () => {
     // vars were saved as customer, amount, invoice.
     expect(group.components.body_2.value).toContain('₹');
     expect(group.components.body_3.value).toBe(inv.number);
+  });
+
+  it('sends one for a counter sale at the POS, which is paid in full as it is rung up', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const customers = (await owner.get('/api/shop/customers')).body;
+    const withPhone = customers.find((c: any) => c.phone);
+    const item = (await owner.get('/api/shop/items')).body[0];
+    const calls = stubMsg91(() => json({ type: 'success', message: 'queued' }));
+    const sale = await owner.post('/api/shop/pos/sale').send({ customerId: withPhone.id, lines: [{ itemId: item.id, qty: 1 }], withGst: true, mode: 'Cash', tendered: 100000, reference: '' });
+    expect(sale.status, JSON.stringify(sale.body)).toBe(200);
+    await new Promise((r) => setTimeout(r, 150));
+
+    const sent = calls.find((c) => c.url.includes('whatsapp-outbound-message/bulk'));
+    expect(sent, 'a counter sale should confirm too').toBeTruthy();
+    const group = sent!.body.payload.template.to_and_components[0];
+    expect(group.components.body_3.value).toBe(sale.body.invoice.number);
+  });
+
+  it('sends nothing for a walk-in counter sale, because there is no customer to send to', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const item = (await owner.get('/api/shop/items')).body[0];
+    const calls = stubMsg91(() => json({ type: 'success', message: 'queued' }));
+    const sale = await owner.post('/api/shop/pos/sale').send({ customerId: null, lines: [{ itemId: item.id, qty: 1 }], withGst: true, mode: 'Cash', tendered: 100000, reference: '' });
+    expect(sale.status, JSON.stringify(sale.body)).toBe(200);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(calls.find((c) => c.url.includes('whatsapp-outbound-message/bulk'))).toBeFalsy();
   });
 
   it('keeps the payment when MSG91 refuses the message, including a 200 that carries an error', async () => {
