@@ -54,3 +54,35 @@ describe('the brand icon', () => {
     expect(m.icons.some((i: { purpose?: string }) => i.purpose === 'maskable')).toBe(true);
   });
 });
+
+/*
+ * robots.txt and sitemap.xml have the same failure mode as favicon.ico: if the file is not there, the request falls
+ * through to the single-page app and the crawler is handed an HTML page with a 200. These keep them real, and keep
+ * the sitemap in step with the policy pages (regenerate with: node scripts/build-sitemap.mjs).
+ */
+describe('what crawlers ask for by name', () => {
+  it('robots.txt is a real robots file that keeps private pages out of search', () => {
+    const txt = read('robots.txt').toString();
+    expect(txt).not.toMatch(/<html/i);
+    expect(txt).toMatch(/^User-agent: \*/m);
+    for (const p of ['/app/', '/super-admin/', '/share/', '/api/']) expect(txt).toContain(`Disallow: ${p}`);
+    expect(txt).toMatch(/^Sitemap: https:\/\/corpus360lite\.com\/sitemap\.xml$/m);
+  });
+
+  it('sitemap.xml is real XML listing the public pages', () => {
+    const xml = read('sitemap.xml').toString();
+    expect(xml.startsWith('<?xml')).toBe(true);
+    for (const loc of ['https://corpus360lite.com/', 'https://corpus360lite.com/pricing', 'https://corpus360lite.com/policies'])
+      expect(xml).toContain(`<loc>${loc}</loc>`);
+    // Nothing private may be advertised to crawlers.
+    for (const bad of ['/app/', '/super-admin', '/share/', '/invoices/']) expect(xml).not.toContain(bad);
+  });
+
+  it('lists every policy page, so a new policy cannot be left out of the sitemap', () => {
+    const docs = fs.readFileSync(path.join(__dirname, '../../src/pages/policyDocs.ts'), 'utf8');
+    const slugs = [...docs.matchAll(/"slug":\s*"([a-z0-9-]+)"/g)].map((m) => m[1]);
+    expect(slugs.length).toBeGreaterThan(5);
+    const xml = read('sitemap.xml').toString();
+    for (const s of slugs) expect(xml, s).toContain(`/policies/${s}</loc>`);
+  });
+});

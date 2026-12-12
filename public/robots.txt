@@ -1,0 +1,13 @@
+# Corpus360 Lite
+User-agent: *
+Allow: /
+Disallow: /app/
+Disallow: /super-admin/
+Disallow: /share/
+Disallow: /invoices/
+Disallow: /kiosk
+Disallow: /scanner-check
+Disallow: /reset-password
+Disallow: /api/
+
+Sitemap: https://corpus360lite.com/sitemap.xml
