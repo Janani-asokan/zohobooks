@@ -163,3 +163,35 @@ describe('hours worked', () => {
     expect(s.u).toMatchObject({ daysPresent: 3, minutes: 615 });
   });
 });
+
+/*
+ * The roles matrix is what an owner ticks under Settings -> Users & roles, and what scripts/grant-attendance.sql
+ * writes for an owner who cannot reach that page. A row there REPLACES the role's built-in defaults, so the test
+ * writes the defaults plus the one permission, exactly as both of those do.
+ */
+describe('granting Staff attendance through the roles matrix', () => {
+  it('opens the register and the team board to a role that had neither', async () => {
+    const shopId = (await query("SELECT shop_id FROM users WHERE email = 'sales@shop.com'"))[0].shop_id;
+    await query("DELETE FROM role_permissions WHERE shop_id = $1 AND role = 'Sales Staff'", [shopId]);
+
+    const before = await (await login('sales@shop.com', 'sales123')).get('/api/shop/attendance/me');
+    expect(before.body.canManage).toBe(false);
+    expect((await (await login('sales@shop.com', 'sales123')).get('/api/shop/attendance/team')).status).toBe(403);
+
+    await query(`INSERT INTO role_permissions (shop_id, role, permissions) VALUES ($1, 'Sales Staff', $2)
+      ON CONFLICT (shop_id, role) DO UPDATE SET permissions = excluded.permissions`,
+      [shopId, ['sales.write', 'payments.write', 'customers.write', 'attendance.manage']]);
+
+    const sales = await login('sales@shop.com', 'sales123');
+    const after = await sales.get('/api/shop/attendance/me');
+    expect(after.body.canManage).toBe(true);
+    // The whole-shop views the tabs are built from now answer for them.
+    expect((await sales.get('/api/shop/attendance/team')).status).toBe(200);
+    expect((await sales.get('/api/shop/attendance/kiosks')).status).toBe(200);
+    expect((await sales.get(`/api/shop/attendance/summary/all?from=${after.body.day}&to=${after.body.day}`)).status).toBe(200);
+    // And the permissions it already had are untouched.
+    expect(after.body.role).toBe('Sales Staff');
+
+    await query("DELETE FROM role_permissions WHERE shop_id = $1 AND role = 'Sales Staff'", [shopId]);
+  });
+});
