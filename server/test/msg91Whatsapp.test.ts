@@ -151,6 +151,55 @@ describe('what a test really proves', () => {
   });
 });
 
+describe('sign-in codes sent on a template instead of the widget', () => {
+  const useTemplate = () => query(`UPDATE platform_config SET wa = jsonb_set(wa, '{otp}', '{"widgetId":"366c67724656383631313031","enabled":true,"mode":"template","template":{"name":"login_code","lang":"en"}}') WHERE id = 1`);
+  const useWidget = () => query(`UPDATE platform_config SET wa = jsonb_set(wa, '{otp}', '{"widgetId":"366c67724656383631313031","enabled":true,"mode":"widget","retryChannel":""}') WHERE id = 1`);
+
+  it('sends the code on the template and signs in with it, without the widget', async () => {
+    await useTemplate();
+    await query('DELETE FROM login_otps');
+    const calls = stubMsg91(() => json({ type: 'success', message: 'queued' }));
+    const a = agent();
+    const sent = await post(a, '/api/auth/otp/send', { phone: '9840012345', channel: 'whatsapp' });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    expect(sent.body.channel).toBe('whatsapp');
+
+    // The widget was not called at all; the template carries the code as its only variable.
+    expect(calls.some((c) => c.url.includes('/widget/'))).toBe(false);
+    const out = calls.find((c) => c.url.includes('whatsapp-outbound-message/bulk'))!;
+    const group = out.body.payload.template.to_and_components[0];
+    expect(out.body.payload.template.name).toBe('login_code');
+    expect(group.to[0]).toBe('919840012345');
+    const code = group.components.body_1.value;
+    expect(code).toMatch(/^\d{6}$/);
+
+    // The code itself is never stored, only a salted hash of it.
+    const [row] = await query('SELECT code_hash, req_id FROM login_otps WHERE mobile = $1', ['9840012345']);
+    expect(row.req_id).toBe('');
+    expect(row.code_hash).not.toContain(code);
+
+    const ok = await post(a, '/api/auth/otp/verify', { phone: '9840012345', otp: code });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    await useWidget();
+  });
+
+  it('refuses a wrong code, and refuses the right code sent to another number', async () => {
+    await useTemplate();
+    await query('DELETE FROM login_otps');
+    const calls = stubMsg91(() => json({ type: 'success', message: 'queued' }));
+    await post(agent(), '/api/auth/otp/send', { phone: '9840012345', channel: 'whatsapp' });
+    const code = calls.find((c) => c.url.includes('bulk'))!.body.payload.template.to_and_components[0].components.body_1.value;
+
+    const wrong = await post(agent(), '/api/auth/otp/verify', { phone: '9840012345', otp: code === '000000' ? '111111' : '000000' });
+    expect(wrong.status).toBe(401);
+    // The hash is bound to the mobile, so the same code cannot sign another number in.
+    const other = await post(agent(), '/api/auth/otp/verify', { phone: '9000000000', otp: code });
+    expect(other.status).toBe(401);
+    await useWidget();
+    await query('DELETE FROM login_otps');
+  });
+});
+
 describe('a widget whose WhatsApp is a retry channel', () => {
   it('asks for the retry after sending, so the code goes out on WhatsApp too', async () => {
     const a = await admin();

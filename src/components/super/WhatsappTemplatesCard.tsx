@@ -10,7 +10,7 @@ interface WaView {
   ready: boolean;
   integratedNumber: string;
   pay: { name: string; lang: string; enabled: boolean; vars: PayValue[] };
-  otp: { widgetId: string; enabled: boolean; retryChannel: string };
+  otp: { widgetId: string; enabled: boolean; retryChannel: string; mode: 'widget' | 'template'; template: { name: string; lang: string } };
   values: PayValue[];
 }
 interface WaTemplate { name: string; language: string; status: string; body: string; variables: number; category: string }
@@ -39,7 +39,7 @@ export function WhatsappTemplatesCard() {
   const qc = useQueryClient();
   const toast = useToast();
   const [f, setF] = useState<Omit<WaView, 'values' | 'ready'>>({
-    integratedNumber: '', pay: { name: '', lang: '', enabled: false, vars: [] }, otp: { widgetId: '', enabled: false, retryChannel: '' },
+    integratedNumber: '', pay: { name: '', lang: '', enabled: false, vars: [] }, otp: { widgetId: '', enabled: false, retryChannel: '', mode: 'widget', template: { name: '', lang: '' } },
   });
   const [busy, setBusy] = useState('');
   const [phone, setPhone] = useState('');
@@ -100,7 +100,12 @@ export function WhatsappTemplatesCard() {
   };
   const runOtpTest = async () => {
     setBusy('otp'); setOtpTest(null);
-    try { setOtpTest(await api.post('/platform/whatsapp/otp-test', { phone: otpPhone, widgetId: f.otp.widgetId, retryChannel: f.otp.retryChannel })); }
+    try {
+      setOtpTest(await api.post('/platform/whatsapp/otp-test', {
+        phone: otpPhone, widgetId: f.otp.widgetId, retryChannel: f.otp.retryChannel,
+        mode: f.otp.mode, templateName: f.otp.template.name, templateLang: f.otp.template.lang, number: f.integratedNumber,
+      }));
+    }
     catch (e) { setOtpTest({ ok: false, error: (e as Error).message }); } finally { setBusy(''); }
   };
 
@@ -253,6 +258,49 @@ export function WhatsappTemplatesCard() {
           off in the widget settings — MSG91 does not support either from a server.
         </div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <Field label="How the code is sent" hint={f.otp.mode === 'template' ? 'The same send payment confirmations use' : 'MSG91 makes and checks the code'}>
+            <select className="select" style={{ width: 260 }} value={f.otp.mode}
+              onChange={(e) => setF({ ...f, otp: { ...f.otp, mode: e.target.value as 'widget' | 'template' } })}>
+              <option value="widget">MSG91's OTP widget</option>
+              <option value="template">An approved WhatsApp template</option>
+            </select>
+          </Field>
+        </div>
+        {f.otp.mode === 'template' && (
+          <div className="small muted">
+            Use this when the widget will not deliver on WhatsApp. The code is made here, sent on the template below through the
+            same call that payment confirmations use, and checked here — only a salted hash of it is ever stored. The template
+            needs exactly one variable, which is the code.
+          </div>
+        )}
+        {f.otp.mode === 'template' ? (
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            {byHand ? (
+              <>
+                <Field label="Template name" hint="Exactly as MSG91 shows it">
+                  <input className="input mono" style={{ width: 260, maxWidth: '100%' }} value={f.otp.template.name} placeholder="corpus_360_authentication_otp"
+                    onChange={(e) => setF({ ...f, otp: { ...f.otp, template: { ...f.otp.template, name: e.target.value.trim() } } })} />
+                </Field>
+                <Field label="Language">
+                  <input className="input mono" style={{ width: 110 }} value={f.otp.template.lang} placeholder="en"
+                    onChange={(e) => setF({ ...f, otp: { ...f.otp, template: { ...f.otp.template, lang: e.target.value.trim() } } })} />
+                </Field>
+              </>
+            ) : (
+              <Field label="Template that carries the code" hint="Your authentication template belongs here">
+                <select className="select" style={{ width: 340, maxWidth: '100%' }}
+                  value={f.otp.template.name ? `${f.otp.template.name}|${f.otp.template.lang}` : ''}
+                  onChange={(e) => { const [name, lang] = e.target.value.split('|'); setF({ ...f, otp: { ...f.otp, template: { name: name ?? '', lang: lang ?? '' } } }); }}>
+                  <option value="">Choose a template…</option>
+                  {f.otp.template.name && !(templates.data?.templates ?? []).some((t) => t.name === f.otp.template.name) &&
+                    <option value={`${f.otp.template.name}|${f.otp.template.lang}`}>{f.otp.template.name} ({f.otp.template.lang}) — saved</option>}
+                  {(templates.data?.templates ?? []).map((t) => <option key={`otp-${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language})</option>)}
+                </select>
+              </Field>
+            )}
+          </div>
+        ) : (
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="Widget ID" hint="MSG91 → OTP → Widgets → Widget Summary">
             <input className="input mono" style={{ width: 300, maxWidth: '100%' }} value={f.otp.widgetId}
               onChange={(e) => setF({ ...f, otp: { ...f.otp, widgetId: e.target.value.trim() } })} placeholder="e.g. 366c67724656383631313031" />
@@ -261,10 +309,13 @@ export function WhatsappTemplatesCard() {
             <input className="input mono" style={{ width: 140 }} value={f.otp.retryChannel} placeholder="(none)"
               onChange={(e) => setF({ ...f, otp: { ...f.otp, retryChannel: e.target.value.trim() } })} />
           </Field>
+        </div>
+        )}
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="Send a test code to">
             <input className="input" style={{ width: 180 }} value={otpPhone} onChange={(e) => setOtpPhone(e.target.value)} placeholder="98400 12345" />
           </Field>
-          <button type="button" className="btn btn-secondary" disabled={!otpPhone || !f.otp.widgetId || busy === 'otp'} onClick={() => void runOtpTest()}>
+          <button type="button" className="btn btn-secondary" disabled={!otpPhone || busy === 'otp' || (f.otp.mode === 'template' ? !f.otp.template.name : !f.otp.widgetId)} onClick={() => void runOtpTest()}>
             <Send size={15} /> {busy === 'otp' ? 'Sending…' : 'Send test code'}
           </button>
           {result(otpTest, 'MSG91 accepted the code')}

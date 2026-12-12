@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { randomToken, requireSuper, sha256, todayISO } from '../auth';
 import { audit } from '../audit';
@@ -335,7 +336,10 @@ platformRouter.put('/whatsapp', h(async (req, res) => {
       widgetId: z.string().trim().max(64).regex(/^[A-Za-z0-9]*$/, 'The widget ID is letters and digits only').default(''),
       enabled: z.boolean().default(false),
       retryChannel: z.string().trim().max(32).default(''),
-    }).default({ widgetId: '', enabled: false, retryChannel: '' }),
+      mode: z.enum(['widget', 'template']).default('widget'),
+      template: z.object({ name: z.string().trim().max(512).default(''), lang: z.string().trim().max(10).default('') })
+        .default({ name: '', lang: '' }),
+    }).default({ widgetId: '', enabled: false, retryChannel: '', mode: 'widget', template: { name: '', lang: '' } }),
   }), req.body);
   if (!(await msg91Ready())) throw badRequest('Add the MSG91 auth key under SMS first; WhatsApp uses the same key.');
   if (b.pay.enabled) {
@@ -344,7 +348,11 @@ platformRouter.put('/whatsapp', h(async (req, res) => {
     if (!b.pay.vars.length) throw badRequest('Say which value goes into each variable of the template');
   }
   if (new Set(b.pay.vars).size !== b.pay.vars.length) throw badRequest('Each value can appear only once in the template');
-  if (b.otp.enabled && !b.otp.widgetId) throw badRequest('Add the OTP widget ID before switching sign-in codes on');
+  if (b.otp.enabled && b.otp.mode === 'widget' && !b.otp.widgetId) throw badRequest('Add the OTP widget ID before switching sign-in codes on');
+  if (b.otp.enabled && b.otp.mode === 'template') {
+    if (!b.integratedNumber) throw badRequest('Choose the WhatsApp number that sends the code');
+    if (!b.otp.template.name) throw badRequest('Choose the template that carries the sign-in code');
+  }
   await query('UPDATE platform_config SET wa = $1 WHERE id = 1', [JSON.stringify(b)]);
   await tx((db) => audit(db, req, null, 'update', 'whatsapp_msg91', 'msg91', { number: b.integratedNumber, pay: b.pay.name, payOn: b.pay.enabled, widget: b.otp.widgetId, otpOn: b.otp.enabled }));
   res.json(await waView());
@@ -370,9 +378,24 @@ platformRouter.post('/whatsapp/otp-test', h(async (req, res) => {
     phone: z.string().trim().max(20),
     widgetId: z.string().trim().max(64).regex(/^[A-Za-z0-9]*$/, 'The widget ID is letters and digits only').default(''),
     retryChannel: z.string().trim().max(32).default(''),
+    mode: z.enum(['widget', 'template']).default('widget'),
+    templateName: z.string().trim().max(512).default(''),
+    templateLang: z.string().trim().max(10).default(''),
+    number: z.string().trim().max(20).default(''),
   }), req.body);
   const to = waDigits(b.phone);
   if (!to) throw badRequest('Enter the mobile number to send the code to');
+  // In template mode the widget is not involved at all: the test sends a real code on the chosen template,
+  // through the same call that payment confirmations use.
+  if (b.mode === 'template') {
+    if (!b.templateName) throw badRequest('Choose the template that carries the sign-in code');
+    const code = String(randomInt(100000, 1000000));
+    try {
+      await sendWaTemplate(to, b.templateName, b.templateLang, [code], 'login_otp_test', b.number.replace(/\D/g, ''));
+      res.json({ ok: true, to, said: 'A real code went out on that template.' });
+    } catch (e) { res.json({ ok: false, error: (e as Error).message }); }
+    return;
+  }
   try {
     const { reqId, said } = await widgetSendOtp(to, b.widgetId);
     // The retry is reported separately: it is the step that puts the code on WhatsApp when the widget's first

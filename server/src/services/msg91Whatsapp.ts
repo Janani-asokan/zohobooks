@@ -38,13 +38,19 @@ export interface WaSettings {
   /** The approved template that confirms a payment, and what goes into its variables. */
   pay?: { name: string; lang: string; enabled: boolean; vars: PayValue[] };
   /**
-   * The OTP widget that sends sign-in codes; its channels are configured in MSG91, not here.
+   * How a sign-in code reaches WhatsApp. Two ways, because the widget depends on configuration inside MSG91 that
+   * cannot be seen or fixed from here:
    *
-   * `retryChannel` is for a widget whose first channel is SMS and whose WhatsApp is a retry channel: MSG91 then
-   * sends nothing on WhatsApp until retryOtp names that channel. It is typed in rather than chosen, because the
-   * value MSG91 expects belongs to the widget's own Channels Configuration. Empty means no retry.
+   *   'widget'    MSG91's OTP widget makes, sends and checks the code. Nothing but a reqId is kept here. Which
+   *               channel carries it is set in the widget's own Channels Configuration.
+   *   'template'  the code is made here, sent on the approved WhatsApp template named below, and checked here
+   *               against a salted hash. This is the same send that payment confirmations use, so it works
+   *               wherever they do — which is the point of having it.
+   *
+   * `retryChannel` applies to the widget only: where WhatsApp is a retry channel rather than the first one,
+   * MSG91 sends nothing on it until retryOtp names that channel. Empty means no retry.
    */
-  otp?: { widgetId: string; enabled: boolean; retryChannel?: string };
+  otp?: { widgetId: string; enabled: boolean; retryChannel?: string; mode?: 'widget' | 'template'; template?: { name: string; lang: string } };
 }
 
 export async function waSettings(): Promise<WaSettings> {
@@ -68,10 +74,27 @@ export async function payWaOn() {
   return !!key && !!s.integratedNumber && !!s.pay?.enabled && !!s.pay.name;
 }
 
-/** True when the sign-in page should offer a code on WhatsApp. */
+/** True when the sign-in page should offer a code on WhatsApp, whichever way it is sent. */
 export async function otpWidgetOn() {
   const [key, s] = await Promise.all([authkey(), waSettings()]);
-  return !!key && !!s.otp?.enabled && !!s.otp.widgetId;
+  if (!key || !s.otp?.enabled) return false;
+  return s.otp.mode === 'template' ? !!s.otp.template?.name && !!s.integratedNumber : !!s.otp.widgetId;
+}
+
+/** Which way a WhatsApp sign-in code goes out. */
+export async function otpMode(): Promise<'widget' | 'template'> {
+  return (await waSettings()).otp?.mode === 'template' ? 'template' : 'widget';
+}
+
+/**
+ * Sends a sign-in code on the approved WhatsApp template, for an account whose OTP widget will not deliver.
+ * The code is made and checked by us in this mode, so the template needs exactly one variable: the code.
+ */
+export async function sendOtpOnTemplate(to: string, code: string) {
+  const s = await waSettings();
+  const t = s.otp?.template;
+  if (!t?.name) throw new HttpError(501, 'No WhatsApp template is chosen for sign-in codes.', 'not_configured');
+  await sendWaTemplate(to, t.name, t.lang, [code], 'login_otp');
 }
 
 /* ---------- Calling MSG91 ---------- */
