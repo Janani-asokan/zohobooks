@@ -6,7 +6,7 @@ import { initiate } from '../../services/transfers';
 import { audit } from '../../audit';
 import { many, one, type Db } from '../../db';
 import { badRequest, parse } from '../../http';
-import { primaryBranchId, requireRow } from '../../services/common';
+import { branchByName, primaryBranchId, requireRow } from '../../services/common';
 import { moveStock } from '../../services/stock';
 import { parseCsv, toCsv } from '../../../../shared/csv';
 import { DEFAULT_GENERATOR, barcodeKey, newShopBarcode, nextCode, type GeneratorSettings } from '../../../../shared/barcode';
@@ -368,6 +368,8 @@ catalogRouter.post(
     if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
     const slabs = await many(db, 'SELECT id, rate FROM tax_slabs WHERE active');
     const branchId = await primaryBranchId(db, c.shopId);
+    // A "Store / warehouse" column puts each row's opening stock in that branch; without it everything goes to the main one.
+    const where = await branchByName(db, c.shopId, branchId);
     // Rows without a GST rate get the shop's usual rate for its trade (5% for most toys); 18% when none is set.
     const usualGst = templateByKey((await one(db, 'SELECT business_type FROM organizations WHERE shop_id = $1', [c.shopId]))?.business_type ?? '')?.defaultGst ?? 18;
     const num = (v: string | undefined) => { const m = (v ?? '').replace(/,/g, '').match(/-?\d+(?:\.\d+)?/); return m ? Number(m[0]) : NaN; };
@@ -419,11 +421,12 @@ catalogRouter.post(
             c.shopId, b.type, b.name, b.sku, b.barcode, b.unit, b.hsn, b.cost, b.sp1, b.sp2, b.sp3, b.taxSlabId, b.reorderLevel, b.mrp ?? null, b.category, b.brand,
           ]);
           const stock = Number(r.stock || r.opening_stock || 0);
+          const at = where.at(r.warehouse ?? r.branch ?? r.godown ?? r.store ?? r.location);
           if (serials.length) {
             // Stock is the number of IMEI / serial numbers: each is one unit.
             if (stock > 0 && stock !== serials.length) stockFromSerials = true;
-            await serialImp.add({ id: it.id, name: b.name }, serials, imei2, rowNo);
-          } else if (b.type === 'Goods' && stock > 0) await moveStock(db, { shopId: c.shopId, itemId: it.id, branchId, qty: stock, reason: 'opening', userId: c.id, note: 'CSV import' });
+            await serialImp.add({ id: it.id, name: b.name }, serials, imei2, rowNo, at);
+          } else if (b.type === 'Goods' && stock > 0) await moveStock(db, { shopId: c.shopId, itemId: it.id, branchId: at, qty: stock, reason: 'opening', userId: c.id, note: 'CSV import' });
           madeHere.add(it.id);
           created++;
         }
@@ -434,6 +437,7 @@ catalogRouter.post(
       }
     }
     if (stockFromSerials) serialImp.warnings.push('For items with IMEI / serial numbers, stock was counted from the numbers (one unit each), not the Stock column');
+    if (where.unknown.size) serialImp.warnings.push(`No store or warehouse named ${[...where.unknown].slice(0, 5).map((n) => `“${n}”`).join(', ')}; that stock went to your main branch. Create the warehouse (Inventory → Warehouses) and import again, or move it with a transfer`);
     await audit(db, req, c.shopId, 'import', 'item', '', { created, updated, errors: errors.length, serials: serialImp.added });
     return { created, updated, errors, serials: serialImp.added, warnings: serialImp.warnings.slice(0, 50) };
   }),

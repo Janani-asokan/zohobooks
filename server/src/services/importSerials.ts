@@ -40,8 +40,10 @@ export class SerialImport {
   /**
    * Adds the numbers as units in stock of the item (turning on IMEI / serial tracking for an item with no stock yet).
    * Bad numbers are skipped with a warning rather than failing the whole row. Returns how many were added.
+   * branchId puts them in a named store or warehouse; without it they go to the branch this import was started for.
    */
-  async add(item: { id: string; name: string }, serials: string[], imei2: string[], rowNo: number): Promise<number> {
+  async add(item: { id: string; name: string }, serials: string[], imei2: string[], rowNo: number, branchId?: string): Promise<number> {
+    const at = branchId ?? this.branchId;
     if (!serials.length) return 0;
     const ok: Array<{ s: string; note: string }> = [];
     for (const [i, s] of serials.entries()) {
@@ -65,11 +67,11 @@ export class SerialImport {
       }
       await this.db.query('UPDATE items SET track_serials = true WHERE shop_id = $1 AND id = $2', [this.shopId, item.id]);
     }
-    await moveStock(this.db, { shopId: this.shopId, itemId: item.id, branchId: this.branchId, qty: fresh.length, reason: 'opening', userId: this.userId, note: 'Imported with IMEI / serial numbers' });
+    await moveStock(this.db, { shopId: this.shopId, itemId: item.id, branchId: at, qty: fresh.length, reason: 'opening', userId: this.userId, note: 'Imported with IMEI / serial numbers' });
     await this.db.query(
       `INSERT INTO item_serials (shop_id, item_id, branch_id, serial, status, note, received_on)
        SELECT $1, $2, $3, s, 'In stock', n, current_date FROM unnest($4::text[], $5::text[]) AS u(s, n)`,
-      [this.shopId, item.id, this.branchId, fresh.map((x) => x.s), fresh.map((x) => x.note)],
+      [this.shopId, item.id, at, fresh.map((x) => x.s), fresh.map((x) => x.note)],
     );
     this.added += fresh.length;
     return fresh.length;

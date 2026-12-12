@@ -95,7 +95,7 @@ export function Privacy() {
       <p>All traffic is encrypted (HTTPS). Passwords are hashed. Each shop’s records are kept apart in the database so one shop can never see another’s. Accounts lock after repeated wrong passwords. The app keeps your sign-in only on that phone and is excluded from phone backups.</p>
 
       <h2>How long we keep it</h2>
-      <p>While your account is open. When an owner closes a shop, it can be restored for {SHOP_RESTORE_DAYS} days; after that the names, emails and passwords of its logins are erased. Bills and accounts are kept for as long as Indian GST law requires (72 months from the due date of the year’s annual return) and then deleted. You can close your account yourself from <strong>My account</strong> after signing in.</p>
+      <p>While your account is open. When an owner closes a shop, the names, emails, mobile numbers and passwords of its logins are erased at once. Bills and accounts are kept for as long as Indian GST law requires (72 months from the due date of the year’s annual return) and then deleted; for {SHOP_RESTORE_DAYS} days the owner can still ask us to bring those books back under a new login. You can close your account yourself from <strong>My account</strong> after signing in.</p>
 
       <h2>Your choices</h2>
       <p>You can see and correct your details in the app, download your shop’s records (Settings → Data import/export on the website), and delete your account at any time. To ask what we hold about you, or to complain, contact us <ContactLine />. We reply within 7 working days.</p>
@@ -147,7 +147,7 @@ export function DeleteAccountHelp() {
       <h2>What is deleted, and what is kept</h2>
       <ul>
         <li><strong>A staff login:</strong> your name, email and password are erased at once and you are signed out everywhere. Bills you made stay with the shop, as the shop’s records.</li>
-        <li><strong>A whole shop:</strong> everyone is signed out at once. For {SHOP_RESTORE_DAYS} days the owner can ask us to restore it. After that, the names, emails, phone numbers and passwords of the shop’s logins and owner are erased.</li>
+        <li><strong>A whole shop:</strong> everyone is signed out at once, and the names, emails, phone numbers and passwords of the shop’s logins and owner are erased there and then — the mobile number can be used for a new account immediately. For {SHOP_RESTORE_DAYS} days the owner can ask us to bring the shop’s books back, under a new login.</li>
         <li><strong>Kept by law:</strong> bills, credit notes, payments and accounts are tax records. Indian GST law requires them to be kept for 72 months from the due date of the year’s annual return, so we keep them for that time, unseen by anyone, and then delete them.</li>
       </ul>
     </LegalShell>

@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { freshDb, login } from './helpers';
+import { query, withTenant } from '../src/db';
 import { isValidEan13 } from '../../shared/barcode';
 
 /* Onboarding a shop's stock: barcodes for loose items in one go, and item lists imported from a supplier file. */
@@ -76,3 +77,52 @@ describe('importing items from the Items page (CSV file)', () => {
   });
 });
 
+
+describe('opening stock goes to the store or warehouse named in the file', () => {
+  let shopId = '';
+  let main = '';
+  let godown = '';
+  beforeAll(async () => {
+    const [u] = await query("SELECT shop_id FROM users WHERE email = 'owner@shop.com'");
+    shopId = u.shop_id;
+    main = (await query('SELECT id FROM branches WHERE shop_id = $1 ORDER BY is_primary DESC, created_at LIMIT 1', [shopId]))[0].id;
+    // Made directly: the plan limit and the "More warehouses" add-on are checked by the branches route, not the importer.
+    [{ id: godown }] = await query("INSERT INTO branches (shop_id, name, kind) VALUES ($1, 'Main Warehouse', 'warehouse') RETURNING id", [shopId]);
+  });
+
+  const stockAt = async (name: string, branchId: string) =>
+    withTenant(shopId, async (db) => Number((await db.query(
+      `SELECT coalesce(sum(s.qty), 0)::float AS qty FROM item_stock s JOIN items i ON i.id = s.item_id
+         WHERE i.name = $1 AND s.branch_id = $2`, [name, branchId])).rows[0].qty));
+
+  it('puts each row where its Warehouse column says, and leaves a blank cell on the main branch', async () => {
+    const csv = 'Name,SKU,Cost,SP1,Stock,Warehouse\r\n'
+      + 'Shelf stock pen,WH-PEN,5,10,30,\r\n'
+      + 'Godown stock pen,WH-PEN2,5,10,40,Main Warehouse\r\n'
+      + 'Godown by short name,WH-PEN3,5,10,25,main\r\n';
+    const r = await owner.post('/api/shop/items/import').send({ csv });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ created: 3, errors: [] });
+    expect(await stockAt('Shelf stock pen', main)).toBe(30);
+    expect(await stockAt('Godown stock pen', godown)).toBe(40);
+    expect(await stockAt('Godown stock pen', main)).toBe(0);
+    expect(await stockAt('Godown by short name', godown)).toBe(25); // "Main Warehouse" found from "main"
+  });
+
+  it('warns and falls back to the main branch when there is no such warehouse', async () => {
+    const r = await owner.post('/api/shop/items/import').send({
+      csv: 'Name,SKU,Cost,SP1,Stock,Warehouse\r\nLost stock pen,WH-PEN4,5,10,7,Chennai Godown\r\n' });
+    expect(r.body).toMatchObject({ created: 1, errors: [] });
+    expect(await stockAt('Lost stock pen', main)).toBe(7);
+    expect((r.body.warnings ?? []).join(' ')).toContain('Chennai Godown');
+  });
+
+  it('sends IMEI units to the named warehouse too', async () => {
+    const r = await owner.post('/api/shop/items/import').send({
+      csv: 'Name,SKU,Cost,SP1,Tax Rate,Warehouse,IMEI / Serial No\r\nGodown phone,WH-PH1,9000,12999,18,Main Warehouse,356789104512369\r\n' });
+    expect(r.body).toMatchObject({ created: 1, errors: [] });
+    expect(await stockAt('Godown phone', godown)).toBe(1);
+    const [s] = await withTenant(shopId, async (db) => (await db.query("SELECT branch_id FROM item_serials WHERE serial = '356789104512369'")).rows);
+    expect(s.branch_id).toBe(godown);
+  });
+});

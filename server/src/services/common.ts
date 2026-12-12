@@ -1,5 +1,5 @@
 import type { Db } from '../db';
-import { one } from '../db';
+import { many, one } from '../db';
 import { badRequest, notFound } from '../http';
 
 /** Atomically increments a per-shop counter (row lock via ON CONFLICT) and returns the new value. */
@@ -44,6 +44,31 @@ export async function primaryBranchId(db: Db, shopId: string, branchId?: string 
   }
   const b = await one(db, 'SELECT id FROM branches WHERE shop_id = $1 ORDER BY is_primary DESC, created_at LIMIT 1', [shopId]);
   return b!.id as string;
+}
+
+/**
+ * Looks a store or warehouse up by the name written in an import file. Matching ignores case, extra spaces and a
+ * trailing "warehouse"/"godown"/"store", so "Main Godown" finds the branch named "Main". A blank cell, or a name the
+ * shop doesn't have, falls back to the main branch and is reported in `unknown` so the import can warn about it.
+ */
+export async function branchByName(db: Db, shopId: string, fallbackId: string) {
+  const rows = await many(db, 'SELECT id, name FROM branches WHERE shop_id = $1', [shopId]);
+  const key = (v: string) => v.trim().toLowerCase().replace(/\s+/g, ' ').replace(/ (warehouse|godown|store|branch)$/, '');
+  const byName = new Map<string, string>();
+  for (const b of rows) {
+    byName.set(b.name.trim().toLowerCase().replace(/\s+/g, ' '), b.id);
+    byName.set(key(b.name), b.id);
+  }
+  const unknown = new Set<string>();
+  const at = (written: string | undefined) => {
+    const raw = (written ?? '').trim();
+    if (!raw) return fallbackId;
+    const hit = byName.get(raw.toLowerCase().replace(/\s+/g, ' ')) ?? byName.get(key(raw));
+    if (hit) return hit;
+    unknown.add(raw.slice(0, 60));
+    return fallbackId;
+  };
+  return { at, unknown };
 }
 
 /** Plan-limit check helper. */

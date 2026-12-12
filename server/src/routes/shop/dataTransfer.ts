@@ -4,7 +4,7 @@ import { rateLimit, todayISO, type UserCtx } from '../../auth';
 import { audit } from '../../audit';
 import { many, one, type Db } from '../../db';
 import { badRequest, forbidden, HttpError, parse } from '../../http';
-import { getOrg, primaryBranchId } from '../../services/common';
+import { branchByName, getOrg, primaryBranchId } from '../../services/common';
 import { moveStock } from '../../services/stock';
 import { parseTallyXml, tallyMasters, tallyVouchers } from '../../services/tally';
 import { aiEnabled } from '../../services/extract';
@@ -108,6 +108,8 @@ async function importRows(db: Db, req: Request, c: UserCtx, kind: ImportKind, ro
   // Items
   const slabs = await many(db, 'SELECT id, rate FROM tax_slabs WHERE active ORDER BY rate');
   const branchId = await primaryBranchId(db, c.shopId);
+  // A "Store / warehouse" column puts each row's opening stock in that branch; without it everything goes to the main one.
+  const where = await branchByName(db, c.shopId, branchId);
   const existing = await many(db, 'SELECT id, lower(name) AS n, lower(sku) AS s, barcode FROM items WHERE shop_id = $1 AND NOT archived AND NOT is_group ORDER BY created_at', [c.shopId]);
   const seen = { n: new Set(existing.map((e) => e.n)), s: new Set(existing.map((e) => e.s).filter(Boolean)), b: new Set(existing.map((e) => e.barcode).filter(Boolean)) };
   // Which item a repeated row means (one row per phone, each with its IMEI): by SKU, then barcode, then name.
@@ -155,11 +157,12 @@ async function importRows(db: Db, req: Request, c: UserCtx, kind: ImportKind, ro
         [c.shopId, type, name, sku, barcode, ((r.unit ?? '').trim().toLowerCase() || (type === 'Goods' ? 'pcs' : 'job')).slice(0, 12), hsn, cost, Math.round(price * 100) / 100, slab.id, Math.max(0, cleanNumber(r.reorder_level) || 10),
           mrp > 0 ? Math.round(mrp * 100) / 100 : null, (r.category ?? '').trim().slice(0, 60), (r.brand ?? '').trim().slice(0, 60)]);
       const qty = cleanNumber(r.stock);
+      const at = where.at(r.branch);
       if (serials.length) {
         // Stock is the number of IMEI / serial numbers: each is one unit.
         if (qty > 0 && qty !== serials.length) stockFromSerials = true;
-        await serialImp.add({ id: it.id, name }, serials, imei2, i + 2);
-      } else if (type === 'Goods' && qty > 0) await moveStock(db, { shopId: c.shopId, itemId: it.id, branchId, qty, reason: 'opening', userId: c.id, note: 'Imported' });
+        await serialImp.add({ id: it.id, name }, serials, imei2, i + 2, at);
+      } else if (type === 'Goods' && qty > 0) await moveStock(db, { shopId: c.shopId, itemId: it.id, branchId: at, qty, reason: 'opening', userId: c.id, note: 'Imported' });
       await db.query('RELEASE SAVEPOINT row');
       seen.n.add(name.toLowerCase()); if (sku) seen.s.add(sku.toLowerCase()); if (barcode) seen.b.add(barcode);
       if (!idBy.n.has(name.toLowerCase())) idBy.n.set(name.toLowerCase(), it.id); if (sku) idBy.s.set(sku.toLowerCase(), it.id); if (barcode) idBy.b.set(barcode, it.id);
@@ -170,6 +173,7 @@ async function importRows(db: Db, req: Request, c: UserCtx, kind: ImportKind, ro
     }
   }
   if (stockFromSerials) out.warnings.push('For items with IMEI / serial numbers, stock was counted from the numbers (one unit each), not the stock column');
+  if (where.unknown.size) out.warnings.push(`No store or warehouse named ${[...where.unknown].slice(0, 5).map((n) => `“${n}”`).join(', ')}; that stock went to your main branch. Create the warehouse (Inventory → Warehouses) and import again, or move it with a transfer`);
   out.warnings.push(...serialImp.warnings.slice(0, 50));
   if (serialImp.added) out.serials = serialImp.added;
   if (noPrice) out.warnings.push(`${noPrice} item${noPrice === 1 ? ' had' : 's had'} no selling price; set to cost (or ₹1). Update them before billing`);
