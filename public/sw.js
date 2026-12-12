@@ -5,12 +5,12 @@
  *   knows the connection is down.
  * - Auth, platform, public links and all writes: never cached.
  */
-const VERSION = 'v62';
+const VERSION = 'v63';
 const SHELL = `ledgerly-shell-${VERSION}`;
 const DATA = `ledgerly-data-${VERSION}`;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icon-192.png'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icon-192.png', '/favicon.ico'])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
