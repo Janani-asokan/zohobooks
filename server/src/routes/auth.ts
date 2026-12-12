@@ -198,7 +198,7 @@ authRouter.post(
     if (!row.fresh && row.ago < OTP_GAP_S) throw new HttpError(429, `Wait ${OTP_GAP_S - row.ago} seconds before asking for another OTP.`, 'rate_limited');
     if (row.sends >= OTP_SENDS_PER_HOUR) throw new HttpError(429, 'Too many OTPs for this number. Try again in an hour, or sign in with your email.', 'rate_limited');
     if (via === 'whatsapp') {
-      const reqId = await widgetSendOtp(`91${m}`);
+      const { reqId } = await widgetSendOtp(`91${m}`);
       await query("UPDATE login_otps SET sends = sends + 1, tries = 0, sent_at = now(), req_id = $2, channel = 'whatsapp' WHERE mobile = $1", [m, reqId]);
     } else {
       await sendLoginOtp(m, set!);

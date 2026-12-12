@@ -256,7 +256,7 @@ export async function notifyPaymentOnWhatsapp(
  * `widgetId` overrides the saved one, which is how the super admin tests a widget before saving it: the point of
  * the test is to find out whether the ID is right, so insisting it be saved first would be the wrong way round.
  */
-export async function widgetSendOtp(identifier: string, widgetId?: string): Promise<string> {
+export async function widgetSendOtp(identifier: string, widgetId?: string): Promise<{ reqId: string; said: string }> {
   const key = await need();
   const id = widgetId || (await waSettings()).otp?.widgetId;
   if (!id) throw new HttpError(501, 'No OTP widget is configured.', 'not_configured');
@@ -265,7 +265,10 @@ export async function widgetSendOtp(identifier: string, widgetId?: string): Prom
   }, key)) as Record<string, any>;
   const reqId = String(body.reqId ?? body.data?.reqId ?? body.message ?? '');
   if (!reqId) throw new HttpError(502, 'MSG91 accepted the request but sent no reqId back.', 'msg91_error');
-  return reqId;
+  // `said` is MSG91's own wording. Whether the code reaches the phone is decided inside MSG91 — by the widget's
+  // channels and the templates behind them — and nothing in the reply says so, which is why the test shows this
+  // text and the reqId: those are what MSG91's own support needs to trace a code that never arrived.
+  return { reqId, said: typeof body.message === 'string' ? body.message : '' };
 }
 
 /** Resends the code, on another channel when the widget has more than one. */

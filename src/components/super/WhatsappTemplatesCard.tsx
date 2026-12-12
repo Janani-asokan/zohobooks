@@ -14,7 +14,7 @@ interface WaView {
   values: PayValue[];
 }
 interface WaTemplate { name: string; language: string; status: string; body: string; variables: number; category: string }
-type Result = { ok: boolean; error?: string; to?: string; said?: string } | null;
+type Result = { ok: boolean; error?: string; to?: string; said?: string; reqId?: string } | null;
 
 /** What each value is, and what it looks like in a real message, so the order is easy to get right. */
 const LABELS: Record<PayValue, [string, string]> = {
@@ -109,7 +109,15 @@ export function WhatsappTemplatesCard() {
   // WhatsApp refused further down the line.
   const result = (r: Result, good: string) => r && (
     <div className="small" style={{ color: r.ok ? 'var(--green-700, #15803d)' : 'var(--red-600)' }}>
-      {r.ok ? `${good}${r.to ? ` for ${r.to}` : ''}${r.said ? ` — “${r.said}”` : ''}. If nothing arrives, WhatsApp refused it after MSG91 accepted it: check the template's category and its variable count.` : `MSG91 said: ${r.error}`}
+      {r.ok
+        ? <>
+            {good}{r.to ? ` for ${r.to}` : ''}{r.said ? ` — “${r.said}”` : ''}.
+            {r.reqId && <> Request ID <span className="mono">{r.reqId}</span>.</>}
+            {' '}If nothing arrives on the phone, MSG91 took the request but did not deliver it. That is decided inside MSG91:
+            for a sign-in code, by the widget’s Channels Configuration and the template behind each channel; for a payment
+            confirmation, by the template’s category and its variable count. MSG91’s support can trace it from the request ID.
+          </>
+        : `MSG91 said: ${r.error}`}
     </div>
   );
 

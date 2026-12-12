@@ -366,7 +366,7 @@ platformRouter.post('/whatsapp/otp-test', h(async (req, res) => {
   const b = parse(z.object({ phone: z.string().trim().max(20), widgetId: z.string().trim().max(64).regex(/^[A-Za-z0-9]*$/, 'The widget ID is letters and digits only').default('') }), req.body);
   const to = waDigits(b.phone);
   if (!to) throw badRequest('Enter the mobile number to send the code to');
-  try { const reqId = await widgetSendOtp(to, b.widgetId); res.json({ ok: true, to, reqId }); }
+  try { const { reqId, said } = await widgetSendOtp(to, b.widgetId); res.json({ ok: true, to, reqId, said }); }
   catch (e) { res.json({ ok: false, error: (e as Error).message }); }
 }));
 

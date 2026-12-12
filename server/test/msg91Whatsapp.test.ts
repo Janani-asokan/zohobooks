@@ -158,6 +158,9 @@ describe('testing before saving', () => {
     const calls = stubMsg91(() => json({ type: 'success', message: 'OTP sent successfully', reqId: 'req-form-1' }));
     const r = await a.post('/api/platform/whatsapp/otp-test').send({ phone: '6383495030', widgetId: 'typed123widget' });
     expect(r.body.ok, JSON.stringify(r.body)).toBe(true);
+    // The reqId and MSG91's own wording come back, because a code that never arrives is traced from them.
+    expect(r.body.reqId).toBe('req-form-1');
+    expect(r.body.said).toBe('OTP sent successfully');
     expect(calls.find((c) => c.url.endsWith('/sendOtp'))!.body.widgetId).toBe('typed123widget');
     await query(`UPDATE platform_config SET wa = jsonb_set(wa, '{otp,widgetId}', '"366c67724656383631313031"') WHERE id = 1`);
   });
