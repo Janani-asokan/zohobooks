@@ -25,7 +25,12 @@ async function call<T>(key: string, path: string, body?: object): Promise<T> {
 }
 
 type Info = { label: string; shop: string; branch: string | null; enrolled: number; templates: Array<{ thumbId: string; template: string }> };
-type Result = { ok: boolean; title: string; sub: string; kind?: 'in' | 'out' };
+type Punch = { name: string; kind: 'in' | 'out'; at: string; designation: string; department: string; firstIn: string | null; workedMin: number; punches: number };
+type Result = { ok: boolean; title: string; sub: string; kind?: 'in' | 'out'; who?: Punch };
+
+const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('');
+const hhmm = (min: number) => `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m`;
+const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 
 export default function Kiosk() {
   const [key, setKey] = useState<string | null>(() => {
@@ -81,9 +86,9 @@ export default function Kiosk() {
           if (!thumbId) throw new Error('This finger isn’t registered. Ask the owner to add it in Attendance → Thumb scanner.');
           body = { thumbId };
         }
-        const r = await call<{ name: string; kind: 'in' | 'out'; at: string }>(key, '/punch', body);
-        const t = new Date(r.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
-        show({ ok: true, kind: r.kind, title: r.kind === 'in' ? `Welcome, ${r.name}` : `Bye, ${r.name}`, sub: `Punched ${r.kind === 'in' ? 'IN' : 'OUT'} at ${t}` });
+        const r = await call<Punch>(key, '/punch', body);
+        show({ ok: true, kind: r.kind, who: r, title: r.kind === 'in' ? `Welcome, ${r.name}` : `Bye, ${r.name}`,
+          sub: `Punched ${r.kind === 'in' ? 'IN' : 'OUT'} at ${clock(r.at)}` });
       }
     } catch (err) {
       show({ ok: false, title: 'Not marked', sub: (err as Error).message });
@@ -115,9 +120,18 @@ export default function Kiosk() {
       <main className="kiosk-main" aria-live="assertive">
         {result ? (
           <>
-            {result.ok ? (result.kind === 'out' ? <LogOut size={120} /> : result.kind === 'in' ? <LogIn size={120} /> : <CheckCircle2 size={120} />) : <XCircle size={120} />}
+            {result.who ? <div className="kiosk-face" aria-hidden="true">{initials(result.who.name)}</div>
+              : result.ok ? (result.kind === 'out' ? <LogOut size={120} /> : result.kind === 'in' ? <LogIn size={120} /> : <CheckCircle2 size={120} />) : <XCircle size={120} />}
             <h1>{result.title}</h1>
+            {result.who?.designation && <p className="kiosk-role">{result.who.designation}{result.who.department ? ` · ${result.who.department}` : ''}</p>}
             <p>{result.sub}</p>
+            {result.who && (
+              <dl className="kiosk-day">
+                {result.who.firstIn && <div><dt>First in</dt><dd>{clock(result.who.firstIn)}</dd></div>}
+                <div><dt>{result.who.kind === 'in' ? 'So far today' : 'Today'}</dt><dd>{hhmm(result.who.workedMin)}</dd></div>
+                <div><dt>Punches</dt><dd>{result.who.punches}</dd></div>
+              </dl>
+            )}
           </>
         ) : enrol?.waiting ? (
           <>

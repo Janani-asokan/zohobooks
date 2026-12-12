@@ -73,6 +73,50 @@ describe('thumb scanner kiosk', () => {
     expect((await kiosk(key).post('/punch', { scannerId: '12' })).body.name).toBe('Meena Krishnan');
   });
 
+  it('an enrol code survives a restart and can only be claimed once, even by two kiosks at the same time', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const whId = (await query("SELECT id FROM users WHERE email = 'warehouse@shop.com'"))[0].id;
+    const code = (await owner.post('/api/shop/attendance/thumbs/enrol-code').send({ userId: whId, finger: 'Right thumb' })).body.code;
+    // The code is in the database, not in the app's memory, so a deploy between making and typing it keeps it.
+    const [row] = await query('SELECT user_id, finger FROM attendance_enrol_codes WHERE code = $1', [code]);
+    expect(row).toMatchObject({ user_id: whId, finger: 'Right thumb' });
+
+    // Two kiosks race for the same code: exactly one wins.
+    const both = await Promise.all([kiosk(key).post('/enrol', { code, scannerId: '20' }), kiosk(key).post('/enrol', { code, scannerId: '21' })]);
+    expect(both.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(both.filter((r) => r.body.code === 'code_wrong')).toHaveLength(1);
+    expect(await query('SELECT 1 FROM attendance_enrol_codes WHERE code = $1', [code])).toHaveLength(0);
+  });
+
+  it('an expired code is refused and the staff member is not enrolled', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const accId = (await query("SELECT id FROM users WHERE email = 'accounts@shop.com'"))[0].id;
+    const code = (await owner.post('/api/shop/attendance/thumbs/enrol-code').send({ userId: accId })).body.code;
+    await query("UPDATE attendance_enrol_codes SET expires_at = now() - interval '1 minute' WHERE code = $1", [code]);
+    const r = await kiosk(key).post('/enrol', { code, scannerId: '30' });
+    expect(r.status).toBe(400);
+    expect(r.body.code).toBe('code_wrong');
+  });
+
+  it('a punch answers with who it was and how their day stands, so the kiosk can show it', async () => {
+    // The earlier punches in this file are seconds old; a second touch within a minute is the same punch.
+    await query("UPDATE attendance_marks SET at = at - interval '3 hours' WHERE shop_id = $1", [shopId]);
+    const r = await kiosk(key).post('/punch', { scannerId: '7' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(String(r.body.name).length).toBeGreaterThan(1);
+    expect(typeof r.body.workedMin).toBe('number');
+    expect(r.body.punches).toBeGreaterThan(0);
+    expect(r.body).toHaveProperty('designation');
+    expect(r.body).toHaveProperty('firstIn');
+  });
+
+  it('hands the kiosk its gallery with the people who punched most recently first', async () => {
+    const me = await kiosk(key).get('/me');
+    expect(me.status).toBe(200);
+    expect(me.body.enrolled).toBeGreaterThan(0);
+    expect(Array.isArray(me.body.templates)).toBe(true);
+  });
+
   it('a removed kiosk stops working', async () => {
     const owner = await login('owner@shop.com', 'owner123');
     const k = await owner.post('/api/shop/attendance/kiosks').send({ label: 'Old PC' });

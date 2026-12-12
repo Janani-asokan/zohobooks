@@ -114,12 +114,24 @@ export const mantraDriver: ThumbDriver = {
     void loop();
     return () => { stopped = true; };
   },
+  /*
+   * The service verifies one pair at a time, so a shop with 60 staff could mean 60 round trips before a match.
+   * Two things keep a punch quick: the server hands the gallery over most-recently-seen first, so the people who
+   * punch all day are tried first; and the trips go out in small batches rather than one after another. The first
+   * batch that holds a match wins, and the rest are never asked for.
+   */
   async match(probe, gallery) {
-    for (const g of gallery) {
-      try {
-        const r = await mantra<{ ErrorCode: string; Status?: boolean }>('verify', { ProbTemplate: probe, GalleryTemplate: g.template, BioType: 'FMR' }, 8000);
-        if (r.ErrorCode === '0' && r.Status) return g.thumbId;
-      } catch { /* try the next one */ }
+    const BATCH = 6;
+    for (let i = 0; i < gallery.length; i += BATCH) {
+      const batch = gallery.slice(i, i + BATCH);
+      const hits = await Promise.all(batch.map(async (g) => {
+        try {
+          const r = await mantra<{ ErrorCode: string; Status?: boolean }>('verify', { ProbTemplate: probe, GalleryTemplate: g.template, BioType: 'FMR' }, 8000);
+          return r.ErrorCode === '0' && r.Status ? g.thumbId : null;
+        } catch { return null; }
+      }));
+      const hit = hits.find(Boolean);
+      if (hit) return hit;
     }
     return null;
   },

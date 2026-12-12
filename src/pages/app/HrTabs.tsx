@@ -73,7 +73,7 @@ interface Team { day: string; scope: 'all' | 'reportees'; pending: { leave: numb
 const STATE: Record<TeamPerson['state'], [string, string]> = { in: ['In', 'green'], out: ['Checked out', 'gray'], 'not-in': ['Not in yet', 'amber'], leave: ['On leave', 'blue'], holiday: ['Holiday', 'teal'], weekend: ['Weekly off', 'gray'] };
 
 export function TeamToday({ children, goTab }: { children?: ReactNode; goTab: (t: string) => void }) {
-  const q = useQuery({ queryKey: ['attendance', 'team'], queryFn: () => api.get<Team>('/shop/attendance/team'), refetchInterval: 60_000 });
+  const q = useQuery({ queryKey: ['attendance', 'team'], queryFn: () => api.get<Team>('/shop/attendance/team'), refetchInterval: 15_000, refetchOnWindowFocus: true });
   const [filter, setFilter] = useState<'all' | TeamPerson['state']>('all');
   const d = q.data;
   const count = (s: TeamPerson['state']) => d?.people.filter((p) => p.state === s).length ?? 0;

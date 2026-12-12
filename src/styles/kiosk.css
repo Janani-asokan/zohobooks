@@ -23,3 +23,22 @@
 @media (prefers-reduced-motion: reduce) { .kiosk-pulse { animation: none; } }
 .kiosk-select { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 14px; }
 .kiosk-select option { color: #111; }
+
+/* What the person sees for the few seconds after their finger is read: who the scanner decided they are, and
+   where their day stands. Big enough to read from arm's length while walking past. */
+.kiosk-face {
+  width: 148px; height: 148px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 54px; font-weight: 700; letter-spacing: 1px;
+  background: rgba(255, 255, 255, 0.18); border: 3px solid rgba(255, 255, 255, 0.5);
+}
+.kiosk-role { font-size: 24px; opacity: 0.85; margin: 2px 0 0; }
+.kiosk-day { display: flex; gap: 40px; margin: 22px 0 0; padding: 0; }
+.kiosk-day div { text-align: center; }
+.kiosk-day dt { font-size: 15px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.7; margin: 0; }
+.kiosk-day dd { font-size: 30px; font-weight: 600; margin: 4px 0 0; }
+@media (max-width: 600px) {
+  .kiosk-face { width: 104px; height: 104px; font-size: 38px; }
+  .kiosk-role { font-size: 18px; }
+  .kiosk-day { gap: 22px; }
+  .kiosk-day dd { font-size: 22px; }
+}

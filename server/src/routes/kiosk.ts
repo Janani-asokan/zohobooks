@@ -7,7 +7,7 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import crypto from 'node:crypto';
-import { query, withTenant, one } from '../db';
+import { query, withTenant, one, many, type Db } from '../db';
 import { rateLimit, sha256 } from '../auth';
 import { audit } from '../audit';
 import { badRequest, conflict, h, HttpError, notFound, parse } from '../http';
@@ -17,14 +17,29 @@ import { istDate } from '../../../shared/support';
 
 export const kioskRouter = Router();
 
-/* Enrol codes: made by the owner in the app, typed on the kiosk; one use, 15 minutes. */
-const codes = new Map<string, { shopId: string; userId: string; finger: string; until: number }>();
-export function newEnrolCode(shopId: string, userId: string, finger: string) {
-  for (const [k, v] of codes) if (v.until < Date.now()) codes.delete(k);
-  let code: string;
-  do code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0'); while (codes.has(code));
-  codes.set(code, { shopId, userId, finger, until: Date.now() + 15 * 60_000 });
-  return code;
+/* Enrol codes: made by the owner in the app, typed on the kiosk; one use, 15 minutes. They are kept in the
+ * database, not in memory, so a restart or a deploy between making the code and typing it does not lose it. */
+export async function newEnrolCode(db: Db, shopId: string, userId: string, finger: string) {
+  await db.query('DELETE FROM attendance_enrol_codes WHERE shop_id = $1 AND (expires_at < now() OR user_id = $2)', [shopId, userId]);
+  for (let tries = 0; tries < 20; tries++) {
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    const r = await db.query(`INSERT INTO attendance_enrol_codes (code, shop_id, user_id, finger, expires_at)
+        VALUES ($1,$2,$3,$4, now() + interval '15 minutes') ON CONFLICT (code) DO NOTHING RETURNING code`, [code, shopId, userId, finger]);
+    if (r.rowCount) return code;
+  }
+  throw new HttpError(503, 'Could not make a code just now. Try again.', 'code_busy');
+}
+
+/** Minutes worked today: each "in" paired with the "out" after it, an open "in" counted up to now. */
+function workedMinutes(marks: Array<{ kind: string; at: Date }>) {
+  let total = 0;
+  let since: Date | null = null;
+  for (const m of marks) {
+    if (m.kind === 'in') since ??= new Date(m.at);
+    else if (since) { total += (new Date(m.at).getTime() - since.getTime()) / 60_000; since = null; }
+  }
+  if (since) total += (Date.now() - since.getTime()) / 60_000;
+  return Math.max(0, Math.round(total));
 }
 
 interface Kiosk { id: string; shop_id: string; branch_id: string | null; label: string; shop: string; branch: string | null }
@@ -44,8 +59,11 @@ async function kioskOf(req: Request): Promise<Kiosk> {
 /** Who the kiosk is, and (for scanners that match on the kiosk) the enrolled templates to match against. */
 kioskRouter.get('/me', h(async (req, res) => {
   const k = await kioskOf(req);
+  // Most-recently-seen first: the same few people punch all day, so the kiosk usually matches on its first try
+  // instead of asking the scanner about every enrolled finger in the shop.
   const thumbs = await withTenant(k.shop_id, (db) => db.query(`SELECT t.id, t.scanner_id, t.template, u.name FROM attendance_thumbs t JOIN users u ON u.id = t.user_id
-      WHERE t.shop_id = $1 AND t.removed_at IS NULL AND u.active`, [k.shop_id]));
+      WHERE t.shop_id = $1 AND t.removed_at IS NULL AND u.active
+      ORDER BY (SELECT max(m.at) FROM attendance_marks m WHERE m.shop_id = t.shop_id AND m.user_id = t.user_id) DESC NULLS LAST, u.name`, [k.shop_id]));
   res.json({
     label: k.label, shop: k.shop, branch: k.branch, enrolled: thumbs.rows.length,
     templates: thumbs.rows.filter((t) => t.template).map((t) => ({ thumbId: t.id, template: Buffer.from(t.template).toString('base64') })),
@@ -70,10 +88,24 @@ kioskRouter.post('/punch', rateLimit('kiosk-punch', 120, 60_000), h(async (req, 
     const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, method, kiosk_id, note)
         VALUES ($1,$2,$3,$4,$5,$6,'thumb',$7,$8) RETURNING id, at`, [k.shop_id, t.user_id, t.name, k.branch_id, kind, day, k.id, `Thumb scanner: ${k.label}`]);
     await audit(db, null, k.shop_id, 'create', 'attendance_mark', row!.id, { kind, method: 'thumb', kiosk: k.label, for: t.name });
-    return { markId: row!.id as string, name: t.name as string, kind, at: row!.at as Date };
+    // What the kiosk shows the person: who they are, and where their day stands.
+    const who = await one(db, `SELECT p.designation, d.name AS department FROM hr_profiles p
+        LEFT JOIN hr_departments d ON d.id = p.department_id WHERE p.shop_id = $1 AND p.user_id = $2`, [k.shop_id, t.user_id]);
+    const marks = await many(db, 'SELECT kind, at FROM attendance_marks WHERE shop_id = $1 AND user_id = $2 AND day = $3 ORDER BY at',
+      [k.shop_id, t.user_id, day]);
+    return {
+      markId: row!.id as string, name: t.name as string, kind, at: row!.at as Date,
+      designation: (who?.designation as string) || '', department: (who?.department as string) || '',
+      firstIn: marks.find((m) => m.kind === 'in')?.at ?? null,
+      workedMin: workedMinutes(marks as Array<{ kind: string; at: Date }>),
+      punches: marks.length,
+    };
   });
   setTimeout(() => { void notifyPunch(k.shop_id, { staff: out.name, kind: out.kind, at: new Date(out.at), location: k.branch ?? undefined }, out.markId); }, 0);
-  res.json({ name: out.name, kind: out.kind, at: out.at });
+  res.json({
+    name: out.name, kind: out.kind, at: out.at, designation: out.designation, department: out.department,
+    firstIn: out.firstIn, workedMin: out.workedMin, punches: out.punches,
+  });
 }));
 
 /** Enrol a finger on the kiosk with the owner's code: the scanner's ID for it, or its template. */
@@ -84,14 +116,15 @@ kioskRouter.post('/enrol', rateLimit('kiosk-enrol', 20, 15 * 60_000), h(async (r
     scannerId: z.string().trim().regex(/^[A-Za-z0-9_-]{1,40}$/).optional(),
     template: z.string().max(20_000).optional(),
   }), req.body);
-  const c = codes.get(b.code);
-  if (!c || c.until < Date.now() || c.shopId !== k.shop_id) throw new HttpError(400, 'That code isn’t right or has expired. Ask the owner for a new one.', 'code_wrong');
   if (!b.scannerId && !b.template) throw badRequest('No finger was read. Try again.');
   const template = b.template ? Buffer.from(b.template, 'base64') : null;
   if (template && (template.length < 50 || template.length > 10_000)) throw badRequest('The scanner didn’t read the finger well. Try again.');
-  codes.delete(b.code);
   const out = await withTenant(k.shop_id, async (db) => {
-    const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [k.shop_id, c.userId]);
+    // Claimed in one step so the same code can never enrol two fingers, even from two kiosks at once.
+    const c = await one(db, `DELETE FROM attendance_enrol_codes WHERE shop_id = $1 AND code = $2 AND expires_at > now()
+        RETURNING user_id, finger`, [k.shop_id, b.code]);
+    if (!c) throw new HttpError(400, 'That code isn’t right or has expired. Ask the owner for a new one.', 'code_wrong');
+    const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [k.shop_id, c.user_id]);
     if (!u) throw notFound('Staff member');
     const scannerId = b.scannerId ?? `T${crypto.randomInt(100000, 999999)}`;
     if (await one(db, 'SELECT 1 FROM attendance_thumbs WHERE shop_id = $1 AND scanner_id = $2 AND removed_at IS NULL', [k.shop_id, scannerId])) throw conflict('That finger is already registered to someone.');

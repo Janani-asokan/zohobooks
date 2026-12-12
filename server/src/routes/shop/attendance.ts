@@ -348,5 +348,5 @@ attendanceRouter.post('/attendance/thumbs/enrol-code', T(async (db, req, c) => {
   const b = parse(z.object({ userId: z.string().uuid(), finger: z.string().trim().max(30).default('') }), req.body);
   const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [c.shopId, b.userId]);
   if (!u) throw notFound('Staff member');
-  return { code: newEnrolCode(c.shopId, u.id, b.finger), name: u.name, minutes: 15 };
+  return { code: await newEnrolCode(db, c.shopId, u.id, b.finger), name: u.name, minutes: 15 };
 }));
