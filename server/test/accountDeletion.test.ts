@@ -43,7 +43,7 @@ describe('staff delete their own login', () => {
 });
 
 describe('owner closes the shop', () => {
-  it('signs everyone out and erases the personal details at once, keeping the books', async () => {
+  it('signs everyone out, frees the mobile numbers at once, and keeps the rest for the restore window', async () => {
     const agent = request.agent(app);
     const su = await agent.post('/api/auth/signup').set('X-Requested-With', 'ledgerly').send({
       shopName: 'Closing Stores', ownerName: 'Kumar', email: 'kumar@example.com', phone: '98400 99999', city: 'Madurai', businessType: 'kirana', password: 'Sunrise#2026' });
@@ -53,30 +53,30 @@ describe('owner closes the shop', () => {
     const r = await post({ scope: 'shop', password: 'Sunrise#2026', confirm: 'closing stores', reason: 'Shop shut' });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.restoreDays).toBe(30);
-    // The login is gone, not merely shut out: the old password no longer signs anyone in.
-    expect((await signin('kumar@example.com', 'Sunrise#2026')).body.code).toBe('invalid_credentials');
+    expect((await signin('kumar@example.com', 'Sunrise#2026')).body.code).toBe('workspace_inactive');
 
+    // The number is free at once; the name, email and password stay so the shop can still be restored.
+    const [u] = await query("SELECT name, email, phone, active FROM users WHERE shop_id = (SELECT id FROM shops WHERE name = 'Closing Stores')");
+    expect(u).toMatchObject({ name: 'Kumar', email: 'kumar@example.com', phone: '', active: true });
+    const [sh] = await query("SELECT owner_name, phone, personal_data_erased_at FROM shops WHERE name = 'Closing Stores'");
+    expect(sh).toMatchObject({ owner_name: 'Kumar', phone: '' });
+    expect(sh.personal_data_erased_at).toBeNull();
+
+    // Nothing is wiped inside the restore window…
+    expect(await runAccountDeletions()).toBe(0);
+    // …but once it has passed, the logins and owner details go; the shop row (and its books) stay.
+    await query("UPDATE shops SET deletion_requested_at = now() - interval '31 days' WHERE name = 'Closing Stores'");
+    expect(await runAccountDeletions()).toBe(1);
     const [s] = await query("SELECT owner_name, email, phone, personal_data_erased_at, records_until FROM shops WHERE name = 'Closing Stores'");
     expect(s).toMatchObject({ owner_name: 'Deleted', email: '', phone: '' });
     expect(s.personal_data_erased_at).not.toBeNull();
-    expect(s.records_until).not.toBeNull(); // the books stay as GST law requires
+    expect(s.records_until).not.toBeNull();
     expect(await query("SELECT 1 FROM users WHERE email = 'kumar@example.com'")).toHaveLength(0);
-    const [u] = await query("SELECT name, phone, active FROM users WHERE shop_id = (SELECT id FROM shops WHERE name = 'Closing Stores')");
-    expect(u).toMatchObject({ name: 'Deleted user', phone: '', active: false });
-    // Nothing is left for the hourly sweep to do.
     expect(await runAccountDeletions()).toBe(0);
   });
 
-  it('frees the mobile number and the email for a new signup straight away', async () => {
-    const fresh = request.agent(app);
-    const su = await fresh.post('/api/auth/signup').set('X-Requested-With', 'ledgerly').send({
-      shopName: 'Reopened Traders', ownerName: 'Kumar', email: 'kumar@example.com', phone: '98400 99999', city: 'Madurai', businessType: 'kirana', password: 'Sunrise#2026' });
-    expect(su.status, JSON.stringify(su.body)).toBe(201);
-  });
-
   it('with SMS OTP on, refuses a live login\u2019s number but not a closed shop\u2019s', async () => {
-    // A throwaway shop, closed again, whose number should be free. (Made before OTP is switched on, so the
-    // sign-up finishes on the email code.)
+    // A throwaway shop, closed again, whose number should be free straight away — before the 30-day sweep.
     const temp = request.agent(app);
     const made = await temp.post('/api/auth/signup').set('X-Requested-With', 'ledgerly').send({
       shopName: 'Temp Stores', ownerName: 'Temp', email: 'temp@example.com', phone: '98400 99888', city: 'Salem', businessType: 'kirana', password: 'Sunrise#2026' });
@@ -92,8 +92,8 @@ describe('owner closes the shop', () => {
         .set('X-Requested-With', 'ledgerly')
         .send({ shopName, ownerName: 'Someone', email, phone, city: 'Chennai', businessType: 'kirana', password: 'Sunrise#2026' });
 
-      // 98400 99999 belongs to Reopened Traders, which is live.
-      const taken = await signup('98400 99999', 'copycat@example.com', 'Copycat Stores');
+      const [live] = await query("SELECT phone FROM users WHERE email = 'owner@shop.com' AND phone <> ''");
+      const taken = await signup(live.phone, 'copycat@example.com', 'Copycat Stores');
       expect(taken.status, JSON.stringify(taken.body)).toBe(409);
       expect(taken.body.code).toBe('phone_taken');
 

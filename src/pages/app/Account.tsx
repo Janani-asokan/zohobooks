@@ -34,9 +34,8 @@ export default function Account() {
         <h3 style={{ margin: '0 0 6px' }}>{isOwner ? 'Close this shop' : 'Delete my login'}</h3>
         {isOwner ? (
           <p className="muted small" style={{ margin: 0 }}>
-            Everyone in <strong>{me.shop.name}</strong> is signed out straight away and the names, emails, mobile numbers and passwords of all its
-            logins are erased at once, so those numbers and addresses are free to use again. Bills and accounts are kept only as long as GST law requires;
-            for {SHOP_RESTORE_DAYS} days support can still bring the books back, with a new login. Download anything you need first.
+            Everyone in <strong>{me.shop.name}</strong> is signed out straight away. You have {SHOP_RESTORE_DAYS} days to change your mind through support; after that the
+            names, emails and passwords of all its logins are erased. Bills and accounts are kept only as long as GST law requires. Download anything you need first.
           </p>
         ) : (
           <p className="muted small" style={{ margin: 0 }}>

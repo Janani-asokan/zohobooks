@@ -17,7 +17,7 @@ import { BUSINESS_TEMPLATES } from '../../../shared/templates';
 import { SIGNUP_CODE } from '../../../shared/signupVerify';
 import { maskEmail } from '../../../shared/transfers';
 import { confirmsShopName, deletedEmail, recordsUntil, SHOP_RESTORE_DAYS } from '../../../shared/accountDeletion';
-import { erasePersonalData } from '../services/accountDeletion';
+import { releasePhoneNumbers } from '../services/accountDeletion';
 import { isStrongPassword, PASSWORD_RULE, type UserRole } from '../../../shared/permissions';
 
 export const authRouter = Router();
@@ -708,9 +708,10 @@ authRouter.post(
  * Delete an account (Google Play's account-deletion rule). Needs the password again.
  * - scope "me": a staff member's own login is wiped at once (name, email, password) and every session ends.
  *   Bills they made stay, still showing who made them in the audit trail.
- * - scope "shop": the owner closes the whole shop. Everyone is signed out and the personal details of the shop and
- *   of every login — names, emails, phone numbers, passwords — are erased in the same transaction, so a mobile
- *   number can be used to sign up again straight away. Bills and accounts are kept as GST law requires.
+ * - scope "shop": the owner closes the whole shop. Everyone is signed out and the mobile numbers are freed in the
+ *   same transaction, so a number can be used to sign up again straight away (it is a sign-in identity). The other
+ *   personal details are wiped after SHOP_RESTORE_DAYS by the hourly job (runAccountDeletions), which leaves the
+ *   shop restorable until then; bills and accounts are kept as GST law requires.
  */
 authRouter.post(
   '/delete-account',
@@ -750,7 +751,7 @@ authRouter.post(
         [shop.id, body.reason ?? '', recordsUntil(todayISO())]);
       await db.query(`DELETE FROM sessions WHERE principal_type = 'user'
                         AND (principal_id IN (SELECT id FROM users WHERE shop_id = $1) OR active_shop_id = $1)`, [shop.id]);
-      await erasePersonalData(db, shop.id);
+      await releasePhoneNumbers(db, shop.id);
     });
     await withTenant(ctx.shopId, (db) => audit(db, req, ctx.shopId, 'close_shop', 'shop', shop.id, { reason: body.reason ?? '' }));
     void sendMail({
@@ -758,13 +759,10 @@ authRouter.post(
       to: shop.email,
       subject: 'Your Corpus360 shop has been closed',
       text: `Hi ${shop.owner_name},\n\n"${shop.name}" was closed on ${todayISO()} and everyone has been signed out.\n\n`
-        + `The names, emails, phone numbers and passwords of the shop's logins have been erased, so this number or `
-        + `address can be used to sign up again at once. Bills and accounts are kept until ${recordsUntil(todayISO())} `
-        + `because GST law requires it, and are then deleted.\n\nChanged your mind? Reply to this email or contact `
-        + `support within ${SHOP_RESTORE_DAYS} days and we can bring the books back; you would set up a new login for `
-        + `them.\n\nIf you didn't do this, contact support at once.`,
-      // This last email is logged like any other, so scrub the address again once it has gone out.
-    }).catch(() => {}).finally(() => { void query("UPDATE email_log SET recipient = 'deleted', cc = '' WHERE shop_id = $1", [shop.id]).catch(() => {}); });
+        + `Changed your mind? Reply to this email or contact support within ${SHOP_RESTORE_DAYS} days and we can restore it. `
+        + `After that, the names, emails and passwords of the shop's logins are erased. Bills and accounts are kept until `
+        + `${recordsUntil(todayISO())} because GST law requires it, and are then deleted.\n\nIf you didn't do this, contact support at once.`,
+    }).catch(() => {});
     clearSessionCookie(res);
     res.json({ ok: true, scope: 'shop', restoreDays: SHOP_RESTORE_DAYS });
   }),
