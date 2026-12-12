@@ -1,0 +1,118 @@
+/*
+ * Depth: the raised, three-dimensional look of the public site brought into the app.
+ *
+ * Nothing here changes a word, a label or a layout — only how a surface sits on the page. It loads after the module
+ * stylesheets so it can lift what they draw flat, and before type.css so the one type scale still wins.
+ *
+ * The idea: a page is a soft tinted field, and every card floats a little above it, catching light at the top and
+ * casting a shadow below. Things you can press lift further when the pointer is over them. Nothing moves on a touch
+ * screen that cannot hover, and nothing moves for anyone who asked their device for less motion.
+ */
+
+:root {
+  /* One ramp for the whole app, so a card, a tile and a row all sit on the same lighting. */
+  --lift-1: 0 1px 2px rgba(20, 45, 78, 0.06), 0 2px 8px rgba(20, 45, 78, 0.05);
+  --lift-2: 0 2px 4px rgba(20, 45, 78, 0.06), 0 10px 24px -6px rgba(20, 45, 78, 0.12);
+  --lift-3: 0 4px 8px rgba(20, 45, 78, 0.07), 0 20px 44px -10px rgba(20, 45, 78, 0.20);
+  /* The highlight along the top edge that makes a surface read as raised rather than drawn. */
+  --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --field: radial-gradient(1200px 600px at 12% -8%, rgba(21, 150, 106, 0.07), transparent 60%),
+           radial-gradient(1000px 520px at 98% 0%, rgba(20, 45, 78, 0.07), transparent 58%);
+}
+
+/* The page itself: a soft field for the cards to float on, instead of flat white. */
+.page { background-image: var(--field); background-attachment: fixed; background-repeat: no-repeat; }
+
+/* ---------- Cards ---------- */
+.card {
+  border-radius: var(--radius-lg);
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+  box-shadow: var(--lift-2), var(--sheen);
+  transition: box-shadow 180ms ease, transform 180ms ease;
+}
+/* Roomier: the complaint about cramped, empty boxes is mostly padding. */
+.card-body { padding: var(--sp-5, 20px) var(--sp-5, 20px); }
+.card-header { padding: var(--sp-4) var(--sp-5, 20px); min-height: 60px; border-bottom-color: color-mix(in srgb, var(--border) 55%, transparent); }
+.card-header h3 { font-size: var(--fs-16, 16px); }
+/* A card that is a link or has one in its corner is a thing you press: it rises to say so. */
+a.card:hover, .card:has(> .card-header a):hover, .card.is-tap:hover { box-shadow: var(--lift-3), var(--sheen); transform: translateY(-2px); }
+
+/* A quiet wash across the head of a card, so the title band reads as a separate plane from the body. */
+.card > .card-header {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand-50) 55%, var(--surface)) 0%, var(--surface) 100%);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+/* ---------- Figures ---------- */
+.stat-grid { box-shadow: var(--lift-2), var(--sheen); border-radius: var(--radius-lg); border-color: color-mix(in srgb, var(--border) 60%, transparent); }
+.stat-card { padding: var(--sp-5, 20px); }
+.stat-card .stat-value { font-size: var(--fs-28, 28px); }
+
+/* Rows of figures become raised chips rather than hairline boxes. */
+.glance {
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius);
+  border-color: color-mix(in srgb, var(--border) 50%, transparent);
+  background: linear-gradient(180deg, var(--surface) 0%, color-mix(in srgb, var(--ink-50) 55%, var(--surface)) 100%);
+  box-shadow: var(--lift-1), var(--sheen);
+  transition: box-shadow 160ms ease, transform 160ms ease;
+}
+a.glance:hover { box-shadow: var(--lift-2), var(--sheen); transform: translateY(-1px); background: var(--surface); }
+.glance > div > strong { font-size: var(--fs-18, 18px); }
+
+/* The coloured tile beside a figure: domed, not a flat square. */
+.stat-icon {
+  width: 36px; height: 36px; border-radius: 11px;
+  box-shadow: 0 2px 6px rgba(20, 45, 78, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* KPI tiles (the attendance board) lift like buttons, because that is what they are. */
+.hr-kpi { box-shadow: var(--lift-1), var(--sheen); border-radius: var(--radius-lg); padding: var(--sp-4); transition: box-shadow 160ms ease, transform 160ms ease; }
+.hr-kpi:hover { box-shadow: var(--lift-2), var(--sheen); transform: translateY(-2px); }
+.hr-kpi.on { box-shadow: var(--lift-2), 0 0 0 2px var(--brand-500) inset; }
+.hr-person { box-shadow: var(--lift-1), var(--sheen); border-radius: var(--radius-lg); }
+
+/* ---------- Things you press ---------- */
+.btn-primary { box-shadow: 0 2px 4px rgba(17, 122, 87, 0.22), 0 8px 20px -6px rgba(17, 122, 87, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.22); }
+.btn-primary:hover { box-shadow: 0 3px 6px rgba(17, 122, 87, 0.26), 0 14px 28px -8px rgba(17, 122, 87, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.22); transform: translateY(-1px); }
+.btn-primary:active { transform: translateY(0); }
+.btn { transition: box-shadow 150ms ease, transform 150ms ease, background-color 150ms ease; }
+
+/* A dialog sits well clear of the page behind it. */
+.modal, .modal-card, .sheet { box-shadow: var(--lift-3), var(--sheen); border-radius: var(--radius-lg); }
+
+/* ---------- Restraint ---------- */
+/* Nothing lifts on a screen that cannot hover: a tap would leave the card stuck in its raised state. */
+@media (hover: none) {
+  a.card:hover, .card.is-tap:hover, .hr-kpi:hover, a.glance:hover, .btn-primary:hover { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card, .glance, .hr-kpi, .btn { transition: none; }
+  a.card:hover, .card.is-tap:hover, .hr-kpi:hover, a.glance:hover, .btn-primary:hover { transform: none; }
+}
+/* On paper there is no light and no shadow. */
+@media print {
+  .page { background-image: none; }
+  .card, .stat-grid, .glance, .hr-kpi, .hr-person, .btn-primary { box-shadow: none; }
+}
+
+/* ---------- Dark ---------- */
+/* Light-coloured shadows are invisible on a dark page; depth there comes from a lighter top edge and black below. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --lift-1: 0 1px 2px rgba(0, 0, 0, 0.5), 0 2px 10px rgba(0, 0, 0, 0.35);
+    --lift-2: 0 2px 6px rgba(0, 0, 0, 0.55), 0 12px 28px -8px rgba(0, 0, 0, 0.6);
+    --lift-3: 0 6px 14px rgba(0, 0, 0, 0.6), 0 26px 56px -12px rgba(0, 0, 0, 0.72);
+    --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    --field: radial-gradient(1200px 600px at 12% -8%, rgba(52, 196, 143, 0.10), transparent 60%),
+             radial-gradient(1000px 520px at 98% 0%, rgba(79, 207, 159, 0.07), transparent 58%);
+  }
+}
+:root[data-theme='dark'] {
+  --lift-1: 0 1px 2px rgba(0, 0, 0, 0.5), 0 2px 10px rgba(0, 0, 0, 0.35);
+  --lift-2: 0 2px 6px rgba(0, 0, 0, 0.55), 0 12px 28px -8px rgba(0, 0, 0, 0.6);
+  --lift-3: 0 6px 14px rgba(0, 0, 0, 0.6), 0 26px 56px -12px rgba(0, 0, 0, 0.72);
+  --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --field: radial-gradient(1200px 600px at 12% -8%, rgba(52, 196, 143, 0.10), transparent 60%),
+           radial-gradient(1000px 520px at 98% 0%, rgba(79, 207, 159, 0.07), transparent 58%);
+}
