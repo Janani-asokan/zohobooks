@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { query } from '../src/db';
-import { FEATURES, featureForApi } from '../../shared/features';
+import { CORE_FEATURES, FEATURES, featureForApi } from '../../shared/features';
 import { freshDb, login } from './helpers';
 
 type Client = Awaited<ReturnType<typeof login>>;
@@ -182,8 +182,8 @@ describe('prices', () => {
 describe('new shops', () => {
   it('get a 14-day trial of every feature when none are chosen', async () => {
     const { owner } = await newShop('trial@shop.in');
-    // Capacity packs are not part of the trial.
-    expect(Object.keys(owner.me.shop.features).length).toBe(FEATURES.filter((f) => f.available && !f.retired && !f.capacity).length);
+    // Capacity packs are not part of the trial, and core features (POS, attendance) need no trial: they are always on.
+    expect(Object.keys(owner.me.shop.features).length).toBe(FEATURES.filter((f) => f.available && !f.retired && !f.capacity && !CORE_FEATURES.has(f.key)).length);
     const ends = await query("SELECT DISTINCT ends_on - starts_on AS d FROM shop_features WHERE shop_id = $1", [owner.me.shop.id]);
     expect(ends).toEqual([{ d: 14 }]);
   });
@@ -193,5 +193,46 @@ describe('new shops', () => {
     expect(owner.me.shop.features).toEqual({ recurring: 'standard', purchases: 'standard' });
     const [row] = await query("SELECT max(f.ends_on) = s.license_end AS same FROM shop_features f JOIN shops s ON s.id = f.shop_id WHERE f.shop_id = $1 GROUP BY s.license_end", [id]);
     expect(row.same).toBe(true);
+  });
+});
+
+/*
+ * Counter billing and staff attendance are part of what every business gets. Corpus360 is sold to business owners, so
+ * attendance is not something to buy: these tests pin that down for a shop that has no add-ons at all.
+ */
+describe('core features every shop gets', () => {
+  it('lets a shop with no add-ons use attendance', async () => {
+    expect(basic.me.shop.features).toEqual({}); // really nothing bought
+    const me = await basic.get('/api/shop/attendance/me');
+    expect(me.status).toBe(200);
+    expect(me.body.canManage).toBe(true); // the owner runs it
+    // The check-in method is the owner's choice now, not a purchase; a new shop starts at location-only so that
+    // staff on a phone with no fingerprint reader are never locked out.
+    expect(me.body.level).toBe('manual');
+    const set = await basic.put('/api/shop/attendance/method').send({ method: 'biometric' });
+    expect(set.status).toBe(200);
+    expect(set.body.needs).toEqual({ selfie: true, biometric: true }); // every method is reachable without paying
+    await basic.put('/api/shop/attendance/method').send({ method: 'manual' });
+  });
+
+  it('keeps POS and attendance off the add-on list', async () => {
+    const r = await basic.get('/api/shop/features');
+    expect(r.status).toBe(200);
+    const keys = r.body.features.map((f: { key: string }) => f.key);
+    expect(keys).not.toContain('attendance');
+    expect(keys).not.toContain('pos');
+    expect(keys).toContain('hr'); // other add-ons are still offered
+  });
+
+  it('refuses a request to turn attendance on, because it already is', async () => {
+    const r = await basic.post('/api/shop/features/attendance/request').send({ level: 'biometric' });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/included for every business/i);
+  });
+
+  it('does not price attendance on the public pricing page', async () => {
+    const r = await basic.get('/api/public/pricing');
+    expect(r.status).toBe(200);
+    expect(r.body.addons.map((a: { key: string }) => a.key)).not.toContain('attendance');
   });
 });

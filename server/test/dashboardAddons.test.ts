@@ -24,19 +24,20 @@ beforeAll(async () => {
 describe('dashboard tiles for the add-ons a business has bought', () => {
   it('a shop with no add-ons gets none', async () => {
     const o = await newShop('none@addons.in', []);
-    expect(await keys(o)).toEqual(['pos']); // counter billing is core: every shop sees today's counter sales
+    // Counter billing and staff attendance are core: every shop sees both tiles without buying anything.
+    expect(await keys(o)).toEqual(['attendance', 'pos']);
   });
 
   it('POS + field sales: each gets a tile', async () => {
     const o = await newShop('two@addons.in', ['field']);
     expect(Object.keys(o.me.shop.features).sort()).toEqual(['field']);
-    expect(await keys(o)).toEqual(['field', 'pos']);
+    expect(await keys(o)).toEqual(['attendance', 'field', 'pos']);
   });
 
 
   it('counter sales today are counted on the POS tile', async () => {
     const o = await newShop('pos@addons.in', ['offers_loyalty']);
-    expect(await keys(o)).toEqual(['offers_loyalty', 'pos']);
+    expect(await keys(o)).toEqual(['attendance', 'offers_loyalty', 'pos']);
     const slab = (await o.get('/api/shop/tax-slabs')).body.find((s: any) => s.rate === 5).id;
     const item = (await o.post('/api/shop/items').send({ type: 'Goods', name: 'Tile Test Ball', cost: 40, sp1: 100, sp2: 100, sp3: 100, taxSlabId: slab, openingStock: 10 })).body;
     const sale = await o.post('/api/shop/pos/sale').send({ customerId: null, withGst: false, mode: 'Cash', lines: [{ itemId: item.id, qty: 2, tier: 'SP1' }] });

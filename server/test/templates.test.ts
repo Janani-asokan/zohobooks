@@ -48,7 +48,7 @@ describe('template catalogue', () => {
 
 describe('a new vegetable shop', () => {
   it('tries only the add-ons its trade needs', async () => {
-    expect(Object.keys(veg.me.shop.features).sort()).toEqual(['attendance', 'purchases']);
+    expect(Object.keys(veg.me.shop.features).sort()).toEqual(['purchases']); // attendance is core, not a trial
   });
 
   it('gets its fields, units, receipt size and common items with local names and 0% GST', async () => {
@@ -139,7 +139,8 @@ describe('every template', () => {
   it('sets up a new shop without errors, with that trade’s trial and items', async () => {
     for (const t of BUSINESS_TEMPLATES) {
       const { id, owner } = await newShop(`t-${t.key}@shop.in`, t.key);
-      expect(Object.keys(owner.me.shop.features).sort(), t.key).toEqual([...t.features, 'attendance'].sort());
+      // Attendance is core now, so it is never among a trade's bought features.
+      expect(Object.keys(owner.me.shop.features).sort(), t.key).toEqual([...t.features].sort());
       expect((await itemsOf(id)).length, t.key).toBe(t.samples.length);
     }
   }, 120_000);

@@ -93,7 +93,7 @@ export function buildNav(can: Can, flags: NavFlags = {}): NavItem[] {
   ];
   if (books && accounting.length) items.push({ label: 'Accounting', icon: Landmark, children: accounting });
   items.push({ label: 'Operations', icon: LayoutGrid, to: '/app/operations' }); // services hub: people, field, stock, help
-  items.push({ label: 'Attendance', icon: Fingerprint, to: '/app/attendance' }); // shown only when the shop has the add-on
+  items.push({ label: 'Attendance', icon: Fingerprint, to: '/app/attendance' }); // included for every business
   items.push({ label: 'HR', icon: Contact, to: '/app/hr' }); // HR & people add-on
   if (can('reports.read')) items.push({ label: 'Reports', icon: BarChart3, to: '/app/reports' });
   if (can('admin')) items.push({ label: 'Settings', icon: Settings, to: '/app/organization' });

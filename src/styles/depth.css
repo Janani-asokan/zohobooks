@@ -116,3 +116,110 @@ a.glance:hover { box-shadow: var(--lift-2), var(--sheen); transform: translateY(
   --field: radial-gradient(1200px 600px at 12% -8%, rgba(52, 196, 143, 0.10), transparent 60%),
            radial-gradient(1000px 520px at 98% 0%, rgba(79, 207, 159, 0.07), transparent 58%);
 }
+
+/* ======================================================================
+ * The same system, now on every page
+ *
+ * Above lifts the dashboard's furniture. Below does the rest of the app: tables, fields, buttons, tabs, toolbars,
+ * menus, panels, the sidebar and the top bar. The rule throughout: a surface you read is raised, a thing you type
+ * into is sunk, and a thing you press lifts when the pointer is over it. No wording and no layout changes.
+ * ====================================================================== */
+
+/* ---------- Tables ---------- */
+/* A table standing on its own becomes a raised sheet. Inside a card the card already provides the lift. */
+.table-wrap {
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--lift-2), var(--sheen);
+}
+.card > .table-wrap, .card .table-wrap { box-shadow: none; border-radius: 0; background: transparent; }
+/* The header row sits a plane above the body it labels. */
+.table th {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand-50) 88%, var(--surface)) 0%, var(--brand-50) 100%);
+  box-shadow: inset 0 -2px 0 var(--brand-200), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+.table tbody tr:hover { box-shadow: inset 0 0 0 9999px rgba(20, 45, 78, 0.012); }
+/* Round the sheet's own corners so rows don't square off a raised card. */
+.table-wrap > .table tr:first-child th:first-child { border-top-left-radius: var(--radius-lg); }
+.table-wrap > .table tr:first-child th:last-child { border-top-right-radius: var(--radius-lg); }
+.table-wrap > .table tr:last-child td { border-bottom: 0; }
+
+/* ---------- Fields: sunk, so raised cards read as raised ---------- */
+.input, .select, .textarea {
+  border-radius: var(--radius);
+  box-shadow: inset 0 1px 2px rgba(20, 45, 78, 0.06), inset 0 0 0 1px rgba(20, 45, 78, 0.02);
+  transition: box-shadow 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+.input:focus, .select:focus, .textarea:focus { box-shadow: var(--ring), inset 0 1px 2px rgba(20, 45, 78, 0.05); }
+.input-addon > span { box-shadow: inset 0 1px 2px rgba(20, 45, 78, 0.05); }
+
+/* ---------- Buttons other than the primary one ---------- */
+.btn-secondary { box-shadow: var(--lift-1), var(--sheen); }
+.btn-secondary:hover:not(:disabled) { box-shadow: var(--lift-2), var(--sheen); transform: translateY(-1px); }
+.btn-soft { box-shadow: var(--lift-1), inset 0 1px 0 rgba(255, 255, 255, 0.5); }
+.btn-soft:hover:not(:disabled) { box-shadow: var(--lift-2), inset 0 1px 0 rgba(255, 255, 255, 0.5); transform: translateY(-1px); }
+.btn-secondary:active, .btn-soft:active { transform: translateY(0); box-shadow: inset 0 2px 4px rgba(20, 45, 78, 0.12); }
+.icon-btn { transition: box-shadow 140ms ease, background-color 140ms ease, color 140ms ease; }
+.icon-btn:hover { box-shadow: var(--lift-1); }
+
+/* ---------- Tabs ---------- */
+/* The track is a groove; the chosen tab is the one thing sitting on top of it. */
+.segmented { box-shadow: inset 0 1px 3px rgba(20, 45, 78, 0.10); border-radius: var(--radius); padding: 3px; }
+.segmented button { border-radius: calc(var(--radius) - 3px); transition: box-shadow 140ms ease, background-color 140ms ease, color 140ms ease; }
+.segmented button.active { box-shadow: var(--lift-1), var(--sheen); background: var(--surface); }
+
+/* ---------- Small markers ---------- */
+.badge { box-shadow: var(--sheen); }
+.chip { box-shadow: var(--lift-1), var(--sheen); border-radius: 999px; }
+
+/* ---------- Bars, menus and panels ---------- */
+.toolbar { background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--lift-1), var(--sheen); padding: var(--sp-3) var(--sp-4); }
+.card > .toolbar, .card .toolbar { box-shadow: none; background: transparent; padding: 0; }
+.dropdown, .flyout, .palette, .ph-pop, .drawer { box-shadow: var(--lift-3), var(--sheen); border-radius: var(--radius-lg); }
+.split-panel, .split-detail, .settings-shell, .sales-panel { border-radius: var(--radius-lg); box-shadow: var(--lift-2), var(--sheen); }
+.split-panel-head, .split-detail-head, .sales-head {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand-50) 55%, var(--surface)) 0%, var(--surface) 100%);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+/* ---------- The shell ---------- */
+/* The page floats between a sidebar and a top bar that both sit slightly above it. */
+.sidebar { box-shadow: 1px 0 0 color-mix(in srgb, var(--border) 60%, transparent), 4px 0 18px -8px rgba(20, 45, 78, 0.14); }
+.topbar { box-shadow: 0 1px 0 color-mix(in srgb, var(--border) 60%, transparent), 0 6px 18px -10px rgba(20, 45, 78, 0.16); }
+.nav-link { border-radius: var(--radius); transition: box-shadow 140ms ease, background-color 140ms ease, color 140ms ease; }
+.nav-link.active { box-shadow: var(--lift-1), var(--sheen); }
+.bottom-nav { box-shadow: 0 -1px 0 color-mix(in srgb, var(--border) 60%, transparent), 0 -8px 22px -12px rgba(20, 45, 78, 0.22); }
+.search-trigger, .profile-btn, .org-switch { box-shadow: var(--lift-1), var(--sheen); border-radius: var(--radius); }
+.search-trigger:hover, .profile-btn:hover, .org-switch:hover { box-shadow: var(--lift-2), var(--sheen); }
+
+/* ---------- Tiles and figures on the other pages ---------- */
+.kpi-row > *, .qc-btn, .meter { box-shadow: var(--lift-1), var(--sheen); border-radius: var(--radius-lg); }
+.qc-btn { transition: box-shadow 160ms ease, transform 160ms ease; }
+.qc-btn:hover { box-shadow: var(--lift-2), var(--sheen); transform: translateY(-2px); }
+
+/* ---------- Empty and error states ---------- */
+.empty-state svg, .error-state svg { filter: drop-shadow(0 3px 6px rgba(20, 45, 78, 0.16)); }
+
+/* ---------- Restraint, again, for everything added above ---------- */
+@media (hover: none) {
+  .btn-secondary:hover:not(:disabled), .btn-soft:hover:not(:disabled), .qc-btn:hover { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .input, .select, .textarea, .segmented button, .nav-link, .icon-btn, .qc-btn { transition: none; }
+  .btn-secondary:hover:not(:disabled), .btn-soft:hover:not(:disabled), .qc-btn:hover { transform: none; }
+}
+@media print {
+  .table-wrap, .toolbar, .split-panel, .split-detail, .settings-shell, .sales-panel, .btn-secondary, .btn-soft, .chip, .kpi-row > *, .qc-btn, .meter { box-shadow: none; }
+  .table th { background: #f2f2f2; box-shadow: none; }
+  .input, .select, .textarea { box-shadow: none; }
+}
+
+/* ---------- Dark: sunk fields need a dark well, not a pale one ---------- */
+:root[data-theme='dark'] .input, :root[data-theme='dark'] .select, :root[data-theme='dark'] .textarea,
+:root[data-theme='dark'] .segmented { box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45); }
+:root[data-theme='dark'] .table tbody tr:hover { box-shadow: inset 0 0 0 9999px rgba(255, 255, 255, 0.02); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .input, :root:not([data-theme='light']) .select,
+  :root:not([data-theme='light']) .textarea, :root:not([data-theme='light']) .segmented { box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45); }
+  :root:not([data-theme='light']) .table tbody tr:hover { box-shadow: inset 0 0 0 9999px rgba(255, 255, 255, 0.02); }
+}

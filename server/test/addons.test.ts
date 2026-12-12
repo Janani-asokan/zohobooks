@@ -38,7 +38,7 @@ describe('microfinance is removed', () => {
     expect(trial).not.toContain('microfinance');
     expect(trial).not.toContain('extra_stores');
     expect(trial).not.toContain('pos'); // core now, not an add-on
-    expect(trial).toContain('attendance');
+    expect(trial).not.toContain('attendance'); // core now too: every business has it, so there is nothing to try
   });
 });
 

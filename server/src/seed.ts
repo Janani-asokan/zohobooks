@@ -74,6 +74,9 @@ export async function seed({ quiet = false } = {}) {
     const s = await provisionShop(null, { shopName: name, ownerName: owner, email, phone: `+91 98${String(41000000 + i * 1234567).slice(0, 8)}`, city, planId: plan, years: 1, password: pw('welcome123'), mustChangePassword: true, licenseStart: day(start), features: 'all' });
     if (name === 'Annapoorna Sweets') await query('UPDATE shops SET active = false WHERE id = $1', [s.id]);
   }
+  // Demo businesses show attendance at its strictest, so the register has fingerprint and selfie marks to look at.
+  // A real new shop starts at location-only and its owner picks the method in Shifts & setup.
+  await query("UPDATE shops SET attendance_method = 'biometric'");
   await query('UPDATE shops SET created_at = license_start::timestamptz');
   // SaaS revenue history
   const shops = await query("SELECT id, plan_id, license_start FROM shops WHERE plan_id <> 'trial'");

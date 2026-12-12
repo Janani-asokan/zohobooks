@@ -11,7 +11,6 @@ import { query, withTenant, one, many, type Db } from '../db';
 import { rateLimit, sha256 } from '../auth';
 import { audit } from '../audit';
 import { badRequest, conflict, h, HttpError, notFound, parse } from '../http';
-import { loadEntitlements } from '../services/features';
 import { notifyPunch } from '../services/punchSms';
 import { istDate } from '../../../shared/support';
 
@@ -51,7 +50,6 @@ async function kioskOf(req: Request): Promise<Kiosk> {
       JOIN shops s ON s.id = k.shop_id LEFT JOIN branches b ON b.id = k.branch_id
       WHERE k.key_hash = $1 AND k.revoked_at IS NULL AND s.active`, [sha256(key)]);
   if (!k) throw new HttpError(401, 'This kiosk was removed or its shop is closed. Ask the owner for a new kiosk link.', 'kiosk_unknown');
-  if (!(await loadEntitlements(k.shop_id)).attendance) throw new HttpError(402, 'Staff attendance isn’t active for this shop. The owner can turn it on in Settings → Features.', 'feature_off');
   await query('UPDATE attendance_kiosks SET last_seen_at = now() WHERE id = $1', [k.id]);
   return k;
 }

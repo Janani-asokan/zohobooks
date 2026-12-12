@@ -1,6 +1,6 @@
 import { appsInfo } from '../services/appDownloads';
 import { priceList } from '../services/features';
-import { FEATURES } from '../../../shared/features';
+import { CORE_FEATURES, FEATURES } from '../../../shared/features';
 import { Router } from 'express';
 import { rateLimit } from '../auth';
 import { query, withTenant } from '../db';
@@ -92,7 +92,8 @@ publicRouter.get('/pricing', h(async (_req, res) => {
   const plans = (await query('SELECT id, name, price_per_year, trial_days, max_users, max_branches, max_invoices_per_month FROM plans ORDER BY sort'))
     .map((p) => ({ id: p.id, name: p.name, pricePerYear: Number(p.price_per_year), trialDays: p.trial_days, maxUsers: p.max_users, maxBranches: p.max_branches, maxInvoicesPerMonth: p.max_invoices_per_month }));
   const prices = await priceList();
-  const addons = FEATURES.filter((f) => f.available && !f.retired).map((f) => ({
+  // Core features (counter billing, staff attendance) come with every plan, so they are not priced here.
+  const addons = FEATURES.filter((f) => f.available && !f.retired && !CORE_FEATURES.has(f.key)).map((f) => ({
     key: f.key, name: f.name, summary: f.summary, capacity: !!f.capacity,
     levels: f.levels.map((l) => ({ key: l.key, name: l.name, monthly: prices.find((p) => p.feature === f.key && p.level === l.key)?.monthly ?? f.defaultMonthly[l.key] ?? null })),
   }));

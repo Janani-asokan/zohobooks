@@ -13,12 +13,9 @@ const SHOP = { lat: 13.0827, lng: 80.2707 };
 const scan = (serial = 'MFS110-9001') => ({ serial, model: 'MFS110', quality: 72, hash: crypto.randomBytes(32).toString('hex') });
 
 let shopId = '';
+// What a check-in must prove is the shop's own setting now (attendance comes with every business), not a purchase.
 const setLevel = async (level: string) => {
-  const r = await query("UPDATE shop_features SET level = $2 WHERE shop_id = $1 AND feature_key = 'attendance' AND status = 'active' RETURNING id", [shopId, level]);
-  if (!r.length) {
-    await query(`INSERT INTO shop_features (shop_id, feature_key, level, status, source, starts_on, monthly_price, decided_by)
-      VALUES ($1, 'attendance', $2, 'active', 'paid', current_date, 0, 'test')`, [shopId, level]);
-  }
+  await query('UPDATE shops SET attendance_method = $2 WHERE id = $1', [shopId, level]);
 };
 
 beforeAll(async () => {

@@ -4,7 +4,6 @@ import { rateLimit, type UserCtx } from '../../auth';
 import { audit } from '../../audit';
 import { many, one, type Db } from '../../db';
 import { badRequest, conflict, forbidden, notFound, parse } from '../../http';
-import { entitlementsOf } from '../../services/features';
 import { newChallenge, verifyAssertion, verifyRegistration } from '../../services/webauthn';
 import { istDate } from '../../../../shared/support';
 import { attendanceSummary, type Mark } from '../../../../shared/attendance';
@@ -27,7 +26,13 @@ const today = () => istDate(new Date());
 /** Runs after the request's transaction has committed (the SMS must not hold up or roll back a mark). */
 export const afterCommit = (fn: () => Promise<unknown>) => { setTimeout(() => { void fn(); }, 0); };
 const canManage = (c: UserCtx) => allowed(c, 'attendance.manage');
-const level = async (req: any) => (await entitlementsOf(req)).attendance ?? 'manual';
+/**
+ * What a check-in must prove in this shop. Attendance comes with every business, so this is the owner's choice in
+ * Shifts & setup, not a purchased level: 'manual' asks for location only, 'face' adds a selfie, 'biometric' adds the
+ * person's own fingerprint or face unlock. The thumb-scanner kiosk works whatever this says.
+ */
+const level = async (db: Db, shopId: string) =>
+  String((await one(db, 'SELECT attendance_method FROM shops WHERE id = $1', [shopId]))?.attendance_method ?? 'manual');
 const needs = (lvl: string) => ({ selfie: lvl === 'face' || lvl === 'biometric', biometric: lvl === 'biometric' });
 
 const markOut = (m: any) => ({
@@ -50,7 +55,7 @@ const devicesOf = (db: Db, shopId: string, userId: string) =>
 
 /** My attendance today: am I in, my marks, what a check-in needs, and my devices. */
 attendanceRouter.get('/attendance/me', T(async (db, req, c) => {
-  const lvl = await level(req);
+  const lvl = await level(db, c.shopId);
   const marks = (await myMarks(db, c, today())).map(markOut);
   const b = await homeBranch(db, c.shopId, c.id);
   return {
@@ -128,7 +133,7 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
     noBiometric: z.enum(['unsupported']).optional(),
     note: z.string().trim().max(300).default(''),
   }), req.body);
-  const lvl = await level(req);
+  const lvl = await level(db, c.shopId);
   const need = needs(lvl);
   const marks = await myMarks(db, c, today());
   const state = marks.length && marks[marks.length - 1]!.kind === 'in' ? 'in' : 'out';
@@ -282,6 +287,17 @@ attendanceRouter.put('/attendance/sms', T(async (db, req, c) => {
   await audit(db, req, c.shopId, 'update', 'attendance_sms', c.shopId, { on: b.on, to: to ? `••••••${to.slice(6)}` : 'owner' });
   const set = { on: b.on, to };
   return { ...set, available: !!(await attendanceSmsTemplate()), sendsTo: await punchSmsTo(c.shopId, set) };
+}));
+
+/* ---------- What a check-in must prove ---------- */
+
+/** The owner picks how strict check-in is. Attendance itself is on for every business; this is only the method. */
+attendanceRouter.put('/attendance/method', T(async (db, req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const b = parse(z.object({ method: z.enum(['manual', 'face', 'biometric']) }), req.body);
+  await db.query('UPDATE shops SET attendance_method = $2 WHERE id = $1', [c.shopId, b.method]);
+  await audit(db, req, c.shopId, 'update', 'attendance_method', c.shopId, { method: b.method });
+  return { level: b.method, needs: needs(b.method) };
 }));
 
 /* ---------- Thumb scanner kiosks ---------- */

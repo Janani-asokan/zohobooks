@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { FEATURES, featureByKey, featureForApi, hasFeature, yearlyFromMonthly, type Entitlements } from '../../../shared/features';
+import { CORE_FEATURES, FEATURES, featureByKey, featureForApi, hasFeature, yearlyFromMonthly, type Entitlements } from '../../../shared/features';
 import { todayISO, type UserCtx } from '../auth';
 import { pool, query, type Db } from '../db';
 import { HttpError, badRequest } from '../http';
@@ -95,6 +95,7 @@ export async function shopFeatureHistory(shopId: string) {
 /** Owner asks for a feature (or another level). One open request per feature. */
 export async function requestFeature(shopId: string, feature: string, level: string, by: string, note = '') {
   const f = checkLevel(feature, level);
+  if (CORE_FEATURES.has(feature)) throw badRequest(`${f.name} is included for every business — it is already on.`);
   if (!f.available) throw badRequest(`${f.name} is coming soon and can’t be requested yet`);
   if (f.retired && !(await loadEntitlements(shopId))[feature]) throw badRequest(f.retired);
   const [cur] = await query(`SELECT level, source FROM shop_features WHERE shop_id = $1 AND feature_key = $2 AND ${ACTIVE}`, [shopId, feature]);
@@ -137,7 +138,8 @@ export async function endFeature(db: Db, shopId: string, feature: string, by: st
 
 /** A new shop tries the given features (every available one when not given) for `days` days. */
 export async function grantTrial(db: Db, shopId: string, days: number, by: string, only?: string[]) {
-  for (const f of FEATURES.filter((x) => x.available && !x.retired && !x.capacity && (!only || only.includes(x.key)))) {
+  // Core features need no trial row: they are on for every shop, for good.
+  for (const f of FEATURES.filter((x) => x.available && !x.retired && !x.capacity && !CORE_FEATURES.has(x.key) && (!only || only.includes(x.key)))) {
     await db.query(`INSERT INTO shop_features (shop_id, feature_key, level, status, source, starts_on, ends_on, monthly_price, note, decided_by)
       VALUES ($1,$2,$3,'active','trial',current_date,current_date + $4::int,0,$5,$6) ON CONFLICT DO NOTHING`,
     [shopId, f.key, f.levels[f.levels.length - 1]!.key, days, `${days}-day trial`, by]);

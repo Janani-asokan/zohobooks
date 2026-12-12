@@ -11,7 +11,7 @@ import { listBackups, runBackup } from '../services/backup';
 import { provisionShop } from '../services/provision';
 import { activateFeature, endFeature, priceList, setPrice, shopFeatureHistory } from '../services/features';
 import { aiBalance } from '../services/aiUsage';
-import { FEATURES } from '../../../shared/features';
+import { CORE_FEATURES, FEATURES } from '../../../shared/features';
 import { BUSINESS_TEMPLATES } from '../../../shared/templates';
 import { EMAIL_RE } from '../../../shared/gst';
 import { isStrongPassword, PASSWORD_RULE } from '../../../shared/permissions';
@@ -644,7 +644,7 @@ platformRouter.get(
       WHERE status = 'active' AND starts_on <= current_date AND (ends_on IS NULL OR ends_on >= current_date) GROUP BY 1`);
     res.json({
       features: FEATURES.map((f) => ({
-        key: f.key, name: f.name, group: f.group, summary: f.summary, available: f.available,
+        key: f.key, name: f.name, group: f.group, summary: f.summary, available: f.available, core: CORE_FEATURES.has(f.key),
         shops: counts.find((c) => c.feature_key === f.key)?.n ?? 0,
         levels: f.levels.map((l) => ({ ...l, ...prices.find((p) => p.feature === f.key && p.level === l.key)! })),
       })),

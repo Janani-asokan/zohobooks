@@ -106,3 +106,13 @@
 
 /* Why a tab isn't there. An amber note, not an error: nothing is broken, the role just doesn't carry it. */
 .hr-why { border-left: 4px solid var(--amber-400, #f0b429); background: var(--amber-50, #fffaf0); }
+
+/* Check-in method: one raised choice per row, so the strictness is easy to read and easy to change. */
+.hr-methods { display: grid; gap: 10px; }
+.hr-method { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-lg, 14px);
+  background: var(--surface); box-shadow: var(--lift-1); cursor: pointer; transition: box-shadow .15s ease, border-color .15s ease; }
+.hr-method:hover { box-shadow: var(--lift-2); }
+.hr-method.is-on { border-color: var(--brand-500); box-shadow: var(--lift-2); }
+.hr-method input { margin-top: 3px; flex: none; }
+.hr-method span { display: grid; gap: 2px; min-width: 0; }
+.hr-method small { color: var(--muted); }

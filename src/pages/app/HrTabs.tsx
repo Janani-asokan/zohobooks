@@ -521,6 +521,35 @@ export function Holidays({ canManage }: { canManage: boolean }) {
 interface ShiftFull extends ShiftLite { graceMin: number; breakMin: number; isDefault: boolean }
 interface StaffRow { id: string; name: string; role: string; active: boolean; shiftId: string | null; managerId: string | null; managerName: string | null }
 
+/**
+ * How strict check-in is. Staff attendance comes with every business, so the owner picks the method here instead of
+ * buying a level. Location-only is the default so nobody is shut out by a phone without a fingerprint reader.
+ */
+const METHODS: Array<{ key: 'manual' | 'face' | 'biometric'; name: string; text: string }> = [
+  { key: 'manual', name: 'Location only', text: 'Staff tap Check in; where they were is recorded.' },
+  { key: 'face', name: 'Selfie and location', text: 'Each check-in also takes a selfie.' },
+  { key: 'biometric', name: 'Fingerprint or face unlock, selfie and location', text: 'Staff confirm on their own phone or laptop. The thumb-scanner kiosk works either way.' },
+];
+
+function CheckinMethod() {
+  const me = useQuery({ queryKey: ['attendance', 'me'], queryFn: () => api.get<{ level: string }>('/shop/attendance/me') });
+  const set = useMut((method: string) => api.put('/shop/attendance/method', { method }), [['attendance']], { success: 'Saved' });
+  const now = me.data?.level ?? 'manual';
+  return (
+    <section className="card">
+      <div className="card-header"><div><h3>What a check-in must prove</h3><p>Included for every business. Pick what staff have to give when they check in.</p></div></div>
+      <div className="card-body hr-methods">
+        {METHODS.map((m) => (
+          <label key={m.key} className={`hr-method ${now === m.key ? 'is-on' : ''}`}>
+            <input type="radio" name="attendance-method" checked={now === m.key} disabled={set.isPending} onChange={() => set.mutate(m.key)} />
+            <span><b>{m.name}</b><small>{m.text}</small></span>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function ShiftsSetup({ places }: { places: ReactNode }) {
   const shifts = useQuery({ queryKey: ['attendance', 'shifts'], queryFn: () => api.get<ShiftFull[]>('/shop/attendance/shifts') });
   const staff = useQuery({ queryKey: ['attendance', 'staff'], queryFn: () => api.get<StaffRow[]>('/shop/attendance/staff') });
@@ -534,6 +563,7 @@ export function ShiftsSetup({ places }: { places: ReactNode }) {
   const def = shifts.data?.find((s) => s.isDefault);
   return (
     <div className="hr-setup">
+      <CheckinMethod />
       <section className="card">
         <div className="card-header row" style={{ justifyContent: 'space-between' }}>
           <div><h3>Shifts</h3><p>Working hours, grace for late arrival, break and weekly offs.</p></div>

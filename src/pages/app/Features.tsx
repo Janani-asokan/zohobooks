@@ -17,7 +17,7 @@ interface ShopFeature {
 interface HistoryRow { id: string; feature: string; level: string; status: string; source: string; startsOn: string; endsOn: string | null; monthlyPrice: number | null; createdAt: string }
 
 /** Everything every shop gets, whatever add-ons it has. */
-const CORE = ['GST invoices, bill of supply and credit notes', 'Customers, payments received and dues', 'Items, stock and low-stock alerts', 'Sales, profit and GST reports (GSTR-1, GSTR-3B)', 'Banking and cash', 'WhatsApp sharing, UPI QR and printing', 'Staff logins with roles'];
+const CORE = ['GST invoices, bill of supply and credit notes', 'Counter billing (POS)', 'Customers, payments received and dues', 'Items, stock and low-stock alerts', 'Sales, profit and GST reports (GSTR-1, GSTR-3B)', 'Banking and cash', 'WhatsApp sharing, UPI QR and printing', 'Staff logins with roles', 'Staff attendance: thumb scanner, phone check-in, shifts and leave'];
 
 const SOURCE: Record<string, string> = { trial: 'Trial', paid: 'On', complimentary: 'On', grandfathered: 'On' };
 

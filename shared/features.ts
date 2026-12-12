@@ -189,8 +189,11 @@ export const FEATURES: FeatureDef[] = [
 /** How much a capacity add-on adds: 'plus3' → 3; not active → 0. */
 export const capacityOf = (ent: Entitlements, key: string) => Number(/^plus(\d+)$/.exec(ent[key] ?? '')?.[1] ?? 0);
 
-/** Shown on the Features page: everything offered, plus anything retired that this shop still has. */
-export const offeredTo = (ent: Entitlements) => FEATURES.filter((f) => f.available && (!f.retired || !!ent[f.key]));
+/**
+ * Shown on the Features page: everything offered, plus anything retired that this shop still has. Core features are
+ * left out: they are already on for everyone, so a price and an "Ask to turn on" button would be wrong.
+ */
+export const offeredTo = (ent: Entitlements) => FEATURES.filter((f) => f.available && !CORE_FEATURES.has(f.key) && (!f.retired || !!ent[f.key]));
 
 export const FEATURE_KEYS = FEATURES.map((f) => f.key);
 export type FeatureKey = (typeof FEATURES)[number]['key'];
@@ -201,10 +204,12 @@ export type Entitlements = Record<string, string>;
 
 /** True when the shop has the feature at `minLevel` or above (any level when not given). */
 /**
- * Part of the core billing every shop gets (no longer an add-on): counter billing (POS) moved here so it can't vanish
- * from a shop when a trial ends. Old shop_features rows for these keys are simply ignored.
+ * Part of the core billing every shop gets (no longer an add-on): counter billing (POS) and staff attendance moved
+ * here so they can't vanish from a shop when a trial ends. Every business that signs up is run by its owner, so
+ * attendance is something they all need from day one rather than something to buy. Old shop_features rows for these
+ * keys are simply ignored, and `offeredTo` keeps them off the add-on list.
  */
-export const CORE_FEATURES = new Set(['pos']);
+export const CORE_FEATURES = new Set(['pos', 'attendance']);
 
 export function hasFeature(ent: Entitlements, key: string, minLevel?: string) {
   if (CORE_FEATURES.has(key)) return true;
