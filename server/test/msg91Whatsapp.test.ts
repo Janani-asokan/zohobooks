@@ -151,6 +151,43 @@ describe('what a test really proves', () => {
   });
 });
 
+describe('a widget whose WhatsApp is a retry channel', () => {
+  it('asks for the retry after sending, so the code goes out on WhatsApp too', async () => {
+    const a = await admin();
+    const calls = stubMsg91(() => json({ type: 'success', message: 'OTP sent successfully', reqId: 'req-retry-1' }));
+    const r = await a.post('/api/platform/whatsapp/otp-test').send({ phone: '6383495030', widgetId: 'w1', retryChannel: 'whatsapp' });
+    expect(r.body.ok, JSON.stringify(r.body)).toBe(true);
+    const retry = calls.find((c) => c.url.endsWith('/retryOtp'));
+    expect(retry, 'the retry should have been asked for').toBeTruthy();
+    expect(retry!.body).toMatchObject({ widgetId: 'w1', reqId: 'req-retry-1', retryChannel: 'whatsapp' });
+    expect(r.body.said).toContain('accepted');
+  });
+
+  it('says so when MSG91 refuses the retry, instead of swallowing it', async () => {
+    const a = await admin();
+    stubMsg91((u) => u.endsWith('/retryOtp')
+      ? json({ type: 'error', message: 'Retry channel not configured' })
+      : json({ type: 'success', message: 'OTP sent successfully', reqId: 'req-retry-2' }));
+    const r = await a.post('/api/platform/whatsapp/otp-test').send({ phone: '6383495030', widgetId: 'w1', retryChannel: 'nosuch' });
+    expect(r.body.ok).toBe(true);
+    expect(r.body.said).toContain('Retry channel not configured');
+  });
+
+  it('still signs in when the retry is refused, because the code is already out on the first channel', async () => {
+    await query(`UPDATE platform_config SET wa = jsonb_set(wa, '{otp,retryChannel}', '"nosuch"') WHERE id = 1`);
+    stubMsg91((u) => {
+      if (u.endsWith('/retryOtp')) return json({ type: 'error', message: 'Retry channel not configured' });
+      if (u.endsWith('/sendOtp')) return json({ type: 'success', message: 'OTP sent successfully', reqId: 'req-retry-3' });
+      return json({ type: 'error', message: 'unexpected ' + u });
+    });
+    const sent = await post(agent(), '/api/auth/otp/send', { phone: '9840012345', channel: 'whatsapp' });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    await query(`UPDATE platform_config SET wa = jsonb_set(wa, '{otp,retryChannel}', '""') WHERE id = 1`);
+    // This send counts against the one-every-30-seconds rule, so the sign-in tests below start from a clean slate.
+    await query('DELETE FROM login_otps');
+  });
+});
+
 describe('testing before saving', () => {
   it('tests the widget ID typed into the form, not the saved one', async () => {
     const a = await admin();

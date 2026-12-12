@@ -18,7 +18,9 @@ import { platformSupportRouter } from './platformSupport';
 import { platformLogsRouter } from './platformLogs';
 import { appsInfo, setAndroid } from '../services/appDownloads';
 import { waDigits } from '../../../shared/support';
-import { PAY_VALUES, fetchWaNumbers, fetchWaTemplates, msg91Ready, sendWaTemplate, waSettings, widgetSendOtp } from '../services/msg91Whatsapp';
+import {
+  PAY_VALUES, fetchWaNumbers, fetchWaTemplates, msg91Ready, sendWaTemplate, waSettings, widgetRetryOtp, widgetSendOtp,
+} from '../services/msg91Whatsapp';
 import { ATTENDANCE_VALUES, attendanceSmsTemplate, DEFAULT_ATTENDANCE_VARS, sendAttendanceSms, DEFAULT_VARS, otpSettings, sendBillSms, sendLoginOtp, smsNumber, smsSettings, type SmsSettings } from '../services/sms';
 import { fetchTaxpayer, forgetProvider, lookupProvider, type LookupProvider } from '../services/gstinLookup';
 import { checkGstin } from '../../../shared/gst';
@@ -332,7 +334,8 @@ platformRouter.put('/whatsapp', h(async (req, res) => {
     otp: z.object({
       widgetId: z.string().trim().max(64).regex(/^[A-Za-z0-9]*$/, 'The widget ID is letters and digits only').default(''),
       enabled: z.boolean().default(false),
-    }).default({ widgetId: '', enabled: false }),
+      retryChannel: z.string().trim().max(32).default(''),
+    }).default({ widgetId: '', enabled: false, retryChannel: '' }),
   }), req.body);
   if (!(await msg91Ready())) throw badRequest('Add the MSG91 auth key under SMS first; WhatsApp uses the same key.');
   if (b.pay.enabled) {
@@ -363,10 +366,24 @@ platformRouter.post('/whatsapp/test', h(async (req, res) => {
 /** Sends a real sign-in code through the widget, so the channel is proved before anyone depends on it. */
 platformRouter.post('/whatsapp/otp-test', h(async (req, res) => {
   // The widget ID comes from the form, not the saved settings: the test exists to prove an ID before it is saved.
-  const b = parse(z.object({ phone: z.string().trim().max(20), widgetId: z.string().trim().max(64).regex(/^[A-Za-z0-9]*$/, 'The widget ID is letters and digits only').default('') }), req.body);
+  const b = parse(z.object({
+    phone: z.string().trim().max(20),
+    widgetId: z.string().trim().max(64).regex(/^[A-Za-z0-9]*$/, 'The widget ID is letters and digits only').default(''),
+    retryChannel: z.string().trim().max(32).default(''),
+  }), req.body);
   const to = waDigits(b.phone);
   if (!to) throw badRequest('Enter the mobile number to send the code to');
-  try { const { reqId, said } = await widgetSendOtp(to, b.widgetId); res.json({ ok: true, to, reqId, said }); }
+  try {
+    const { reqId, said } = await widgetSendOtp(to, b.widgetId);
+    // The retry is reported separately: it is the step that puts the code on WhatsApp when the widget's first
+    // channel is SMS, so the super admin needs to see it refused rather than have it swallowed.
+    let retried = '';
+    if (b.retryChannel) {
+      try { await widgetRetryOtp(reqId, b.retryChannel, b.widgetId); retried = `Retry on “${b.retryChannel}” accepted.`; }
+      catch (e) { retried = `The retry on “${b.retryChannel}” was refused: ${(e as Error).message}`; }
+    }
+    res.json({ ok: true, to, reqId, said: [said, retried].filter(Boolean).join(' ') });
+  }
   catch (e) { res.json({ ok: false, error: (e as Error).message }); }
 }));
 

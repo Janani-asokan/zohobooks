@@ -9,7 +9,7 @@ import { config } from '../config';
 import { query, tx, withTenant } from '../db';
 import { badRequest, h, HttpError, parse } from '../http';
 import { otpSettings, sendLoginOtp, smsNumber, verifyLoginOtp } from '../services/sms';
-import { otpWidgetOn, widgetSendOtp, widgetVerifyOtp } from '../services/msg91Whatsapp';
+import { otpWidgetOn, waSettings, widgetRetryOtp, widgetSendOtp, widgetVerifyOtp } from '../services/msg91Whatsapp';
 import { googleSettings, verifyGoogleCredential } from '../services/googleAuth';
 import { mailConfigured, sendMail } from '../mailer';
 import { provisionShop } from '../services/provision';
@@ -199,6 +199,11 @@ authRouter.post(
     if (row.sends >= OTP_SENDS_PER_HOUR) throw new HttpError(429, 'Too many OTPs for this number. Try again in an hour, or sign in with your email.', 'rate_limited');
     if (via === 'whatsapp') {
       const { reqId } = await widgetSendOtp(`91${m}`);
+      // A widget whose first channel is SMS sends nothing on WhatsApp until the retry names that channel. Where
+      // WhatsApp is the first channel this is left empty and no retry is made. A refused retry is not fatal: the
+      // code is already out on the widget's first channel, and the same reqId verifies it either way.
+      const retry = (await waSettings()).otp?.retryChannel;
+      if (retry) await widgetRetryOtp(reqId, retry).catch(() => {});
       await query("UPDATE login_otps SET sends = sends + 1, tries = 0, sent_at = now(), req_id = $2, channel = 'whatsapp' WHERE mobile = $1", [m, reqId]);
     } else {
       await sendLoginOtp(m, set!);

@@ -37,8 +37,14 @@ export interface WaSettings {
   integratedNumber?: string;
   /** The approved template that confirms a payment, and what goes into its variables. */
   pay?: { name: string; lang: string; enabled: boolean; vars: PayValue[] };
-  /** The OTP widget that sends sign-in codes; its channels are configured in MSG91, not here. */
-  otp?: { widgetId: string; enabled: boolean };
+  /**
+   * The OTP widget that sends sign-in codes; its channels are configured in MSG91, not here.
+   *
+   * `retryChannel` is for a widget whose first channel is SMS and whose WhatsApp is a retry channel: MSG91 then
+   * sends nothing on WhatsApp until retryOtp names that channel. It is typed in rather than chosen, because the
+   * value MSG91 expects belongs to the widget's own Channels Configuration. Empty means no retry.
+   */
+  otp?: { widgetId: string; enabled: boolean; retryChannel?: string };
 }
 
 export async function waSettings(): Promise<WaSettings> {
@@ -272,11 +278,12 @@ export async function widgetSendOtp(identifier: string, widgetId?: string): Prom
 }
 
 /** Resends the code, on another channel when the widget has more than one. */
-export async function widgetRetryOtp(reqId: string, retryChannel?: string) {
+export async function widgetRetryOtp(reqId: string, retryChannel?: string, widgetId?: string) {
   const key = await need();
-  const s = await waSettings();
+  const id = widgetId || (await waSettings()).otp?.widgetId;
+  if (!id) throw new HttpError(501, 'No OTP widget is configured.', 'not_configured');
   return msg91Json('widget_retry', `${WIDGET_BASE}/retryOtp`, {
-    method: 'POST', body: JSON.stringify({ widgetId: s.otp!.widgetId, reqId, ...(retryChannel ? { retryChannel } : {}) }),
+    method: 'POST', body: JSON.stringify({ widgetId: id, reqId, ...(retryChannel ? { retryChannel } : {}) }),
   }, key);
 }
 

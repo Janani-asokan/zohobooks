@@ -10,7 +10,7 @@ interface WaView {
   ready: boolean;
   integratedNumber: string;
   pay: { name: string; lang: string; enabled: boolean; vars: PayValue[] };
-  otp: { widgetId: string; enabled: boolean };
+  otp: { widgetId: string; enabled: boolean; retryChannel: string };
   values: PayValue[];
 }
 interface WaTemplate { name: string; language: string; status: string; body: string; variables: number; category: string }
@@ -39,7 +39,7 @@ export function WhatsappTemplatesCard() {
   const qc = useQueryClient();
   const toast = useToast();
   const [f, setF] = useState<Omit<WaView, 'values' | 'ready'>>({
-    integratedNumber: '', pay: { name: '', lang: '', enabled: false, vars: [] }, otp: { widgetId: '', enabled: false },
+    integratedNumber: '', pay: { name: '', lang: '', enabled: false, vars: [] }, otp: { widgetId: '', enabled: false, retryChannel: '' },
   });
   const [busy, setBusy] = useState('');
   const [phone, setPhone] = useState('');
@@ -100,7 +100,7 @@ export function WhatsappTemplatesCard() {
   };
   const runOtpTest = async () => {
     setBusy('otp'); setOtpTest(null);
-    try { setOtpTest(await api.post('/platform/whatsapp/otp-test', { phone: otpPhone, widgetId: f.otp.widgetId })); }
+    try { setOtpTest(await api.post('/platform/whatsapp/otp-test', { phone: otpPhone, widgetId: f.otp.widgetId, retryChannel: f.otp.retryChannel })); }
     catch (e) { setOtpTest({ ok: false, error: (e as Error).message }); } finally { setBusy(''); }
   };
 
@@ -246,6 +246,9 @@ export function WhatsappTemplatesCard() {
         <div className="small strong">Sign-in codes on WhatsApp</div>
         <div className="small muted">
           Your MSG91 OTP widget sends and checks the code; the channels it uses are set in MSG91 under Channels Configuration.
+          If a code arrives by SMS but never on WhatsApp, WhatsApp is a <em>retry</em> channel there rather than the first one:
+          MSG91 sends nothing on it until the retry names it. Put that channel’s name in the field below and it will be asked
+          for every time; leave it empty when WhatsApp is already the first channel.
           The sign-in page then offers “Send code on WhatsApp” beside the SMS option. Turn captcha validation and invisible OTP
           off in the widget settings — MSG91 does not support either from a server.
         </div>
@@ -253,6 +256,10 @@ export function WhatsappTemplatesCard() {
           <Field label="Widget ID" hint="MSG91 → OTP → Widgets → Widget Summary">
             <input className="input mono" style={{ width: 300, maxWidth: '100%' }} value={f.otp.widgetId}
               onChange={(e) => setF({ ...f, otp: { ...f.otp, widgetId: e.target.value.trim() } })} placeholder="e.g. 366c67724656383631313031" />
+          </Field>
+          <Field label="Retry channel" hint="Only if WhatsApp is a retry channel, not the first one">
+            <input className="input mono" style={{ width: 140 }} value={f.otp.retryChannel} placeholder="(none)"
+              onChange={(e) => setF({ ...f, otp: { ...f.otp, retryChannel: e.target.value.trim() } })} />
           </Field>
           <Field label="Send a test code to">
             <input className="input" style={{ width: 180 }} value={otpPhone} onChange={(e) => setOtpPhone(e.target.value)} placeholder="98400 12345" />
