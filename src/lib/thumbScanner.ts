@@ -12,7 +12,14 @@
  * FM220, SecuGen or Morpho, which need the maker's Windows service or Android SDK to read the finger.
  */
 
-export interface ScanHit { scannerId?: string; template?: string }
+export interface ScanHit {
+  scannerId?: string;
+  template?: string;
+  /** How strong the read was, 0-100, when the scanner says. Shown while registering a finger. */
+  quality?: number;
+  /** How usable the print is, 1 (best) to 5 (poor): the standard NFIQ grade, when the scanner says. */
+  nfiq?: number;
+}
 export interface ThumbDriver {
   key: string;
   name: string;
@@ -93,7 +100,7 @@ async function mantra<T>(path: string, body?: object, timeoutMs = 20_000): Promi
   });
   return r.json() as Promise<T>;
 }
-type MantraCapture = { ErrorCode: string; ErrorDescription?: string; IsoTemplate?: string; Quality?: number };
+type MantraCapture = { ErrorCode: string; ErrorDescription?: string; IsoTemplate?: string; Quality?: number; Nfiq?: number };
 
 export const mantraDriver: ThumbDriver = {
   key: 'mantra',
@@ -109,7 +116,7 @@ export const mantraDriver: ThumbDriver = {
           const r = await mantra<MantraCapture>('capture', { Quality: 60, TimeOut: 10 }, 15_000);
           failures = 0;
           if (stopped) return;
-          if (r.ErrorCode === '0' && r.IsoTemplate) { onHit({ template: r.IsoTemplate }); await new Promise((res) => setTimeout(res, 2500)); }
+          if (r.ErrorCode === '0' && r.IsoTemplate) { onHit({ template: r.IsoTemplate, quality: r.Quality, nfiq: r.Nfiq }); await new Promise((res) => setTimeout(res, 2500)); }
           else if (!/time ?out|-1140/i.test(`${r.ErrorCode} ${r.ErrorDescription ?? ''}`)) {
             onError(r.ErrorDescription || `Scanner error ${r.ErrorCode}`); await new Promise((res) => setTimeout(res, 3000));
           }

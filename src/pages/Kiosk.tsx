@@ -3,6 +3,7 @@ import { CheckCircle2, Fingerprint, KeyRound, Loader2, LogIn, LogOut, Maximize, 
 import { API_BASE } from '@/lib/platform';
 import { DRIVERS, driverByKey, type ScanHit } from '@/lib/thumbScanner';
 import { heldPunches, holdPunch, newPunchRef, onPunchQueueChange, sendHeldPunches, type HeldPunch } from '@/lib/attendanceQueue';
+import { playChime, unlockChime } from '@/lib/chime';
 import { isNetworkError } from '@/lib/offlineQueue';
 import '@/styles/kiosk.css';
 
@@ -86,6 +87,9 @@ export default function Kiosk() {
 
   const show = (r: Result) => {
     setResult(r);
+    // The sound an access reader is expected to make: a rising chime when the punch is taken, a low double buzz
+    // when it is refused. Someone at the door knows which without reading the screen.
+    playChime(r.ok ? 'accept' : 'reject');
     window.clearTimeout(clearTimer.current);
     clearTimer.current = window.setTimeout(() => setResult(null), r.ok ? 4000 : 6000);
     try { navigator.vibrate?.(r.ok ? 80 : [60, 60, 60]); } catch { /* */ }
@@ -113,9 +117,15 @@ export default function Kiosk() {
       const gallery = infoRef.current?.templates ?? [];
       if (e?.waiting) {
         if (hit.template && driver.match && (await driver.match(hit.template, gallery))) throw new Error('This finger is already registered.');
-        const r = await call<{ name: string }>(key, '/enrol', { code: e.code, ...hit });
+        const r = await call<{ name: string }>(key, '/enrol', { code: e.code, scannerId: hit.scannerId, template: hit.template });
         setEnrol(null); load();
-        show({ ok: true, title: `${r.name}, your thumb is registered`, sub: 'Next time, just place it on the scanner to punch in or out.' });
+        // A faint print registers happily and then fails every morning, so say so now while it can be redone.
+        const weak = (hit.quality !== undefined && hit.quality < 60) || (hit.nfiq !== undefined && hit.nfiq >= 4);
+        const grade = hit.quality !== undefined ? ` Read strength ${hit.quality} out of 100.` : '';
+        show({ ok: true, title: `${r.name}, your thumb is registered`,
+          sub: weak
+            ? `${grade.trim()} That is on the weak side — if punching in is slow, register again with a cleaner, flatter press.`
+            : `Next time, just place it on the scanner to punch in or out.${grade}` });
       } else {
         let body: object = hit;
         if (hit.template) {
@@ -154,6 +164,15 @@ export default function Kiosk() {
     setScannerError('');
     return driver.listen((h) => void onHit(h), (m) => setScannerError(m));
   }, [key, driver, onHit]);
+
+  // Browsers only allow sound after someone has touched the page; the kiosk is touched when it is set up.
+  useEffect(() => {
+    const on = () => { unlockChime(); };
+    window.addEventListener('pointerdown', on);
+    window.addEventListener('keydown', on);
+    on();
+    return () => { window.removeEventListener('pointerdown', on); window.removeEventListener('keydown', on); };
+  }, []);
 
   if (!key) {
     return (
