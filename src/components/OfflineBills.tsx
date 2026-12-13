@@ -12,6 +12,7 @@ import { registerDevice } from '@/lib/deviceSeries';
 import { ConfirmModal, Modal } from '@/components/ui';
 import { money } from '@/lib/format';
 import { allChanges, dropChange, onOutboxChange, setOutboxUser, type OutboxEntry } from '@/lib/outbox';
+import { sendHeldPunches } from '@/lib/attendanceQueue';
 import { syncOutbox } from '@/lib/outboxSync';
 import { allBills, unsentBills, offlineRef, onQueueChange, removeBill, syncBills, type OfflineBill } from '@/lib/offlineQueue';
 
@@ -80,6 +81,14 @@ export function OfflineSync() {
         `${r.saved.map((b) => b.invoiceNumber).filter(Boolean).slice(0, 4).join(', ')}${differ.length ? ` · ${differ.length} came to a different total, see Offline bills` : ''}`);
     }
     if (r.failed.length) toast('error', `${r.failed.length} offline bill${r.failed.length === 1 ? '' : 's'} need${r.failed.length === 1 ? 's' : ''} attention`, r.failed[0]!.lastError ?? '');
+    // Check-ins and check-outs the phone was holding. They carry the time they were made at, so a day with no
+    // signal still counts for the hours that were actually worked.
+    const p = await sendHeldPunches(me.shop.id).catch(() => ({ sent: [], failed: [] }));
+    if (p.sent.length) {
+      qc.invalidateQueries({ queryKey: ['attendance'] });
+      toast('success', `${p.sent.length} punch${p.sent.length === 1 ? '' : 'es'} made offline ${p.sent.length === 1 ? 'is' : 'are'} now saved`, 'They count for the time they were made at.');
+    }
+    if (p.failed.length) toast('error', `${p.failed.length} offline punch${p.failed.length === 1 ? '' : 'es'} couldn’t be saved`, `${p.failed[0]!.lastError ?? ''} Ask the owner to mark that time by hand.`);
   }, [me, qc, toast]);
   useEffect(() => { if (online) void run(); }, [online, run]);
   // "Send now" in the Offline bills list: try at once, even if the connection looked weak a moment ago.

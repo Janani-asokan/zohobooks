@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Fingerprint, KeyRound, Loader2, LogIn, LogOut, Maximize, XCircle } from 'lucide-react';
 import { API_BASE } from '@/lib/platform';
 import { DRIVERS, driverByKey, type ScanHit } from '@/lib/thumbScanner';
+import { heldPunches, holdPunch, newPunchRef, onPunchQueueChange, sendHeldPunches, type HeldPunch } from '@/lib/attendanceQueue';
+import { isNetworkError } from '@/lib/offlineQueue';
 import '@/styles/kiosk.css';
 
 /**
@@ -24,7 +26,26 @@ async function call<T>(key: string, path: string, body?: object): Promise<T> {
   return j as T;
 }
 
-type Info = { label: string; shop: string; branch: string | null; enrolled: number; templates: Array<{ thumbId: string; template: string }> };
+/**
+ * Which way the punch goes when there is no internet to ask. The tablet looks at what it has already held for this
+ * finger today: nothing yet means IN, an IN means OUT, and so on. When the queue is sent the server checks the same
+ * thing against the real register, so a punch the tablet could not see is still ordered correctly.
+ */
+async function nextKindOffline(fingerKey: string, kioskKey: string): Promise<'in' | 'out'> {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const mine = (await heldPunches(kioskKey))
+    .filter((p) => p.where === 'kiosk' && (p.body as { thumbId?: string }).thumbId === fingerKey
+      && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(p.madeAt)) === today);
+  return mine.length && mine[mine.length - 1]!.kind === 'in' ? 'out' : 'in';
+}
+
+/** A dead connection (worth holding the punch for) as opposed to the server refusing it. */
+const offlineError = (e: unknown) => {
+  const st = (e as { status?: number }).status;
+  return st === undefined || st === 0 || st === 502 || st === 503 || st === 504 || st === 408 || isNetworkError(e);
+};
+
+type Info = { label: string; shop: string; branch: string | null; enrolled: number; templates: Array<{ thumbId: string; name: string; template: string }> };
 type Punch = { name: string; kind: 'in' | 'out'; at: string; designation: string; department: string; firstIn: string | null; workedMin: number; punches: number };
 type Result = { ok: boolean; title: string; sub: string; kind?: 'in' | 'out'; who?: Punch };
 
@@ -47,6 +68,8 @@ export default function Kiosk() {
   const enrolRef = useRef(enrol);
   enrolRef.current = enrol;
   const [driverKey, setDriverKey] = useState(() => store.get(DRIVER));
+  // Punches this tablet is holding because the broadband was down.
+  const [held, setHeld] = useState<HeldPunch[]>([]);
   const driver = driverByKey(driverKey);
   const [scannerError, setScannerError] = useState('');
   const infoRef = useRef(info);
@@ -57,6 +80,7 @@ export default function Kiosk() {
   const load = useCallback(() => {
     if (!key) return;
     call<Info>(key, '/me').then((i) => { setInfo(i); setError(''); }).catch((e: Error & { status?: number }) => { setError(e.message); if (e.status === 401) { store.set(KEY, null); setKey(null); } });
+    void sendHeldPunches(key, { kioskKey: key }).catch(() => undefined);
   }, [key]);
   useEffect(() => { load(); const t = setInterval(load, 5 * 60_000); return () => clearInterval(t); }, [load]);
 
@@ -66,6 +90,19 @@ export default function Kiosk() {
     clearTimer.current = window.setTimeout(() => setResult(null), r.ok ? 4000 : 6000);
     try { navigator.vibrate?.(r.ok ? 80 : [60, 60, 60]); } catch { /* */ }
   };
+
+  // Show what is waiting, and keep trying to send it: when the connection returns, every 30 seconds while any are
+  // held, and whenever the queue changes. A tablet left alone all day still empties itself.
+  useEffect(() => {
+    if (!key) return;
+    const refresh = () => { void heldPunches(key).then(setHeld); };
+    refresh();
+    const off = onPunchQueueChange(refresh);
+    const send = () => { void sendHeldPunches(key, { kioskKey: key }).then(refresh).catch(() => undefined); };
+    window.addEventListener('online', send);
+    const t = window.setInterval(send, 30_000);
+    return () => { off(); window.removeEventListener('online', send); window.clearInterval(t); };
+  }, [key]);
 
   const onHit = useCallback(async (hit: ScanHit) => {
     if (!key || busy) return;
@@ -86,9 +123,26 @@ export default function Kiosk() {
           if (!thumbId) throw new Error('This finger isn’t registered. Ask the owner to add it in Attendance → Thumb scanner.');
           body = { thumbId };
         }
-        const r = await call<Punch>(key, '/punch', body);
-        show({ ok: true, kind: r.kind, who: r, title: r.kind === 'in' ? `Welcome, ${r.name}` : `Bye, ${r.name}`,
-          sub: `Punched ${r.kind === 'in' ? 'IN' : 'OUT'} at ${clock(r.at)}` });
+        const madeAt = new Date();
+        // Its own ref, made before the send: if the reply is lost on the way back, the tablet sends the very same
+        // punch again and the server saves it once.
+        const ref = newPunchRef();
+        try {
+          const r = await call<Punch>(key, '/punch', { ...body, clientRef: ref, madeAt: madeAt.toISOString() });
+          show({ ok: true, kind: r.kind, who: r, title: r.kind === 'in' ? `Welcome, ${r.name}` : `Bye, ${r.name}`,
+            sub: `Punched ${r.kind === 'in' ? 'IN' : 'OUT'} at ${clock(r.at)}` });
+        } catch (err) {
+          if (!offlineError(err)) throw err;
+          // The broadband is down. The finger was matched here on the tablet, so the person is known: punch them
+          // and hold it. Nobody is turned away at the door because a router rebooted.
+          const thumbId = (body as { thumbId?: string }).thumbId ?? null;
+          const named = thumbId ? infoRef.current?.templates.find((t) => t.thumbId === thumbId)?.name : undefined;
+          const who = named ?? 'Your punch';
+          const kind = await nextKindOffline(thumbId ?? JSON.stringify(body), key);
+          await holdPunch({ ref, where: 'kiosk', shopId: key, who, kind, madeAt: madeAt.toISOString(), body: { ...body } as Record<string, unknown> });
+          show({ ok: true, kind, title: named ? (kind === 'in' ? `Welcome, ${named}` : `Bye, ${named}`) : 'Punch saved',
+            sub: `Punched ${kind === 'in' ? 'IN' : 'OUT'} at ${clock(madeAt.toISOString())} · no internet, saved on this tablet and sent when it is back` });
+        }
       }
     } catch (err) {
       show({ ok: false, title: 'Not marked', sub: (err as Error).message });
@@ -158,7 +212,10 @@ export default function Kiosk() {
           </form>
         ) : !enrol && (
           <>
-            <span>{info ? `${info.enrolled} thumb${info.enrolled === 1 ? '' : 's'} registered` : ''}</span>
+            <span>
+              {info ? `${info.enrolled} thumb${info.enrolled === 1 ? '' : 's'} registered` : ''}
+              {held.length > 0 && <strong style={{ marginLeft: 10 }}>· {held.length} punch{held.length === 1 ? '' : 'es'} waiting to send</strong>}
+            </span>
             <span className="row" style={{ gap: 14 }}>
               <select className="kiosk-select" aria-label="Scanner type" value={driver.key} onChange={(e) => { store.set(DRIVER, e.target.value); setDriverKey(e.target.value); }}>
                 {DRIVERS.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}

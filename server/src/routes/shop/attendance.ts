@@ -13,6 +13,7 @@ import { notifyPunch, attendanceSmsSetting, punchSmsTo } from '../../services/pu
 import { attendanceSmsTemplate } from '../../services/sms';
 import { randomToken, sha256 } from '../../auth';
 import { newEnrolCode } from '../kiosk';
+import { punchTime, lateNote } from '../../services/punchTime';
 
 /*
  * Staff attendance (add-on). Each person checks in and out from their own phone or laptop. What a check-in must
@@ -39,9 +40,11 @@ const markOut = (m: any) => ({
   id: m.id, userId: m.user_id, userName: m.user_name, kind: m.kind, day: typeof m.day === 'string' ? m.day : istDate(m.day), at: m.at,
   lat: m.lat, lng: m.lng, accuracy: m.accuracy_m, distanceM: m.distance_m === null ? null : Math.round(m.distance_m), outside: m.outside,
   hasSelfie: !!m.has_selfie, method: m.method, manual: !!m.marked_by, note: m.note, deviceLabel: m.device_label ?? null,
+  /** The device had been holding this punch and sent it when the internet came back. */
+  late: !!m.late_sync,
 });
 const MARK_SQL = `SELECT m.id, m.user_id, m.user_name, m.kind, to_char(m.day, 'YYYY-MM-DD') AS day, m.at, m.lat, m.lng, m.accuracy_m, m.distance_m, m.outside,
-    m.selfie IS NOT NULL AS has_selfie, m.method, m.marked_by, m.note, d.label AS device_label
+    m.selfie IS NOT NULL AS has_selfie, m.method, m.marked_by, m.note, m.late_sync, d.label AS device_label
   FROM attendance_marks m LEFT JOIN attendance_devices d ON d.id = m.device_id`;
 
 /** The branch a person works at (their own, else the main one) with its location, when set. */
@@ -132,10 +135,24 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
     /** The device can't do fingerprint / face unlock (for example the phone app); the mark is flagged for the owner. */
     noBiometric: z.enum(['unsupported']).optional(),
     note: z.string().trim().max(300).default(''),
+    /** This device's own id for the punch, so sending it twice saves it once (src/lib/attendanceQueue.ts). */
+    clientRef: z.string().trim().min(8).max(64).optional(),
+    /** When it was made, for a punch the device had been holding because there was no internet. */
+    madeAt: z.string().datetime().optional(),
   }), req.body);
+  // Already here: the reply was lost on the way back, or the device is sending its queue again. Give back the
+  // same mark rather than punching the person in twice.
+  if (b.clientRef) {
+    const had = await one(db, `${MARK_SQL} WHERE m.shop_id = $1 AND m.client_ref = $2`, [c.shopId, b.clientRef]);
+    if (had) return markOut(had);
+  }
+  const when = punchTime(b.madeAt);
   const lvl = await level(db, c.shopId);
   const need = needs(lvl);
-  const marks = await myMarks(db, c, today());
+  const day = istDate(when.at);
+  // A held punch belongs to the day it was made on, and follows whatever that day's punches were before it, so a
+  // queue that arrives out of order still reads in the right order.
+  const marks = (await myMarks(db, c, day)).filter((m) => new Date(m.at).getTime() <= when.at.getTime());
   const state = marks.length && marks[marks.length - 1]!.kind === 'in' ? 'in' : 'out';
   if (b.kind === 'in' && state === 'in') throw conflict('You are already checked in. Check out first.');
   if (b.kind === 'out' && state === 'out') throw conflict('You haven’t checked in today.');
@@ -147,7 +164,7 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
 
   let method: 'biometric' | 'selfie' | 'location' | 'rd' = selfie ? 'selfie' : 'location';
   let deviceId: string | null = null;
-  let note = b.note;
+  let note = [b.note, lateNote(when)].filter(Boolean).join(' · ');
   if (b.lat === undefined) note = [`No location: ${b.noLocation}`, note].filter(Boolean).join(' · ');
   // A registered-device scan proves a live finger on that scanner, so it stands in for the device's own fingerprint
   // or face unlock -- the shop PCs that have the scanner are exactly the ones with no fingerprint reader of their own.
@@ -178,12 +195,12 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
     distance = km({ lat: b.lat, lng: b.lng }, { lat: br.geo_lat, lng: br.geo_lng }) * 1000;
     outside = distance > br.geo_radius_m + Math.min(b.accuracy, 100);
   }
-  const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, lat, lng, accuracy_m, distance_m, outside, selfie, method, device_id, note, rd_serial, rd_hash)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
-  [c.shopId, c.id, c.name, br?.id ?? null, b.kind, today(), b.lat ?? null, b.lng ?? null, b.accuracy, distance, outside, selfie, method, deviceId, note,
-    b.rd?.serial ?? null, b.rd?.hash ?? null]);
-  await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind: b.kind, method, outside, scanner: b.rd?.serial ?? '' });
-  afterCommit(() => notifyPunch(c.shopId, { staff: c.name, kind: b.kind, at: new Date(), location: br?.name ?? undefined }, row!.id));
+  const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, at, lat, lng, accuracy_m, distance_m, outside, selfie, method, device_id, note, rd_serial, rd_hash, client_ref, late_sync, sent_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20, CASE WHEN $20 THEN now() END) RETURNING id`,
+  [c.shopId, c.id, c.name, br?.id ?? null, b.kind, day, when.at, b.lat ?? null, b.lng ?? null, b.accuracy, distance, outside, selfie, method, deviceId, note,
+    b.rd?.serial ?? null, b.rd?.hash ?? null, b.clientRef ?? null, when.late]);
+  await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind: b.kind, method, outside, scanner: b.rd?.serial ?? '', late: when.late });
+  afterCommit(() => notifyPunch(c.shopId, { staff: c.name, kind: b.kind, at: when.at, location: br?.name ?? undefined }, row!.id));
   return markOut((await one(db, `${MARK_SQL} WHERE m.id = $1`, [row!.id]))!);
 }));
 

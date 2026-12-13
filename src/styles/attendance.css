@@ -133,3 +133,8 @@
 .hr-b-leave { background: var(--blue-500, #2563eb); }
 .hr-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: middle; }
 @media (max-width: 900px) { .hr-dash-2 { grid-template-columns: 1fr; } }
+
+/* Punches this device is still holding because there was no internet. */
+.att-waiting { border-left: 3px solid var(--warn, #d97706); }
+.att-waiting.warn { border-left-color: var(--danger, #dc2626); }
+.att-waiting .att-marks li { align-items: center; }

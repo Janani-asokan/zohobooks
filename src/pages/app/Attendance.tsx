@@ -4,7 +4,7 @@ import { Dashboard, Holidays, LeaveTracker, Reports, ShiftsSetup, Summary, TeamT
 import { useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Camera, CheckCircle2, Fingerprint, ImagePlus, Loader2, LocateFixed, LogIn, LogOut, MapPin, PenLine, RotateCcw, ScanLine, Smartphone, Trash2, UserRound } from 'lucide-react';
+import { AlertTriangle, Camera, CheckCircle2, CloudOff, Fingerprint, ImagePlus, Loader2, LocateFixed, LogIn, LogOut, MapPin, PenLine, RotateCcw, ScanLine, Smartphone, Trash2, UserRound } from 'lucide-react';
 import { api, apiHeaders, type ApiError } from '@/api/client';
 import { useMut } from '@/api/hooks';
 import { useToast } from '@/context/ToastContext';
@@ -13,10 +13,13 @@ import { getPosition, type Fix } from '@/lib/geo';
 import { API_BASE, IS_APP } from '@/lib/platform';
 import { biometricSupported, createDeviceKey, deviceLabel, signWithDevice } from '@/lib/webauthn';
 import { rdAvailable, rdCapture, type RdCapture, type RdDevice } from '@/lib/rdService';
+import { dropPunch, heldPunches, holdPunch, newPunchRef, onPunchQueueChange, type HeldPunch } from '@/lib/attendanceQueue';
+import { isNetworkError } from '@/lib/offlineQueue';
+import { useShopUser } from '@/context/AuthContext';
 import { hoursText, type DaySummary } from '../../../shared/attendance';
 import { istTime } from '../../../shared/support';
 
-interface MarkRow { id: string; userId: string; userName: string; kind: 'in' | 'out'; day: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; distanceM: number | null; outside: boolean; hasSelfie: boolean; method: 'biometric' | 'selfie' | 'location' | 'manual' | 'thumb' | 'rd'; manual: boolean; note: string; deviceLabel: string | null }
+interface MarkRow { id: string; userId: string; userName: string; kind: 'in' | 'out'; day: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; distanceM: number | null; outside: boolean; hasSelfie: boolean; method: 'biometric' | 'selfie' | 'location' | 'manual' | 'thumb' | 'rd'; manual: boolean; note: string; deviceLabel: string | null; late?: boolean }
 interface Me {
   level: 'manual' | 'face' | 'biometric'; needs: { selfie: boolean; biometric: boolean }; canManage: boolean; reportees: number; day: string; state: 'in' | 'out'; marks: MarkRow[];
   branch: { id: string; name: string; located: boolean; radiusM: number } | null;
@@ -95,6 +98,46 @@ export default function Attendance() {
 
 /* ---------- My attendance ---------- */
 
+/** Punches this phone is still holding, so they are never silently invisible to the person who made them. */
+function WaitingPunches() {
+  const shopId = useShopUser().shop.id;
+  const [held, setHeld] = useState<HeldPunch[]>([]);
+  const load = () => { void heldPunches(shopId).then(setHeld); };
+  useEffect(() => { load(); return onPunchQueueChange(load); }, [shopId]);
+  if (!held.length) return null;
+  const stuck = held.filter((p) => p.status === 'failed');
+  return (
+    <section className={`card card-body att-waiting${stuck.length ? ' warn' : ''}`}>
+      <h3 style={{ margin: '0 0 6px' }}><CloudOff size={17} style={{ verticalAlign: -3, marginRight: 6 }} />Waiting to send</h3>
+      <p className="small muted" style={{ marginTop: 0 }}>
+        {stuck.length
+          ? 'These couldn’t be saved. Ask the owner to mark the time by hand on the register.'
+          : 'Kept on this phone because there was no internet. They go out by themselves when it is back, and count for the time you made them.'}
+      </p>
+      <ul className="att-marks">
+        {held.map((p) => (
+          <li key={p.ref}>
+            <span className={`att-kind ${p.kind}`}>{p.kind === 'in' ? 'In' : 'Out'}</span>
+            <strong>{istTime(p.madeAt)}</strong>
+            <span className="small muted">{new Date(p.madeAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>
+            {p.status === 'failed'
+              ? <Badge tone="red">{p.lastError ?? 'Refused'}</Badge>
+              : <Badge tone="amber">{p.status === 'sending' ? 'Sending…' : 'Waiting'}</Badge>}
+          </li>
+        ))}
+      </ul>
+      <div className="row" style={{ gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+        <button className="btn btn-secondary btn-sm" onClick={() => window.dispatchEvent(new Event('c360:sync-now'))}><RotateCcw size={14} /> Try now</button>
+        {stuck.map((p) => (
+          <button key={p.ref} className="btn btn-ghost btn-sm" onClick={() => window.confirm('Remove this punch from the phone? It will not be saved anywhere.') && void dropPunch(p.ref)}>
+            <Trash2 size={14} /> Remove the {p.kind === 'in' ? 'check-in' : 'check-out'} at {istTime(p.madeAt)}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function MyAttendance({ me }: { me: Me }) {
   const [open, setOpen] = useState(false);
   const [canBio, setCanBio] = useState<boolean | null>(null);
@@ -124,11 +167,13 @@ function MyAttendance({ me }: { me: Me }) {
                 <strong>{istTime(m.at)}</strong>
                 <span className="small muted">{METHOD[m.method]}{m.distanceM !== null ? ` · ${m.distanceM} m from shop` : ''}</span>
                 {m.outside && <Badge tone="amber">Away from shop</Badge>}
+                {m.late && <Badge tone="gray">Sent later</Badge>}
               </li>
             ))}
           </ul>
         )}
       </section>
+      <WaitingPunches />
       {me.needs.biometric && <Devices me={me} canBio={canBio} hasKey={thisDevice} />}
       {open && <CheckModal me={me} canBio={!!canBio} onClose={() => setOpen(false)} />}
     </div>
@@ -187,6 +232,7 @@ function RdDeviceLine() {
 function CheckModal({ me, canBio, onClose }: { me: Me; canBio: boolean; onClose: () => void }) {
   const toast = useToast();
   const qc = useQueryClient();
+  const shopId = useShopUser().shop.id;
   const kind = me.state === 'in' ? 'out' : 'in';
   const [fix, setFix] = useState<Fix | null>(null);
   const [geoErr, setGeoErr] = useState('');
@@ -205,19 +251,41 @@ function CheckModal({ me, canBio, onClose }: { me: Me; canBio: boolean; onClose:
   const ready = locationReady && (!me.needs.selfie || !!selfie) && !bioMissing;
   const submit = async () => {
     setBusy(true);
+    const madeAt = new Date();
+    // Its own ref, made before the send: if the reply is lost we send the very same punch again, and the server
+    // saves it once.
+    const ref = newPunchRef();
+    const body = {
+      kind, lat: fix?.lat, lng: fix?.lng, accuracy: fix?.accuracy ?? 0, selfie: selfie || undefined,
+      noLocation: fix ? undefined : (geoErr || 'This device couldn’t give a location'),
+      rd: scan ?? undefined,
+      noBiometric: me.needs.biometric && !useBio && !scan ? 'unsupported' : undefined,
+    };
     try {
       let assertion;
       if (useBio && !scan) assertion = await signWithDevice(await api.post('/shop/attendance/challenge'));
-      await api.post('/shop/attendance/mark', {
-        kind, lat: fix?.lat, lng: fix?.lng, accuracy: fix?.accuracy ?? 0, selfie: selfie || undefined, assertion,
-        noLocation: fix ? undefined : (geoErr || 'This device couldn’t give a location'),
-        rd: scan ?? undefined,
-        noBiometric: me.needs.biometric && !useBio && !scan ? 'unsupported' : undefined,
-      });
-      toast('success', kind === 'in' ? 'Checked in' : 'Checked out', istTime(new Date()));
+      await api.post('/shop/attendance/mark', { ...body, assertion, clientRef: ref, madeAt: madeAt.toISOString() });
+      toast('success', kind === 'in' ? 'Checked in' : 'Checked out', istTime(madeAt));
       await qc.invalidateQueries({ queryKey: ['attendance'] });
       onClose();
-    } catch (e) { toast('error', (e as ApiError).message); } finally { setBusy(false); }
+    } catch (e) {
+      // No internet, or it dropped mid-send. Keep the punch on this phone with the time it was made at and send it
+      // when the connection returns, rather than making someone stand at the gate waiting for a signal.
+      // The fingerprint signature is deliberately left out: its challenge is only good for a moment, so a held
+      // punch goes without one and the owner sees it was sent late.
+      if (isNetworkError(e)) {
+        await holdPunch({
+          ref, where: 'me', shopId, who: 'me', kind, madeAt: madeAt.toISOString(),
+          body: { ...body, noBiometric: me.needs.biometric ? 'unsupported' : undefined },
+        });
+        toast('info', kind === 'in' ? 'Checked in, waiting to send' : 'Checked out, waiting to send',
+          `${istTime(madeAt)} · kept on this phone. It goes out by itself when the internet is back, and counts for this time.`);
+        await qc.invalidateQueries({ queryKey: ['attendance'] });
+        onClose();
+        return;
+      }
+      toast('error', (e as ApiError).message);
+    } finally { setBusy(false); }
   };
   return (
     <Modal open onClose={onClose} title={kind === 'in' ? 'Check in' : 'Check out'} subtitle={me.branch?.name}
