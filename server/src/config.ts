@@ -8,6 +8,13 @@ export const config = {
   isProd: env.NODE_ENV === 'production',
   port: Number(env.PORT ?? 4000),
   databaseUrl: env.DATABASE_URL ?? 'postgres://ledgerly:ledgerly@localhost:5432/ledgerly',
+  /**
+   * Key that fingerprint templates are sealed with at rest (services/biometric.ts). 32 bytes, as 64 hex characters
+   * or base64; generate one with `openssl rand -hex 32`. It is deliberately NOT in the database: a dump or a
+   * restored backup must not carry the means to read the biometrics inside it. Without it the server refuses to
+   * store a new fingerprint rather than quietly writing one in the clear.
+   */
+  biometricKey: env.BIOMETRIC_KEY ?? '',
   /** Public base URL used in emails, reset links and shared invoice links. */
   /** Render sets RENDER_EXTERNAL_URL automatically. */
   appUrl: (env.APP_URL ?? env.RENDER_EXTERNAL_URL ?? 'http://localhost:5173').replace(/\/$/, ''),

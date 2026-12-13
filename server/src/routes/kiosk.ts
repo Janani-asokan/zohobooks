@@ -13,6 +13,7 @@ import { audit } from '../audit';
 import { badRequest, conflict, h, HttpError, notFound, parse } from '../http';
 import { notifyPunch } from '../services/punchSms';
 import { istDate } from '../../../shared/support';
+import { openTemplate, sealTemplate } from '../services/biometric';
 
 export const kioskRouter = Router();
 
@@ -59,12 +60,17 @@ kioskRouter.get('/me', h(async (req, res) => {
   const k = await kioskOf(req);
   // Most-recently-seen first: the same few people punch all day, so the kiosk usually matches on its first try
   // instead of asking the scanner about every enrolled finger in the shop.
-  const thumbs = await withTenant(k.shop_id, (db) => db.query(`SELECT t.id, t.scanner_id, t.template, u.name FROM attendance_thumbs t JOIN users u ON u.id = t.user_id
+  const thumbs = await withTenant(k.shop_id, (db) => db.query(`SELECT t.id, t.scanner_id, t.template, t.template_v, u.name FROM attendance_thumbs t JOIN users u ON u.id = t.user_id
       WHERE t.shop_id = $1 AND t.removed_at IS NULL AND u.active
       ORDER BY (SELECT max(m.at) FROM attendance_marks m WHERE m.shop_id = t.shop_id AND m.user_id = t.user_id) DESC NULLS LAST, u.name`, [k.shop_id]));
   res.json({
     label: k.label, shop: k.shop, branch: k.branch, enrolled: thumbs.rows.length,
-    templates: thumbs.rows.filter((t) => t.template).map((t) => ({ thumbId: t.id, template: Buffer.from(t.template).toString('base64') })),
+    // Unsealed only on the way out to a kiosk that has proved its key, never stored or logged in the clear.
+    // A row that will not open (wrong key, altered bytes) is left out rather than breaking everyone else's match.
+    templates: thumbs.rows
+      .map((t) => ({ thumbId: t.id as string, template: openTemplate(t.template && Buffer.from(t.template), t.template_v) }))
+      .filter((t): t is { thumbId: string; template: Buffer } => t.template !== null)
+      .map((t) => ({ thumbId: t.thumbId, template: t.template.toString('base64') })),
   });
 }));
 
@@ -126,8 +132,11 @@ kioskRouter.post('/enrol', rateLimit('kiosk-enrol', 20, 15 * 60_000), h(async (r
     if (!u) throw notFound('Staff member');
     const scannerId = b.scannerId ?? `T${crypto.randomInt(100000, 999999)}`;
     if (await one(db, 'SELECT 1 FROM attendance_thumbs WHERE shop_id = $1 AND scanner_id = $2 AND removed_at IS NULL', [k.shop_id, scannerId])) throw conflict('That finger is already registered to someone.');
-    const row = await one(db, 'INSERT INTO attendance_thumbs (shop_id, user_id, scanner_id, finger, template) VALUES ($1,$2,$3,$4,$5) RETURNING id',
-      [k.shop_id, u.id, scannerId, c.finger, template]);
+    // Sealed before it ever reaches Postgres. With no key configured sealTemplate throws, and the enrolment fails
+    // loudly, rather than a fingerprint being written in the clear.
+    const sealed = template ? sealTemplate(template) : null;
+    const row = await one(db, 'INSERT INTO attendance_thumbs (shop_id, user_id, scanner_id, finger, template, template_v) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+      [k.shop_id, u.id, scannerId, c.finger, sealed?.blob ?? null, sealed?.version ?? 0]);
     await audit(db, null, k.shop_id, 'create', 'attendance_thumb', row!.id, { for: u.name, kiosk: k.label });
     return { name: u.name as string };
   });

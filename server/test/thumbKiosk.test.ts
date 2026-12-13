@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { app, freshDb, login } from './helpers';
@@ -229,5 +230,60 @@ describe('anyone can register their own finger', () => {
     const otherId = (await owner.post('/api/shop/attendance/thumbs').send({ userId: managerId, scannerId: '78' })).body.id;
     expect((await sales.del(`/api/shop/attendance/thumbs/${otherId}`)).status).toBe(404);
     expect((await owner.del(`/api/shop/attendance/thumbs/${otherId}`)).status).toBe(200);
+  });
+});
+
+/*
+ * A fingerprint template must never sit in Postgres in the clear. These go through the real kiosk endpoints, so
+ * they cover the whole round trip: sealed on the way in, stored unreadable, handed back readable to a kiosk that
+ * has proved its key.
+ */
+describe('fingerprint templates are sealed in the database', () => {
+  it('stores a sealed row and still serves the original template to the kiosk', async () => {
+    const { config } = await import('../src/config');
+    const saved = config.biometricKey;
+    config.biometricKey = crypto.randomBytes(32).toString('hex');
+    try {
+      const owner = await login('owner@shop.com', 'owner123');
+      const k = await owner.post('/api/shop/attendance/kiosks').send({ label: 'Sealing test tablet' });
+      const kkey = k.body.key as string;
+      const warehouseId = (await query("SELECT id FROM users WHERE email = 'warehouse@shop.com'"))[0].id;
+      const code = (await owner.post('/api/shop/attendance/thumbs/enrol-code').send({ userId: warehouseId, finger: 'Right index' })).body.code;
+
+      const plain = crypto.randomBytes(400);
+      const ok = await kiosk(kkey).post('/enrol', { code, template: plain.toString('base64') });
+      expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+
+      // On disk: marked sealed, longer than the original by IV+tag, and carrying none of the original bytes.
+      const [row] = await query("SELECT template, template_v FROM attendance_thumbs WHERE user_id = $1 AND removed_at IS NULL ORDER BY created_at DESC LIMIT 1", [warehouseId]);
+      expect(row.template_v).toBe(1);
+      const stored = Buffer.from(row.template);
+      expect(stored.equals(plain)).toBe(false);
+      expect(stored.includes(plain)).toBe(false);
+      expect(stored.length).toBe(plain.length + 28);
+
+      // Out to the kiosk: the original, so matching still works.
+      const me = await kiosk(kkey).get('/me');
+      expect(me.body.templates.some((t: { template: string }) => t.template === plain.toString('base64'))).toBe(true);
+    } finally {
+      config.biometricKey = saved;
+    }
+  });
+
+  it('refuses to enrol a template when no key is configured, rather than storing it in the clear', async () => {
+    const { config } = await import('../src/config');
+    const saved = config.biometricKey;
+    config.biometricKey = '';
+    try {
+      const owner = await login('owner@shop.com', 'owner123');
+      const kkey = (await owner.post('/api/shop/attendance/kiosks').send({ label: 'No key tablet' })).body.key as string;
+      const accId = (await query("SELECT id FROM users WHERE email = 'accounts@shop.com'"))[0].id;
+      const code = (await owner.post('/api/shop/attendance/thumbs/enrol-code').send({ userId: accId })).body.code;
+      const r = await kiosk(kkey).post('/enrol', { code, template: crypto.randomBytes(400).toString('base64') });
+      expect(r.status).toBeGreaterThanOrEqual(400);
+      expect((await query('SELECT count(*)::int AS n FROM attendance_thumbs WHERE user_id = $1 AND removed_at IS NULL', [accId]))[0].n).toBe(0);
+    } finally {
+      config.biometricKey = saved;
+    }
   });
 });
