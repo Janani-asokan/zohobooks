@@ -842,3 +842,144 @@ export function Dashboard({ goTab }: { goTab: (t: string) => void }) {
     </>
   );
 }
+
+/* ---------- Reports ---------- */
+
+interface RepRow {
+  day: string; status: DayStatus; firstIn: string | null; lastOut: string | null;
+  minutes: number; payableMinutes: number; lateByMin: number; earlyByMin: number; overtimeMin: number;
+  missingPunch: boolean; onDuty: boolean; leave: { type: string; paid: boolean; half: boolean } | null;
+  holiday: string | null; regularization: string | null;
+}
+interface RepPerson { id: string; name: string; role: string; shift: ShiftLite | null; totals: Totals; rows: RepRow[] }
+interface RepData { from: string; to: string; day: string; people: RepPerson[] }
+
+type RepKey = 'daily' | 'late' | 'early' | 'overtime' | 'missing' | 'absent' | 'leave' | 'shift';
+const REPORTS: Array<{ key: RepKey; name: string; text: string }> = [
+  { key: 'daily', name: 'Daily attendance', text: 'Everyone, day by day: in, out, hours and status.' },
+  { key: 'late', name: 'Late arrivals', text: 'Every day someone checked in after their shift started.' },
+  { key: 'early', name: 'Early departures', text: 'Every day someone checked out before their shift ended.' },
+  { key: 'overtime', name: 'Overtime', text: 'Time worked past the shift length.' },
+  { key: 'missing', name: 'Missing punch', text: 'Days with a check-in and no check-out.' },
+  { key: 'absent', name: 'Absentees', text: 'Working days nobody checked in for.' },
+  { key: 'leave', name: 'Leave taken', text: 'Approved leave days in the period, paid and unpaid.' },
+  { key: 'shift', name: 'Shift summary', text: 'Each person against their shift, for payroll.' },
+];
+const clock = (iso: string | null) => (iso ? istTime(iso) : '—');
+const mins = (n: number) => (n > 0 ? hoursText(n) : '—');
+
+/**
+ * Every attendance report, from one call. The server hands back each person's day rows once and each report is a
+ * different slice of those same rows, so the late report and the register can never tell different stories about
+ * the same day. Each one exports to PDF, Excel and CSV through the shared ExportMenu.
+ */
+export function Reports() {
+  const [period, setPeriod] = useState<PeriodKey>('month');
+  const [kind, setKind] = useState<RepKey>('daily');
+  const range = periods()[period];
+  const q = useQuery({
+    queryKey: ['attendance', 'reports', range.from, range.to],
+    queryFn: () => api.get<RepData>(`/shop/attendance/reports?from=${range.from}&to=${range.to}`),
+  });
+  const d = q.data;
+  const report = REPORTS.find((r) => r.key === kind)!;
+
+  // Each report as [columns, rows]: built once here and used for the screen and every export alike.
+  const built = (): { columns: ReportTable['columns']; rows: ReportTable['rows'] } => {
+    const people = d?.people ?? [];
+    const flat = <T,>(f: (p: RepPerson, r: RepRow) => T | null) =>
+      people.flatMap((p) => p.rows.map((r) => f(p, r)).filter((x): x is T => x !== null));
+    if (kind === 'shift') {
+      return {
+        columns: [{ label: 'Staff' }, { label: 'Shift' }, { label: 'Present', align: 'right' }, { label: 'Late', align: 'right' },
+          { label: 'Absent', align: 'right' }, { label: 'Paid leave', align: 'right' }, { label: 'Payable days', align: 'right' },
+          { label: 'Hours', align: 'right' }, { label: 'Payable hours', align: 'right' }],
+        rows: people.map((p) => ({ cells: [p.name, p.shift ? `${p.shift.name} (${p.shift.start}–${p.shift.end})` : 'No shift',
+          p.totals.present, p.totals.late, p.totals.absent, p.totals.paidLeave, p.totals.payableDays,
+          hoursText(p.totals.minutes), hoursText(p.totals.payableMinutes)] })),
+      };
+    }
+    if (kind === 'leave') {
+      return {
+        columns: [{ label: 'Staff' }, { label: 'Day' }, { label: 'Leave type' }, { label: 'Paid' }, { label: 'Half day' }],
+        rows: flat((p, r) => (r.leave ? { cells: [p.name, niceDay(r.day), r.leave.type, r.leave.paid ? 'Paid' : 'Unpaid', r.leave.half ? 'Half' : 'Full'] } : null)),
+      };
+    }
+    if (kind === 'absent') {
+      return {
+        columns: [{ label: 'Staff' }, { label: 'Day' }, { label: 'Shift' }, { label: 'Regularization' }],
+        rows: flat((p, r) => (r.status === 'absent' ? { cells: [p.name, niceDay(r.day), p.shift?.name ?? 'No shift', r.regularization ?? '—'] } : null)),
+      };
+    }
+    if (kind === 'missing') {
+      return {
+        columns: [{ label: 'Staff' }, { label: 'Day' }, { label: 'Checked in' }, { label: 'Checked out' }, { label: 'Regularization' }],
+        rows: flat((p, r) => (r.missingPunch ? { cells: [p.name, niceDay(r.day), clock(r.firstIn), 'Missing', r.regularization ?? '—'] } : null)),
+      };
+    }
+    if (kind === 'overtime') {
+      return {
+        columns: [{ label: 'Staff' }, { label: 'Day' }, { label: 'Shift' }, { label: 'Worked', align: 'right' }, { label: 'Overtime', align: 'right' }],
+        rows: flat((p, r) => (r.overtimeMin > 0 ? { cells: [p.name, niceDay(r.day), p.shift?.name ?? 'No shift', hoursText(r.minutes), hoursText(r.overtimeMin)] } : null)),
+      };
+    }
+    if (kind === 'early') {
+      return {
+        columns: [{ label: 'Staff' }, { label: 'Day' }, { label: 'Shift ends' }, { label: 'Checked out' }, { label: 'Early by', align: 'right' }],
+        rows: flat((p, r) => (r.earlyByMin > 0 ? { cells: [p.name, niceDay(r.day), p.shift?.end ?? '—', clock(r.lastOut), hoursText(r.earlyByMin)] } : null)),
+      };
+    }
+    if (kind === 'late') {
+      return {
+        columns: [{ label: 'Staff' }, { label: 'Day' }, { label: 'Shift starts' }, { label: 'Checked in' }, { label: 'Late by', align: 'right' }],
+        rows: flat((p, r) => (r.lateByMin > 0 ? { cells: [p.name, niceDay(r.day), p.shift?.start ?? '—', clock(r.firstIn), hoursText(r.lateByMin)] } : null)),
+      };
+    }
+    return {
+      columns: [{ label: 'Staff' }, { label: 'Day' }, { label: 'In' }, { label: 'Out' }, { label: 'Hours', align: 'right' },
+        { label: 'Status' }, { label: 'Late by', align: 'right' }, { label: 'Overtime', align: 'right' }],
+      rows: flat((p, r) => (r.status === 'upcoming' ? null : {
+        cells: [p.name, niceDay(r.day), clock(r.firstIn), clock(r.lastOut), r.minutes ? hoursText(r.minutes) : '—',
+          `${STATUS_LABEL[r.status]}${r.holiday ? `: ${r.holiday}` : r.leave ? `: ${r.leave.type}` : ''}`,
+          mins(r.lateByMin), mins(r.overtimeMin)],
+      })),
+    };
+  };
+  const b = built();
+  const table = (): ReportTable | null => d ? {
+    title: report.name,
+    subtitle: `${niceDay(d.from, { day: 'numeric', month: 'short', year: 'numeric' })} – ${niceDay(d.to, { day: 'numeric', month: 'short', year: 'numeric' })}`,
+    filename: `${report.name.replace(/\W+/g, '_')}_${d.from}`,
+    landscape: kind === 'daily' || kind === 'shift',
+    columns: b.columns, rows: b.rows,
+    note: kind === 'late' || kind === 'early' || kind === 'overtime'
+      ? 'Measured against each person’s shift. Staff with no shift are not counted.' : undefined,
+  } : null;
+
+  return (
+    <>
+      <div className="row hr-toolbar">
+        <select className="select" value={kind} onChange={(e) => setKind(e.target.value as RepKey)} aria-label="Report" style={{ width: 220 }}>
+          {REPORTS.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
+        </select>
+        <PeriodPicker value={period} onChange={setPeriod} />
+        <span style={{ flex: 1 }} />
+        <ExportMenu table={table} disabled={!d || b.rows.length === 0} />
+      </div>
+      <p className="small muted" style={{ margin: '0 0 12px' }}>{report.text} {range.label}: {niceDay(range.from)} – {niceDay(range.to)}.</p>
+      {!d ? <div className="skeleton" style={{ height: 300 }} /> : (
+        <div className="card table-wrap">
+          <table className="table">
+            <thead><tr>{b.columns.map((c, i) => <th key={i} className={c.align === 'right' ? 'num' : ''}>{c.label}</th>)}</tr></thead>
+            <tbody>
+              {b.rows.map((r, i) => (
+                <tr key={i}>{r.cells.map((cell, j) => <td key={j} className={`${b.columns[j]?.align === 'right' ? 'num' : ''} ${j === 0 ? 'strong' : ''}`}>{cell}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+          {b.rows.length === 0 && <EmptyState icon={UserRound} title={`Nothing in the ${report.name.toLowerCase()} report`} text="Nothing matched for this period. Try a longer one." />}
+        </div>
+      )}
+    </>
+  );
+}

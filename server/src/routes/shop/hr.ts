@@ -6,7 +6,7 @@ import { many, one, type Db } from '../../db';
 import { badRequest, conflict, forbidden, notFound, parse } from '../../http';
 import { istDate } from '../../../../shared/support';
 import { attendanceSummary, type Mark } from '../../../../shared/attendance';
-import { daysBetween, leaveDays, NO_SHIFT_WEEKLY_OFF, shiftMinutes, summarise, type LeaveDay, type Shift } from '../../../../shared/hr';
+import { daysBetween, istMinuteOfDay, leaveDays, NO_SHIFT_WEEKLY_OFF, shiftMinutes, summarise, type LeaveDay, type Shift } from '../../../../shared/hr';
 import { T, allowed } from './ctx';
 
 /*
@@ -388,6 +388,65 @@ hrRouter.get('/attendance/summary/all', T(async (db, req, c) => {
   if (scope !== 'all' && !scope.length) throw forbidden('Your role can’t see everyone’s attendance');
   const ids = scope === 'all' ? (await people(db, c.shopId)).filter((p) => p.active).map((p) => p.id) : scope;
   return { from, to, days: daysBetween(from, to), people: (await summaryFor(db, c.shopId, ids, from, to)).map(({ rows, ...p }) => ({ ...p, statuses: rows.map((r) => r.status) })) };
+}));
+
+/* ---------- Reports ---------- */
+
+/** "18:00" as minutes past midnight; shift times are stored as HH:MM, not as timestamps (hhmm above trims them). */
+const minOfClock = (t: string) => { const [h, m] = t.split(':').map(Number) as [number, number]; return h * 60 + m; };
+
+/**
+ * One call behind every attendance report. It hands back each person's day rows for the period, with the three
+ * figures the reports need that the register does not carry: how late they were, how early they left, and how
+ * long they worked past their shift. The client slices the same rows into the daily, late, early, overtime,
+ * missing-punch, absentee and leave reports, so every report is the same arithmetic seen from a different angle
+ * and none of them can drift from the register.
+ *
+ * Late, early and overtime are measured against the person's shift. Someone with no shift has no agreed hours to
+ * be late for or to work past, so those read 0 for them rather than a number invented from a default.
+ */
+hrRouter.get('/attendance/reports', T(async (db, req, c) => {
+  const { from, to } = rangeOf(req.query);
+  const scope = await scopeOf(db, c);
+  if (scope !== 'all' && !scope.length) throw forbidden('Your role can’t see everyone’s attendance');
+  const everyone = await people(db, c.shopId);
+  const ids = (scope === 'all' ? everyone.filter((p) => p.active) : everyone.filter((p) => p.active && scope.includes(p.id))).map((p) => p.id);
+  const shiftList = await shifts(db, c.shopId);
+  const rows = ids.length ? await summaryFor(db, c.shopId, ids, from, to) : [];
+  const day = today();
+
+  return {
+    from, to, day,
+    people: rows.map((p) => {
+      const sh = p.shift ? shiftList.find((x) => x.id === p.shift!.id) ?? null : null;
+      const len = sh ? shiftMinutes(sh) : 0;
+      const endMin = sh ? minOfClock(sh.end) : null;
+      return {
+        id: p.id, name: p.name, role: p.role,
+        shift: p.shift && { id: p.shift.id, name: p.shift.name, start: p.shift.start, end: p.shift.end },
+        totals: p.totals,
+        rows: p.rows.map((r) => {
+          // Left early: only meaningful once they have actually checked out, and only against a shift end.
+          const outMin = r.lastOut && !r.open ? istMinuteOfDay(new Date(r.lastOut).toISOString()) : null;
+          let early = 0;
+          if (endMin !== null && outMin !== null && (r.status === 'present' || r.status === 'late' || r.status === 'half')) {
+            let d = endMin - outMin;
+            if (d < -720) d += 1440;        // a shift that ends past midnight
+            if (d > 0) early = d;
+          }
+          return {
+            day: r.day, status: r.status, firstIn: r.firstIn, lastOut: r.lastOut,
+            minutes: r.minutes, payableMinutes: r.payableMinutes,
+            lateByMin: r.lateByMin, earlyByMin: early,
+            overtimeMin: len > 0 && r.minutes > len ? r.minutes - len : 0,
+            // A day with a check-in and no check-out, once the day itself is over: the punch that never came.
+            missingPunch: !!r.firstIn && r.open && r.day < day,
+            onDuty: r.onDuty, leave: r.leave, holiday: r.holiday, regularization: r.regularization,
+          };
+        }),
+      };
+    }),
+  };
 }));
 
 /* ---------- Attendance dashboard: the shop at a glance ---------- */

@@ -1,6 +1,6 @@
 import '@/styles/attendance.css';
 import { ThumbScanner } from './ThumbScanner';
-import { Dashboard, Holidays, LeaveTracker, ShiftsSetup, Summary, TeamToday } from './HrTabs';
+import { Dashboard, Holidays, LeaveTracker, Reports, ShiftsSetup, Summary, TeamToday } from './HrTabs';
 import { useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,7 +25,7 @@ interface Me {
 }
 const METHOD: Record<MarkRow['method'], string> = { biometric: 'Fingerprint', selfie: 'Selfie', location: 'Location', manual: 'By hand', thumb: 'Thumb scanner', rd: 'Fingerprint scanner' };
 
-type Tab = 'me' | 'dash' | 'team' | 'summary' | 'leave' | 'holidays' | 'shifts' | 'thumb';
+type Tab = 'me' | 'dash' | 'team' | 'summary' | 'reports' | 'leave' | 'holidays' | 'shifts' | 'thumb';
 const LEGACY: Record<string, Tab> = { today: 'team', month: 'summary', places: 'shifts', regularization: 'summary' };
 
 /**
@@ -43,7 +43,10 @@ export default function Attendance() {
     // The whole shop at a glance: only for someone who may see everybody's attendance in the first place.
     ...(d?.canManage ? [['dash', 'Dashboard']] as Array<[Tab, string]> : []),
     ...(approver ? [['team', d!.canManage ? 'Team today' : 'My team']] as Array<[Tab, string]> : []),
-    ['summary', 'Attendance summary'], ['leave', 'Leave tracker'], ['holidays', 'Holidays'],
+    ['summary', 'Attendance summary'],
+    // Every report is whole-shop data, so it follows the same permission as the register.
+    ...(d?.canManage ? [['reports', 'Reports']] as Array<[Tab, string]> : []),
+    ['leave', 'Leave tracker'], ['holidays', 'Holidays'],
     ...(d?.canManage ? [['shifts', 'Shifts & setup']] as Array<[Tab, string]> : []),
     // Registering a finger is each person's own business, so this tab is there for everyone. It shows the
     // whole scanner setup to whoever manages attendance, and just your own fingers to everybody else.
@@ -81,6 +84,7 @@ export default function Attendance() {
         : tab === 'dash' ? <Dashboard goTab={go} />
         : tab === 'team' ? <TeamToday goTab={go}>{d.canManage && <><h3 className="hr-h" style={{ marginTop: 24 }}>Register and proof</h3><Today /></>}</TeamToday>
         : tab === 'summary' ? <Summary canSeeOthers={approver} />
+        : tab === 'reports' ? <Reports />
         : tab === 'leave' ? <LeaveTracker canManage={d.canManage} goTab={go} />
         : tab === 'holidays' ? <Holidays canManage={d.canManage} />
         : tab === 'shifts' ? <ShiftsSetup places={<Places />} />
