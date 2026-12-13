@@ -6,7 +6,7 @@ import { many, one, type Db } from '../../db';
 import { badRequest, conflict, forbidden, notFound, parse } from '../../http';
 import { istDate } from '../../../../shared/support';
 import { attendanceSummary, type Mark } from '../../../../shared/attendance';
-import { daysBetween, leaveDays, NO_SHIFT_WEEKLY_OFF, summarise, type LeaveDay, type Shift } from '../../../../shared/hr';
+import { daysBetween, leaveDays, NO_SHIFT_WEEKLY_OFF, shiftMinutes, summarise, type LeaveDay, type Shift } from '../../../../shared/hr';
 import { T, allowed } from './ctx';
 
 /*
@@ -388,6 +388,78 @@ hrRouter.get('/attendance/summary/all', T(async (db, req, c) => {
   if (scope !== 'all' && !scope.length) throw forbidden('Your role can’t see everyone’s attendance');
   const ids = scope === 'all' ? (await people(db, c.shopId)).filter((p) => p.active).map((p) => p.id) : scope;
   return { from, to, days: daysBetween(from, to), people: (await summaryFor(db, c.shopId, ids, from, to)).map(({ rows, ...p }) => ({ ...p, statuses: rows.map((r) => r.status) })) };
+}));
+
+/* ---------- Attendance dashboard: the shop at a glance ---------- */
+
+/**
+ * One call behind the Dashboard tab: where the shop stands today, how the chosen period went, the day-by-day
+ * trend and the last few punches. It is built from the same summariser as the register and the team board, so a
+ * number here can never disagree with the same number on those tabs.
+ *
+ * Overtime is counted only for people who have a shift, as minutes worked past that shift's length less its
+ * break. Someone with no shift has no agreed length to be over, so they contribute nothing rather than a guess.
+ */
+hrRouter.get('/attendance/dashboard', T(async (db, req, c) => {
+  const { from, to } = rangeOf(req.query);
+  const scope = await scopeOf(db, c);
+  if (scope !== 'all' && !scope.length) throw forbidden('Your role can’t see everyone’s attendance');
+  const everyone = await people(db, c.shopId);
+  const ids = (scope === 'all' ? everyone.filter((p) => p.active) : everyone.filter((p) => p.active && scope.includes(p.id))).map((p) => p.id);
+  const day = today();
+  const shiftList = await shifts(db, c.shopId);
+
+  const rangeRows = ids.length ? await summaryFor(db, c.shopId, ids, from, to) : [];
+  const todayRows = ids.length ? await summaryFor(db, c.shopId, ids, day, day) : [];
+
+  // Today, person by person: the same state the team board shows.
+  // A punch always wins: someone who came in on their weekly off or a holiday is in, not off. Only when there is
+  // no punch at all does the day's status decide whether they are on leave, off, or simply not here.
+  const state = todayRows.map((p) => {
+    const r = p.rows[0]!;
+    if (r.firstIn) return r.open ? 'in' : 'out';
+    return r.status === 'leave' ? 'leave' : r.status === 'holiday' || r.status === 'weekend' ? 'off' : 'absent';
+  });
+  const count = (k: string) => state.filter((x) => x === k).length;
+  const lateToday = todayRows.filter((p) => (p.rows[0]!.lateByMin ?? 0) > 0).length;
+
+  let minutes = 0, payableMinutes = 0, overtime = 0, present = 0, payableDays = 0, absent = 0;
+  const trend = new Map(daysBetween(from, to).map((d) => [d, { day: d, present: 0, late: 0, absent: 0, leave: 0, off: 0 }]));
+  for (const p of rangeRows) {
+    const len = p.shift ? shiftMinutes(shiftList.find((x) => x.id === p.shift!.id) ?? { start: p.shift.start, end: p.shift.end, breakMin: 0 }) : 0;
+    minutes += p.totals.minutes; payableMinutes += p.totals.payableMinutes;
+    present += p.totals.present; payableDays += p.totals.payableDays; absent += p.totals.absent;
+    for (const r of p.rows) {
+      if (len > 0 && r.minutes > len) overtime += r.minutes - len;
+      const t = trend.get(r.day);
+      if (!t) continue;
+      if (r.status === 'present' || r.status === 'late' || r.status === 'half') { t.present++; if (r.status === 'late') t.late++; }
+      else if (r.status === 'absent') t.absent++;
+      else if (r.status === 'leave') t.leave++;
+      else if (r.status === 'weekend' || r.status === 'holiday') t.off++;
+    }
+  }
+
+  const recent = (await many(db, `SELECT m.user_name, m.kind, m.at, m.method FROM attendance_marks m
+      WHERE m.shop_id = $1 AND m.user_id = ANY($2) ORDER BY m.at DESC LIMIT 12`, [c.shopId, ids.length ? ids : [c.id]]))
+    .map((m) => ({ name: m.user_name, kind: m.kind, at: m.at, method: m.method }));
+
+  return {
+    from, to, day,
+    today: { total: ids.length, in: count('in'), out: count('out'), absent: count('absent'), leave: count('leave'), off: count('off'), late: lateToday },
+    range: {
+      minutes, payableMinutes, overtimeMinutes: overtime, present, absent, payableDays,
+      // Of the days people were expected in, how many they were there for. No expected days means nothing to show.
+      attendancePct: present + absent > 0 ? Math.round((present / (present + absent)) * 100) : null,
+    },
+    trend: [...trend.values()],
+    byShift: shiftList.map((sh) => {
+      const mine = rangeRows.filter((p) => p.shift?.id === sh.id);
+      return { id: sh.id, name: sh.name, people: mine.length, present: mine.reduce((n, p) => n + p.totals.present, 0), absent: mine.reduce((n, p) => n + p.totals.absent, 0) };
+    }).filter((x) => x.people > 0),
+    noShift: rangeRows.filter((p) => !p.shift).length,
+    recent,
+  };
 }));
 
 /* ---------- Team board: who is in, out, on leave, today ---------- */

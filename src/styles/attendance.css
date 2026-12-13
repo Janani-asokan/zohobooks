@@ -116,3 +116,20 @@
 .hr-method input { margin-top: 3px; flex: none; }
 .hr-method span { display: grid; gap: 2px; min-width: 0; }
 .hr-method small { color: var(--muted); }
+
+/* ---- Attendance dashboard ---- */
+.hr-kpis { margin-bottom: 4px; }
+.hr-kpi-n { font-size: 26px; font-weight: 700; line-height: 1.2; margin: 2px 0; }
+.hr-dash-2 { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; margin-top: 16px; }
+.hr-trend { display: flex; align-items: flex-end; gap: 3px; min-height: 150px; overflow-x: auto; }
+.hr-trend-col { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1 0 14px; }
+.hr-trend-col small { color: var(--ink-500); font-size: 10px; }
+/* Each day is one column: the three counts stack, so the column height is the people accounted for that day. */
+.hr-trend-bar { display: flex; flex-direction: column-reverse; justify-content: flex-start; width: 100%;
+  height: 110px; border-radius: 4px; overflow: hidden; background: var(--ink-50); }
+.hr-trend-bar span { display: block; width: 100%; }
+.hr-b-present { background: var(--green-500, #16a34a); }
+.hr-b-absent { background: var(--red-500, #dc2626); }
+.hr-b-leave { background: var(--blue-500, #2563eb); }
+.hr-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: middle; }
+@media (max-width: 900px) { .hr-dash-2 { grid-template-columns: 1fr; } }

@@ -1,6 +1,6 @@
 import '@/styles/attendance.css';
 import { ThumbScanner } from './ThumbScanner';
-import { Holidays, LeaveTracker, ShiftsSetup, Summary, TeamToday } from './HrTabs';
+import { Dashboard, Holidays, LeaveTracker, ShiftsSetup, Summary, TeamToday } from './HrTabs';
 import { useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,7 +25,7 @@ interface Me {
 }
 const METHOD: Record<MarkRow['method'], string> = { biometric: 'Fingerprint', selfie: 'Selfie', location: 'Location', manual: 'By hand', thumb: 'Thumb scanner', rd: 'Fingerprint scanner' };
 
-type Tab = 'me' | 'team' | 'summary' | 'leave' | 'holidays' | 'shifts' | 'thumb';
+type Tab = 'me' | 'dash' | 'team' | 'summary' | 'leave' | 'holidays' | 'shifts' | 'thumb';
 const LEGACY: Record<string, Tab> = { today: 'team', month: 'summary', places: 'shifts', regularization: 'summary' };
 
 /**
@@ -40,6 +40,8 @@ export default function Attendance() {
   const approver = !!d && (d.canManage || d.reportees > 0);
   const tabs: Array<[Tab, string]> = [
     ['me', 'Check in'],
+    // The whole shop at a glance: only for someone who may see everybody's attendance in the first place.
+    ...(d?.canManage ? [['dash', 'Dashboard']] as Array<[Tab, string]> : []),
     ...(approver ? [['team', d!.canManage ? 'Team today' : 'My team']] as Array<[Tab, string]> : []),
     ['summary', 'Attendance summary'], ['leave', 'Leave tracker'], ['holidays', 'Holidays'],
     ...(d?.canManage ? [['shifts', 'Shifts & setup']] as Array<[Tab, string]> : []),
@@ -76,6 +78,7 @@ export default function Attendance() {
       )}
       {!d ? <div className="skeleton" style={{ height: 240 }} />
         : tab === 'me' ? <MyAttendance me={d} />
+        : tab === 'dash' ? <Dashboard goTab={go} />
         : tab === 'team' ? <TeamToday goTab={go}>{d.canManage && <><h3 className="hr-h" style={{ marginTop: 24 }}>Register and proof</h3><Today /></>}</TeamToday>
         : tab === 'summary' ? <Summary canSeeOthers={approver} />
         : tab === 'leave' ? <LeaveTracker canManage={d.canManage} goTab={go} />

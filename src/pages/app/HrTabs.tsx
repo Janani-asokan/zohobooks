@@ -713,3 +713,132 @@ function LeaveTypeModal({ type, onClose }: { type: LeaveType | null; onClose: ()
   );
 }
 
+
+/* ---------- Dashboard ---------- */
+
+interface DashData {
+  from: string; to: string; day: string;
+  today: { total: number; in: number; out: number; absent: number; leave: number; off: number; late: number };
+  range: { minutes: number; payableMinutes: number; overtimeMinutes: number; present: number; absent: number; payableDays: number; attendancePct: number | null };
+  trend: Array<{ day: string; present: number; late: number; absent: number; leave: number; off: number }>;
+  byShift: Array<{ id: string; name: string; people: number; present: number; absent: number }>;
+  noShift: number;
+  recent: Array<{ name: string; kind: 'in' | 'out'; at: string; method: string }>;
+}
+const KIND: Record<string, [string, string]> = { in: ['In', 'green'], out: ['Out', 'gray'] };
+
+function Kpi({ label, value, hint, tone }: { label: string; value: string | number; hint?: string; tone?: string }) {
+  return (
+    <div className="card card-body hr-kpi">
+      <div className="small muted">{label}</div>
+      <div className="hr-kpi-n" style={tone ? { color: `var(--${tone}-700)` } : undefined}>{value}</div>
+      {hint && <div className="small muted">{hint}</div>}
+    </div>
+  );
+}
+
+/**
+ * The shop at a glance: where everyone stands today, how the chosen period went, the day-by-day trend and the
+ * last few punches. Every number comes from the one dashboard call, which is built on the same summariser as the
+ * register and the team board, so nothing here can disagree with those tabs.
+ */
+export function Dashboard({ goTab }: { goTab: (t: string) => void }) {
+  const [period, setPeriod] = useState<PeriodKey>('month');
+  const range = periods()[period];
+  const q = useQuery({
+    queryKey: ['attendance', 'dashboard', range.from, range.to],
+    queryFn: () => api.get<DashData>(`/shop/attendance/dashboard?from=${range.from}&to=${range.to}`),
+  });
+  const d = q.data;
+  const peak = Math.max(1, ...(d?.trend ?? []).map((t) => t.present + t.absent + t.leave + t.off));
+  return (
+    <>
+      <div className="row hr-toolbar">
+        <span className="small muted">{range.label}: {niceDay(range.from)} – {niceDay(range.to)}</span>
+        <span style={{ flex: 1 }} />
+        <PeriodPicker value={period} onChange={setPeriod} />
+      </div>
+      {!d ? <div className="skeleton" style={{ height: 320 }} /> : (
+        <>
+          <h3 className="hr-h">Today, {niceDay(d.day, { weekday: 'long', day: 'numeric', month: 'long' })}</h3>
+          <div className="stat-grid hr-kpis">
+            <Kpi label="Staff" value={d.today.total} hint="counted in attendance" />
+            <Kpi label="Checked in now" value={d.today.in} tone="green" />
+            <Kpi label="Checked out" value={d.today.out} />
+            <Kpi label="Not in yet" value={d.today.absent} tone={d.today.absent ? 'amber' : undefined} />
+            <Kpi label="On leave" value={d.today.leave} />
+            <Kpi label="Late today" value={d.today.late} tone={d.today.late ? 'amber' : undefined} />
+          </div>
+
+          <h3 className="hr-h" style={{ marginTop: 24 }}>{range.label}</h3>
+          <div className="stat-grid hr-kpis">
+            <Kpi label="Attendance" value={d.range.attendancePct === null ? '—' : `${d.range.attendancePct}%`} hint="of the days people were expected in" />
+            <Kpi label="Days present" value={d.range.present} hint={`${d.range.absent} absent`} />
+            <Kpi label="Hours worked" value={hoursText(d.range.minutes)} />
+            <Kpi label="Payable hours" value={hoursText(d.range.payableMinutes)} hint="includes paid leave, holidays and offs" />
+            <Kpi label="Overtime" value={hoursText(d.range.overtimeMinutes)} hint="past shift length; staff with no shift aren’t counted" />
+            <Kpi label="Payable days" value={d.range.payableDays} />
+          </div>
+
+          <section className="card" style={{ marginTop: 16 }}>
+            <div className="card-header"><div><h3>Day by day</h3><p>Present, absent and on leave across {range.label.toLowerCase()}.</p></div></div>
+            <div className="card-body hr-trend" role="img" aria-label={`Attendance from ${niceDay(d.from)} to ${niceDay(d.to)}`}>
+              {d.trend.map((t) => (
+                <div key={t.day} className="hr-trend-col" title={`${niceDay(t.day)}: ${t.present} present, ${t.absent} absent, ${t.leave} on leave, ${t.off} off`}>
+                  <div className="hr-trend-bar">
+                    <span className="hr-b-present" style={{ height: `${(t.present / peak) * 100}%` }} />
+                    <span className="hr-b-absent" style={{ height: `${(t.absent / peak) * 100}%` }} />
+                    <span className="hr-b-leave" style={{ height: `${(t.leave / peak) * 100}%` }} />
+                  </div>
+                  <small>{Number(t.day.slice(8))}</small>
+                </div>
+              ))}
+            </div>
+            <p className="small muted" style={{ padding: '0 16px 12px' }}>
+              <span className="hr-key hr-b-present" /> Present <span className="hr-key hr-b-absent" /> Absent <span className="hr-key hr-b-leave" /> On leave
+            </p>
+          </section>
+
+          <div className="hr-dash-2">
+            <section className="card">
+              <div className="card-header"><div><h3>By shift</h3><p>Who is on which shift, and how the period went for each.</p></div></div>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>Shift</th><th className="num">People</th><th className="num">Days present</th><th className="num">Absent</th></tr></thead>
+                  <tbody>
+                    {d.byShift.map((s) => (
+                      <tr key={s.id}><td className="strong">{s.name}</td><td className="num">{s.people}</td><td className="num">{s.present}</td><td className="num">{s.absent}</td></tr>
+                    ))}
+                    {d.noShift > 0 && <tr><td className="muted">No shift set</td><td className="num">{d.noShift}</td><td className="num">—</td><td className="num">—</td></tr>}
+                  </tbody>
+                </table>
+                {d.byShift.length === 0 && d.noShift === 0 && <EmptyState icon={Users} title="No staff yet" text="Add staff in Settings → Users to take their attendance." />}
+              </div>
+              <div className="card-body"><button className="btn btn-ghost btn-sm" onClick={() => goTab('shifts')}>Set up shifts</button></div>
+            </section>
+
+            <section className="card">
+              <div className="card-header"><div><h3>Recent punches</h3><p>The last check-ins and check-outs, newest first.</p></div></div>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>Who</th><th>What</th><th>When</th><th>How</th></tr></thead>
+                  <tbody>
+                    {d.recent.map((r, i) => (
+                      <tr key={i}>
+                        <td className="strong">{r.name}</td>
+                        <td><Badge tone={KIND[r.kind]?.[1] ?? 'gray'} plain>{KIND[r.kind]?.[0] ?? r.kind}</Badge></td>
+                        <td>{niceDay(r.at.slice(0, 10))} {istTime(r.at)}</td>
+                        <td className="muted">{r.method}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {d.recent.length === 0 && <EmptyState icon={UserRound} title="No punches yet" text="Check-ins appear here as they happen." />}
+              </div>
+            </section>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
