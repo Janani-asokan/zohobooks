@@ -67,11 +67,21 @@ export const keyboardDriver: ThumbDriver = {
  */
 const MANTRA_BASES = ['http://localhost:8004/mfs100/', 'https://localhost:8003/mfs100/', 'http://127.0.0.1:8004/mfs100/'];
 let mantraBase: string | null = null;
-/** The address of Mantra's client service on this PC (it differs by version); found once, then remembered. */
+/**
+ * Whether what answered can look a finger up against the whole gallery in one call. Our own bridge
+ * (bridge/windows) can, because the loop runs inside it; Mantra's service cannot, and gets the 1:1 batches.
+ */
+let mantraIdentify = false;
+/** The address of the reader service on this PC (it differs by version); found once, then remembered. */
 async function findMantra(): Promise<string> {
   if (mantraBase) return mantraBase;
   for (const b of MANTRA_BASES) {
-    try { await fetch(b + 'info', { signal: AbortSignal.timeout(3000) }); mantraBase = b; return b; } catch { /* next */ }
+    try {
+      const r = await fetch(b + 'info', { signal: AbortSignal.timeout(3000) });
+      mantraIdentify = await r.clone().json().then((j: { Identify?: boolean }) => !!j.Identify).catch(() => false);
+      mantraBase = b;
+      return b;
+    } catch { /* next */ }
   }
   throw new Error('not found');
 }
@@ -89,7 +99,7 @@ export const mantraDriver: ThumbDriver = {
   key: 'mantra',
   name: 'Mantra MFS100 / MFS110 (Windows)',
   hint: 'Place your thumb on the scanner',
-  setup: 'Install Mantra’s MFS100 driver and “MFS100 Client Service” on this PC, plug the scanner in, then reload this page.',
+  setup: 'Start the Corpus360 fingerprint bridge on this PC (or Mantra’s own “MFS100 Client Service”), plug the scanner in, then reload this page.',
   listen(onHit, onError) {
     let stopped = false;
     let failures = 0;
@@ -121,6 +131,15 @@ export const mantraDriver: ThumbDriver = {
    * batch that holds a match wins, and the rest are never asked for.
    */
   async match(probe, gallery) {
+    // Our own bridge compares the whole gallery inside one call, where a comparison costs microseconds instead of
+    // a web request. A shop with sixty staff goes from sixty round trips to one.
+    if (mantraIdentify) {
+      try {
+        const r = await mantra<{ ErrorCode: string; Status?: boolean; ThumbId?: string | null }>(
+          'identify', { ProbTemplate: probe, Gallery: gallery.map((g) => ({ ThumbId: g.thumbId, Template: g.template })) }, 15_000);
+        if (r.ErrorCode === '0') return r.Status && r.ThumbId ? r.ThumbId : null;
+      } catch { mantraIdentify = false; /* fall back to asking one pair at a time */ }
+    }
     const BATCH = 6;
     for (let i = 0; i < gallery.length; i += BATCH) {
       const batch = gallery.slice(i, i + BATCH);
