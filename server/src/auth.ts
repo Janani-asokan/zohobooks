@@ -73,11 +73,19 @@ export function clearSessionCookie(res: Response) {
   res.setHeader('Set-Cookie', serialize(SESSION_COOKIE, '', { httpOnly: true, secure: config.cookieSecure || !!res.req?.secure, sameSite: 'lax', path: '/', maxAge: 0 }));
 }
 
-/** A role's permissions in one shop, honouring the shop's own roles matrix. */
+/**
+ * A role's permissions in one shop, honouring the shop's own roles matrix and its attendance switch.
+ *
+ * shops.attendance_all_staff is the owner's way of saying "everyone here runs attendance": with it on, every role
+ * in that business gets attendance.manage on top of its own permissions. It adds that one permission and nothing
+ * else, so a salesman still cannot touch billing settings or the staff list.
+ */
 export async function permissionsFor(shopId: string, role: UserRole): Promise<Permission[]> {
   if (role === 'Owner') return rolePermissions(role);
   const [rp] = await query('SELECT permissions FROM role_permissions WHERE shop_id = $1 AND role = $2', [shopId, role]);
-  return rolePermissions(role, rp?.permissions ?? null);
+  const base = rolePermissions(role, rp?.permissions ?? null);
+  const [s] = await query('SELECT attendance_all_staff FROM shops WHERE id = $1', [shopId]);
+  return s?.attendance_all_staff && !base.includes('attendance.manage') ? [...base, 'attendance.manage'] : base;
 }
 
 /** The signed-in user as seen from the organisation they are working in (their own or one shared with them). */

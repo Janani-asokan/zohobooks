@@ -550,6 +550,33 @@ function CheckinMethod() {
   );
 }
 
+/**
+ * "Everyone here runs attendance." Corpus360 is sold to shop owners, and in most shops the whole team is trusted
+ * with the register and the scanner, so this is one switch rather than a trip through the roles matrix. It adds
+ * attendance.manage to every role in this business and nothing else. Only the owner sees it enabled, because it
+ * widens what the shop's own staff can see about each other.
+ */
+function AllStaffSwitch() {
+  const q = useQuery({ queryKey: ['attendance', 'all-staff'], queryFn: () => api.get<{ on: boolean; canChange: boolean }>('/shop/attendance/all-staff') });
+  const set = useMut((on: boolean) => api.put('/shop/attendance/all-staff', { on }), [['attendance'], ['me']],
+    { success: 'Saved. Everyone reloads the page to see the change.' });
+  const d = q.data;
+  return (
+    <section className="card">
+      <div className="card-header"><div><h3>Who runs attendance</h3><p>By default only you and your managers see everyone’s check-ins. Turn this on and every person in this business gets the register, the team board, shifts and the thumb scanner.</p></div></div>
+      <div className="card-body">
+        <label className={`hr-method ${d?.on ? 'is-on' : ''}`} style={{ maxWidth: 560 }}>
+          <input type="checkbox" checked={!!d?.on} disabled={!d?.canChange || set.isPending} onChange={(e) => set.mutate(e.target.checked)} />
+          <span><b>Let everyone in this business run attendance</b>
+            <small>{d?.canChange
+              ? 'Each person still only checks themselves in and out. This is about who can see and manage the rest.'
+              : 'Only the owner can change this.'}</small></span>
+        </label>
+      </div>
+    </section>
+  );
+}
+
 export function ShiftsSetup({ places }: { places: ReactNode }) {
   const shifts = useQuery({ queryKey: ['attendance', 'shifts'], queryFn: () => api.get<ShiftFull[]>('/shop/attendance/shifts') });
   const staff = useQuery({ queryKey: ['attendance', 'staff'], queryFn: () => api.get<StaffRow[]>('/shop/attendance/staff') });
@@ -564,6 +591,7 @@ export function ShiftsSetup({ places }: { places: ReactNode }) {
   return (
     <div className="hr-setup">
       <CheckinMethod />
+      <AllStaffSwitch />
       <section className="card">
         <div className="card-header row" style={{ justifyContent: 'space-between' }}>
           <div><h3>Shifts</h3><p>Working hours, grace for late arrival, break and weekly offs.</p></div>

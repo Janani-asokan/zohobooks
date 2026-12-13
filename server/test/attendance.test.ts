@@ -195,3 +195,39 @@ describe('granting Staff attendance through the roles matrix', () => {
     await query("DELETE FROM role_permissions WHERE shop_id = $1 AND role = 'Sales Staff'", [shopId]);
   });
 });
+
+/*
+ * The owner's "everyone here runs attendance" switch. Corpus360 is sold to shop owners and most of them want the
+ * whole team on the register, so this is one switch rather than a trip through the roles matrix. It must add
+ * attendance.manage and nothing else, and only the owner may throw it.
+ */
+describe('letting everyone in a business run attendance', () => {
+  it('opens every attendance view to a plain role, and adds no other permission', async () => {
+    const shopId = (await query("SELECT shop_id FROM users WHERE email = 'sales@shop.com'"))[0].shop_id;
+    await query('UPDATE shops SET attendance_all_staff = false WHERE id = $1', [shopId]);
+
+    const before = await login('sales@shop.com', 'sales123');
+    expect((await before.get('/api/shop/attendance/me')).body.canManage).toBe(false);
+
+    const owner = await login('owner@shop.com', 'owner123');
+    expect((await owner.get('/api/shop/attendance/all-staff')).body).toMatchObject({ on: false, canChange: true });
+    expect((await owner.put('/api/shop/attendance/all-staff').send({ on: true })).status).toBe(200);
+
+    const sales = await login('sales@shop.com', 'sales123');
+    const me = await sales.get('/api/shop/attendance/me');
+    expect(me.body.canManage).toBe(true);
+    expect((await sales.get('/api/shop/attendance/team')).status).toBe(200);
+    expect((await sales.get('/api/shop/attendance/kiosks')).status).toBe(200);
+    expect((await sales.get('/api/shop/attendance/shifts')).status).toBe(200);
+    expect((await sales.get(`/api/shop/attendance/summary/all?from=${me.body.day}&to=${me.body.day}`)).status).toBe(200);
+    // Only attendance widened: billing settings and the staff list stay shut, and the role is unchanged.
+    expect(me.body.role).toBe('Sales Staff');
+    expect((await sales.get('/api/shop/staff')).status).toBe(403);
+    // And a non-owner cannot throw the switch back.
+    expect((await sales.put('/api/shop/attendance/all-staff').send({ on: false })).status).toBe(403);
+
+    expect((await owner.put('/api/shop/attendance/all-staff').send({ on: false })).status).toBe(200);
+    const after = await login('sales@shop.com', 'sales123');
+    expect((await after.get('/api/shop/attendance/me')).body.canManage).toBe(false);
+  });
+});

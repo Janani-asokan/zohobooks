@@ -292,6 +292,24 @@ attendanceRouter.put('/attendance/sms', T(async (db, req, c) => {
 /* ---------- What a check-in must prove ---------- */
 
 /** The owner picks how strict check-in is. Attendance itself is on for every business; this is only the method. */
+/**
+ * "Everyone here runs attendance." The owner's switch: with it on, every role in this business gets
+ * attendance.manage, so the register, the team board, shifts and the scanner are there for all of them. Only the
+ * owner may change it, because it widens what the shop's own staff can see about each other.
+ */
+attendanceRouter.get('/attendance/all-staff', T(async (db, _req, c) => ({
+  on: !!(await one(db, 'SELECT attendance_all_staff FROM shops WHERE id = $1', [c.shopId]))?.attendance_all_staff,
+  canChange: c.role === 'Owner',
+})));
+
+attendanceRouter.put('/attendance/all-staff', T(async (db, req, c) => {
+  if (c.role !== 'Owner') throw forbidden('Only the owner can change who runs attendance');
+  const b = parse(z.object({ on: z.boolean() }), req.body);
+  await db.query('UPDATE shops SET attendance_all_staff = $2 WHERE id = $1', [c.shopId, b.on]);
+  await audit(db, req, c.shopId, 'update', 'attendance_all_staff', c.shopId, { on: b.on });
+  return { on: b.on };
+}));
+
 attendanceRouter.put('/attendance/method', T(async (db, req, c) => {
   if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
   const b = parse(z.object({ method: z.enum(['manual', 'face', 'biometric']) }), req.body);
