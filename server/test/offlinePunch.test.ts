@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { app, freshDb, login } from './helpers';
@@ -165,5 +166,72 @@ describe('the shop tablet sends the punches it was holding', () => {
   it('refuses a punch the tablet dated in the future', async () => {
     const r = await kiosk(key).post('/punch', { scannerId: '42', clientRef: 'pn-kiosk-future', madeAt: new Date(Date.now() + 3 * 60 * 60_000).toISOString() });
     expect(r.status).toBe(400);
+  });
+});
+
+describe('registering a finger from the owner’s own screen', () => {
+  let saved = '';
+  beforeAll(async () => {
+    const { config } = await import('../src/config');
+    saved = config.biometricKey;
+    config.biometricKey = crypto.randomBytes(32).toString('hex');
+  });
+
+  it('says what is wrong when the server has no fingerprint key, instead of "something went wrong"', async () => {
+    const { config } = await import('../src/config');
+    const had = config.biometricKey;
+    config.biometricKey = '';
+    const owner = await login('owner@shop.com', 'owner123');
+    const id = (await query("SELECT id FROM users WHERE email = 'manager@shop.com'"))[0].id;
+    const r = await owner.post('/api/shop/attendance/thumbs/scan').send({ userId: id, template: Buffer.from('a-fake-iso-template-long-enough').toString('base64') });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/fingerprint key/i);
+    config.biometricKey = had;
+  });
+
+  it('seals the template, needs no code, and refuses someone else’s finger to a plain role', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const mgrId = (await query("SELECT id FROM users WHERE email = 'manager@shop.com'"))[0].id;
+    const tpl = Buffer.from('a-fake-iso-template-long-enough-to-be-real').toString('base64');
+
+    const r = await owner.post('/api/shop/attendance/thumbs/scan').send({ userId: mgrId, finger: 'Right thumb', template: tpl, quality: 66 });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const row = (await query('SELECT template, template_v, scanner_id FROM attendance_thumbs WHERE id = $1', [r.body.id]))[0];
+    // Sealed, not the bytes we sent, and no scanner ID needed.
+    expect(String(row.scanner_id)).toMatch(/^T\d{6}$/);
+    expect(row.template_v).toBe(1);
+    expect(Buffer.from(row.template).includes(Buffer.from('a-fake-iso-template'))).toBe(false);
+
+    const sales = await login('sales@shop.com', 'sales123');
+    const theirs = await sales.post('/api/shop/attendance/thumbs/scan').send({ userId: mgrId, template: tpl });
+    expect(theirs.status).toBe(403);
+    // Their own is fine without any permission.
+    const mine = (await query("SELECT id FROM users WHERE email = 'sales@shop.com'"))[0].id;
+    expect((await sales.post('/api/shop/attendance/thumbs/scan').send({ userId: mine, template: tpl })).status).toBe(200);
+  });
+
+  it('puts the key back for the rest of the suite', async () => {
+    const { config } = await import('../src/config');
+    config.biometricKey = saved || config.biometricKey;
+    expect(true).toBe(true);
+  });
+
+  it('refuses a template that is not one', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const id = (await query("SELECT id FROM users WHERE email = 'accounts@shop.com'"))[0].id;
+    expect((await owner.post('/api/shop/attendance/thumbs/scan').send({ userId: id, template: 'short' })).status).toBe(400);
+  });
+});
+
+describe('the thumb-scanner-only check-in method', () => {
+  it('asks for no selfie and lets a check-in through with no location', async () => {
+    await query("UPDATE shops SET attendance_method = 'thumb' WHERE id = $1", [shopId]);
+    const sales = await login('sales@shop.com', 'sales123');
+    const me = await sales.get('/api/shop/attendance/me');
+    expect(me.body.needs.selfie).toBe(false);
+    expect(me.body.needs.biometric).toBe(false);
+    const r = await sales.post('/api/shop/attendance/mark').send({ kind: 'out' });
+    expect([200, 409]).toContain(r.status); // 409 only if this run already left them checked out
+    await query("UPDATE shops SET attendance_method = 'manual' WHERE id = $1", [shopId]);
   });
 });

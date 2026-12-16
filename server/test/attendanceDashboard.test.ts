@@ -47,7 +47,8 @@ describe('the attendance dashboard', () => {
     expect(d.trend[0].day).toBe(day);
     // Everyone is accounted for exactly once each day.
     const t = d.trend[0];
-    expect(t.present + t.absent + t.leave + t.off).toBe(d.today.total);
+    // Everyone is in exactly one bucket, including the people whose day has not decided yet.
+    expect(t.present + t.absent + t.leave + t.off + t.pending).toBe(d.today.total);
 
     /*
      * The trend follows the register's status for the day, while the "today" strip is about live presence: a

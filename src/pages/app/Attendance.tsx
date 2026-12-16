@@ -21,7 +21,7 @@ import { istTime } from '../../../shared/support';
 
 interface MarkRow { id: string; userId: string; userName: string; kind: 'in' | 'out'; day: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; distanceM: number | null; outside: boolean; hasSelfie: boolean; method: 'biometric' | 'selfie' | 'location' | 'manual' | 'thumb' | 'rd'; manual: boolean; note: string; deviceLabel: string | null; late?: boolean }
 interface Me {
-  level: 'manual' | 'face' | 'biometric'; needs: { selfie: boolean; biometric: boolean }; canManage: boolean; reportees: number; day: string; state: 'in' | 'out'; marks: MarkRow[];
+  level: 'manual' | 'face' | 'biometric' | 'thumb'; needs: { selfie: boolean; biometric: boolean }; canManage: boolean; reportees: number; day: string; state: 'in' | 'out'; marks: MarkRow[];
   branch: { id: string; name: string; located: boolean; radiusM: number } | null;
   devices: Array<{ id: string; credentialId: string; label: string; createdAt: string; lastUsedAt: string | null }>;
   role: string; business: string;

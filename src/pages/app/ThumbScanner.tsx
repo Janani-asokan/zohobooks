@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Fingerprint, Loader2, MessageSquareText, MonitorSmartphone, Plus, Trash2 } from 'lucide-react';
 import { api, ApiError } from '@/api/client';
@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { Badge, EmptyState, Field, Modal, Toggle } from '@/components/ui';
 import { PUBLIC_ORIGIN } from '@/lib/platform';
+import { mantraDriver, type ScanHit } from '@/lib/thumbScanner';
 
 type Kiosk = { id: string; label: string; branch: string | null; createdAt: string; lastSeenAt: string | null };
 type Thumb = { id: string; userId: string; name: string; scannerId: string; finger: string; hasTemplate: boolean };
@@ -18,6 +19,48 @@ const ago = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN', { day
  * for themselves. Whoever manages attendance sees the whole thing — kiosks, the shop's register of fingers and the
  * punch SMS switch — and everybody else sees their own fingers and can add or remove them.
  */
+/**
+ * Registering a finger on the reader plugged into THIS computer. The quickest path there is, and the one most
+ * shops want: the owner is already on this screen, the reader is on the desk, the person puts a finger on the
+ * glass. No code to carry to another tab, no kiosk to open.
+ */
+function useReaderHere() {
+  const [found, setFound] = useState<boolean | null>(null);
+  useEffect(() => {
+    let gone = false;
+    // The driver tells us whether anything is answering on this computer, so the option is only offered when it works.
+    const stop = mantraDriver.listen(() => { /* a stray scan before we ask for one is ignored */ },
+      () => { if (!gone) setFound(false); });
+    // listen() only complains when it cannot reach the reader, so no complaint within a moment means it is there.
+    const t = window.setTimeout(() => { if (!gone) setFound((v) => (v === null ? true : v)); }, 2500);
+    return () => { gone = true; window.clearTimeout(t); window.clearTimeout(t); stop(); };
+  }, []);
+  return found;
+}
+
+/** Waits for one finger on the reader attached to this computer and hands back its template. */
+function ScanStep({ who, onScan }: { who: string; onScan: (hit: ScanHit) => void }) {
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let done = false;
+    const stop = mantraDriver.listen((hit) => {
+      if (done || !hit.template) return;
+      done = true;
+      onScan(hit);
+    }, (m) => setErr(m));
+    return () => { done = true; stop(); };
+  }, [onScan]);
+  return (
+    <div className="stack" style={{ gap: 10, alignItems: 'center', textAlign: 'center', padding: '14px 0' }}>
+      <Fingerprint size={56} className={err ? '' : 'spin-slow'} />
+      <strong>{who} — place the finger on the scanner</strong>
+      {err
+        ? <p className="small" style={{ color: 'var(--danger)', margin: 0 }}>{err}</p>
+        : <p className="small muted" style={{ margin: 0 }}>Press flat and hold still for a second. It saves by itself.</p>}
+    </div>
+  );
+}
+
 export function ThumbScanner({ canManage }: { canManage: boolean }) {
   return canManage ? <ScannerAdmin /> : <MyFinger />;
 }
@@ -30,7 +73,7 @@ function MyFinger() {
   const myId = me?.kind === 'user' ? me.user.id : '';
   const myName = me?.kind === 'user' ? me.user.name : '';
   const thumbs = useQuery({ queryKey: ['attendance', 'thumbs'], queryFn: () => api.get<Thumb[]>('/shop/attendance/thumbs') });
-  const [add, setAdd] = useState<{ scannerId: string; finger: string; mode: 'id' | 'kiosk' } | null>(null);
+  const [add, setAdd] = useState<{ scannerId: string; finger: string; mode: 'id' | 'kiosk' | 'scan' } | null>(null);
   const [code, setCode] = useState<{ code: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: ['attendance'] });
@@ -101,11 +144,12 @@ function ScannerAdmin() {
   const sms = useQuery({ queryKey: ['attendance', 'sms'], queryFn: () => api.get<SmsSet>('/shop/attendance/sms') });
   const [newKiosk, setNewKiosk] = useState<{ label: string } | null>(null);
   const [link, setLink] = useState('');
-  const [add, setAdd] = useState<{ userId: string; scannerId: string; finger: string; mode: 'id' | 'kiosk' } | null>(null);
+  const [add, setAdd] = useState<{ userId: string; scannerId: string; finger: string; mode: 'id' | 'kiosk' | 'scan' } | null>(null);
   const [code, setCode] = useState<{ code: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [smsTo, setSmsTo] = useState<string | null>(null);
   const people = (staff.data ?? []).filter((s) => s.active && !('linked' in s));
+  const readerHere = useReaderHere();
   const refresh = () => qc.invalidateQueries({ queryKey: ['attendance'] });
   const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } catch (e) { toast('error', e instanceof ApiError ? e.message : (e as Error).message); } finally { setBusy(false); } };
 
@@ -113,6 +157,20 @@ function ScannerAdmin() {
     const r = await api.post<{ key: string }>('/shop/attendance/kiosks', { label: newKiosk!.label });
     setNewKiosk(null); setLink(`${PUBLIC_ORIGIN}/kiosk#k=${r.key}`); await refresh();
   });
+  /** A finger read on this computer: seal it on the server against the chosen person and close up. */
+  const scanned = async (hit: ScanHit) => {
+    if (!add || !hit.template) return;
+    try {
+      const r = await api.post<{ name: string }>('/shop/attendance/thumbs/scan', { userId: add.userId, finger: add.finger, template: hit.template, quality: hit.quality });
+      const weak = (hit.quality !== undefined && hit.quality < 60) || (hit.nfiq !== undefined && hit.nfiq >= 4);
+      toast(weak ? 'info' : 'success', `${r.name}’s finger is registered`,
+        weak ? `That read was on the weak side${hit.quality !== undefined ? ` (${hit.quality} out of 100)` : ''} — if punching in is slow, register it again.` : 'They can punch in at the scanner now.');
+      setAdd(null);
+      await refresh();
+    } catch (e) {
+      toast('error', (e as ApiError).message);
+    } finally { setBusy(false); }
+  };
   const saveThumb = () => run(async () => {
     if (!add) return;
     if (add.mode === 'kiosk') {
@@ -150,8 +208,8 @@ function ScannerAdmin() {
       <section className="card card-body">
         <div className="row between" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div><h3 style={{ margin: 0 }}><Fingerprint size={18} /> Whose thumb is whose</h3>
-            <p className="small muted" style={{ margin: '4px 0 0' }}>Register each person’s thumb once. Scanners that store fingers themselves show an ID for each one: link it here. Others register the thumb on the kiosk with a one-time code.</p></div>
-          <button className="btn btn-primary btn-sm" disabled={!people.length} onClick={() => setAdd({ userId: people[0]?.id ?? '', scannerId: '', finger: 'Right thumb', mode: 'kiosk' })}><Plus size={15} /> Register a thumb</button>
+            <p className="small muted" style={{ margin: '4px 0 0' }}>Register each person’s thumb once. With the reader plugged into this computer, pick the person and scan — that is all. A reader on a tablet by the door uses a one-time code instead.</p></div>
+          <button className="btn btn-primary btn-sm" disabled={!people.length} onClick={() => setAdd({ userId: people[0]?.id ?? '', scannerId: '', finger: 'Right thumb', mode: readerHere ? 'scan' : 'kiosk' })}><Plus size={15} /> Register a thumb</button>
         </div>
         {thumbs.data?.length ? (
           <div className="table-wrap" style={{ marginTop: 10 }}>
@@ -202,18 +260,23 @@ function ScannerAdmin() {
       </Modal>
 
       <Modal open={!!add} onClose={() => setAdd(null)} title="Register a thumb"
-        footer={<><button className="btn btn-secondary" onClick={() => setAdd(null)}>Cancel</button><button className="btn btn-primary" disabled={busy || !add?.userId || (add.mode === 'id' && !add.scannerId.trim())} onClick={saveThumb}>{busy && <Loader2 size={15} className="spin" />} {add?.mode === 'kiosk' ? 'Get code for the kiosk' : 'Link thumb'}</button></>}>
+        footer={<><button className="btn btn-secondary" onClick={() => setAdd(null)}>Cancel</button><button className="btn btn-primary" disabled={busy || !add?.userId || (add.mode === 'id' && !add.scannerId.trim())} onClick={() => (add?.mode === 'scan' ? setBusy(true) : void saveThumb())}>{busy && <Loader2 size={15} className="spin" />} {add?.mode === 'scan' ? (busy ? 'Waiting for the finger…' : 'Scan now') : add?.mode === 'kiosk' ? 'Get code for the kiosk' : 'Link thumb'}</button></>}>
         {add && (
           <div className="stack" style={{ gap: 12 }}>
             <Field label="Staff member"><select className="select" value={add.userId} onChange={(e) => setAdd({ ...add, userId: e.target.value })}>{people.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.role}</option>)}</select></Field>
             <Field label="Finger"><select className="select" value={add.finger} onChange={(e) => setAdd({ ...add, finger: e.target.value })}>{['Right thumb', 'Left thumb', 'Right index', 'Left index'].map((f) => <option key={f}>{f}</option>)}</select></Field>
             <div className="segmented">
+              {readerHere !== false && <button type="button" className={add.mode === 'scan' ? 'active' : ''} onClick={() => setAdd({ ...add, mode: 'scan' })}>Scan here now</button>}
               <button type="button" className={add.mode === 'kiosk' ? 'active' : ''} onClick={() => setAdd({ ...add, mode: 'kiosk' })}>Register on the kiosk</button>
               <button type="button" className={add.mode === 'id' ? 'active' : ''} onClick={() => setAdd({ ...add, mode: 'id' })}>I have the scanner’s ID</button>
             </div>
-            {add.mode === 'id'
-              ? <Field label="Scanner ID" hint="The number your scanner gave this finger when you saved it on the scanner"><input className="input mono" value={add.scannerId} onChange={(e) => setAdd({ ...add, scannerId: e.target.value.trim() })} placeholder="e.g. 7" /></Field>
-              : <p className="small muted" style={{ margin: 0 }}>You’ll get a 6-digit code. On the kiosk tap <strong>Register a thumb</strong>, type the code, and the person places their thumb on the scanner.</p>}
+            {add.mode === 'scan'
+              ? (busy
+                ? <ScanStep who={people.find((p) => p.id === add.userId)?.name ?? 'This person'} onScan={(hit) => void scanned(hit)} />
+                : <p className="small muted" style={{ margin: 0 }}>The reader on this computer. Press <strong>Scan now</strong>, then {people.find((p) => p.id === add.userId)?.name ?? 'the person'} puts a finger on the glass. That is the whole thing.</p>)
+              : add.mode === 'id'
+                ? <Field label="Scanner ID" hint="The number your scanner gave this finger when you saved it on the scanner"><input className="input mono" value={add.scannerId} onChange={(e) => setAdd({ ...add, scannerId: e.target.value.trim() })} placeholder="e.g. 7" /></Field>
+                : <p className="small muted" style={{ margin: 0 }}>You’ll get a 6-digit code. On the kiosk tap <strong>Register a thumb</strong>, type the code, and the person places their thumb on the scanner.</p>}
           </div>
         )}
       </Modal>

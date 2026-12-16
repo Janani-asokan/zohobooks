@@ -12,7 +12,9 @@ import { T, allowed } from './ctx';
 import { notifyPunch, attendanceSmsSetting, punchSmsTo } from '../../services/punchSms';
 import { attendanceSmsTemplate } from '../../services/sms';
 import { randomToken, sha256 } from '../../auth';
+import { randomInt } from 'node:crypto';
 import { newEnrolCode } from '../kiosk';
+import { biometricKeyMalformed, biometricKeyReady, sealTemplate } from '../../services/biometric';
 import { punchTime, lateNote } from '../../services/punchTime';
 
 /*
@@ -34,7 +36,13 @@ const canManage = (c: UserCtx) => allowed(c, 'attendance.manage');
  */
 const level = async (db: Db, shopId: string) =>
   String((await one(db, 'SELECT attendance_method FROM shops WHERE id = $1', [shopId]))?.attendance_method ?? 'manual');
+/**
+ * 'thumb' means the shop punches on a fingerprint reader, so the finger is the proof and the check-in screen asks
+ * for nothing else. Location is still recorded when the device offers it, as it is at every level.
+ */
 const needs = (lvl: string) => ({ selfie: lvl === 'face' || lvl === 'biometric', biometric: lvl === 'biometric' });
+/** The shop punches on a fingerprint reader, so the finger is the proof and nothing else is demanded. */
+const thumbOnly = (lvl: string) => lvl === 'thumb';
 
 const markOut = (m: any) => ({
   id: m.id, userId: m.user_id, userName: m.user_name, kind: m.kind, day: typeof m.day === 'string' ? m.day : istDate(m.day), at: m.at,
@@ -159,7 +167,8 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
   const selfie = b.selfie ? selfieBytes(b.selfie) : null;
   if (need.selfie && !selfie) throw badRequest('Take a selfie to check in.');
   if (b.lat === undefined || b.lng === undefined) {
-    if (!b.noLocation) throw badRequest('Your location is needed to check in.');
+    // A shop on the fingerprint reader has already proved who it is; a missing location is noted, not refused.
+    if (!b.noLocation && !thumbOnly(lvl)) throw badRequest('Your location is needed to check in.');
   }
 
   let method: 'biometric' | 'selfie' | 'location' | 'rd' = selfie ? 'selfie' : 'location';
@@ -329,7 +338,7 @@ attendanceRouter.put('/attendance/all-staff', T(async (db, req, c) => {
 
 attendanceRouter.put('/attendance/method', T(async (db, req, c) => {
   if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
-  const b = parse(z.object({ method: z.enum(['manual', 'face', 'biometric']) }), req.body);
+  const b = parse(z.object({ method: z.enum(['manual', 'face', 'biometric', 'thumb']) }), req.body);
   await db.query('UPDATE shops SET attendance_method = $2 WHERE id = $1', [c.shopId, b.method]);
   await audit(db, req, c.shopId, 'update', 'attendance_method', c.shopId, { method: b.method });
   return { level: b.method, needs: needs(b.method) };
@@ -408,6 +417,45 @@ attendanceRouter.delete('/attendance/thumbs/:id', T(async (db, req, c) => {
 }));
 
 /** A 6-digit code, valid 15 minutes, to enrol this person's finger on the kiosk itself (scanners that need it). */
+/**
+ * Registers a finger straight from the screen the owner is already on, with the reader plugged into that same
+ * computer (the bridge in bridge/windows, or Mantra's own service). No code to copy, no second tab, no kiosk: the
+ * owner picks the person, the person puts a finger on the glass, and it is done.
+ *
+ * The enrolment code and the kiosk route stay for shops whose reader lives on a tablet by the door rather than on
+ * the owner's desk.
+ */
+attendanceRouter.post('/attendance/thumbs/scan', T(async (db, req, c) => {
+  const b = parse(z.object({
+    userId: z.string().uuid(),
+    finger: z.string().trim().max(30).default(''),
+    /** The ISO template the reader produced, base64. Sealed before it is written, never stored in the clear. */
+    template: z.string().min(40).max(40_000),
+    quality: z.number().min(0).max(100).optional(),
+  }), req.body);
+  selfOnly(c, b.userId);
+  const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [c.shopId, b.userId]);
+  if (!u) throw notFound('Staff member');
+  let raw: Buffer;
+  try { raw = Buffer.from(b.template, 'base64'); } catch { throw badRequest('That fingerprint didn’t come through. Scan again.'); }
+  if (raw.length < 20) throw badRequest('That fingerprint didn’t come through. Scan again.');
+  // Without the key a fingerprint cannot be stored safely, so say that plainly rather than failing as "something
+  // went wrong": the owner is standing at the scanner and needs to know it is a setting, not their finger.
+  if (!biometricKeyReady()) {
+    throw badRequest(biometricKeyMalformed()
+      ? 'This shop’s fingerprint key is not a valid key, so fingerprints cannot be saved. Ask support to check BIOMETRIC_KEY on the server.'
+      : 'Fingerprints cannot be saved until the fingerprint key is set up on the server. Ask support to set BIOMETRIC_KEY, then register again.');
+  }
+  const sealed = sealTemplate(raw);
+  // A reader that hands over a template has no ID of its own for the finger, so the row gets one of ours, the same
+  // way the kiosk's enrolment does. Nothing reads it; it only keeps each registered finger a row apart.
+  const scannerId = `T${randomInt(100000, 999999)}`;
+  const row = await one(db, `INSERT INTO attendance_thumbs (shop_id, user_id, scanner_id, finger, template, template_v)
+      VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [c.shopId, u.id, scannerId, b.finger, sealed.blob, sealed.version]);
+  await audit(db, req, c.shopId, 'create', 'attendance_thumb', row!.id, { for: u.name, how: 'scanner', quality: b.quality ?? null });
+  return { id: row!.id, name: u.name };
+}));
+
 attendanceRouter.post('/attendance/thumbs/enrol-code', T(async (db, req, c) => {
   const b = parse(z.object({ userId: z.string().uuid(), finger: z.string().trim().max(30).default('') }), req.body);
   selfOnly(c, b.userId);

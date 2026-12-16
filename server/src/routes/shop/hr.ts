@@ -483,7 +483,10 @@ hrRouter.get('/attendance/dashboard', T(async (db, req, c) => {
   const lateToday = todayRows.filter((p) => (p.rows[0]!.lateByMin ?? 0) > 0).length;
 
   let minutes = 0, payableMinutes = 0, overtime = 0, present = 0, payableDays = 0, absent = 0;
-  const trend = new Map(daysBetween(from, to).map((d) => [d, { day: d, present: 0, late: 0, absent: 0, leave: 0, off: 0 }]));
+  // 'pending' is the day that has not finished deciding: today, before someone has punched, and days still to
+  // come. They are nobody's absence yet, but they are people, so they are counted rather than quietly dropped --
+  // otherwise today's bar is shorter than the shop and the chart lies about how many staff there are.
+  const trend = new Map(daysBetween(from, to).map((d) => [d, { day: d, present: 0, late: 0, absent: 0, leave: 0, off: 0, pending: 0 }]));
   for (const p of rangeRows) {
     const len = p.shift ? shiftMinutes(shiftList.find((x) => x.id === p.shift!.id) ?? { start: p.shift.start, end: p.shift.end, breakMin: 0 }) : 0;
     minutes += p.totals.minutes; payableMinutes += p.totals.payableMinutes;
@@ -496,6 +499,7 @@ hrRouter.get('/attendance/dashboard', T(async (db, req, c) => {
       else if (r.status === 'absent') t.absent++;
       else if (r.status === 'leave') t.leave++;
       else if (r.status === 'weekend' || r.status === 'holiday') t.off++;
+      else t.pending++; // 'today' (no punch yet) and 'upcoming'
     }
   }
 

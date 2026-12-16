@@ -525,10 +525,11 @@ interface StaffRow { id: string; name: string; role: string; active: boolean; sh
  * How strict check-in is. Staff attendance comes with every business, so the owner picks the method here instead of
  * buying a level. Location-only is the default so nobody is shut out by a phone without a fingerprint reader.
  */
-const METHODS: Array<{ key: 'manual' | 'face' | 'biometric'; name: string; text: string }> = [
+const METHODS: Array<{ key: 'manual' | 'face' | 'biometric' | 'thumb'; name: string; text: string }> = [
   { key: 'manual', name: 'Location only', text: 'Staff tap Check in; where they were is recorded.' },
   { key: 'face', name: 'Selfie and location', text: 'Each check-in also takes a selfie.' },
   { key: 'biometric', name: 'Fingerprint or face unlock, selfie and location', text: 'Staff confirm on their own phone or laptop. The thumb-scanner kiosk works either way.' },
+  { key: 'thumb', name: 'Thumb scanner only', text: 'The finger on the scanner is the proof: no selfie, and no second check on the phone. Choose this if your shop punches at a fingerprint reader.' },
 ];
 
 function CheckinMethod() {
@@ -720,7 +721,7 @@ interface DashData {
   from: string; to: string; day: string;
   today: { total: number; in: number; out: number; absent: number; leave: number; off: number; late: number };
   range: { minutes: number; payableMinutes: number; overtimeMinutes: number; present: number; absent: number; payableDays: number; attendancePct: number | null };
-  trend: Array<{ day: string; present: number; late: number; absent: number; leave: number; off: number }>;
+  trend: Array<{ day: string; present: number; late: number; absent: number; leave: number; off: number; pending: number }>;
   byShift: Array<{ id: string; name: string; people: number; present: number; absent: number }>;
   noShift: number;
   recent: Array<{ name: string; kind: 'in' | 'out'; at: string; method: string }>;
