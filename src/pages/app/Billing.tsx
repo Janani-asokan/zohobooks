@@ -1,7 +1,7 @@
 import { SalesPanel } from '@/components/SalesPanel';
 import { isPaidShop } from '../../../shared/support';
 import '@/styles/sales.css';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CreditCard, ShieldCheck, Loader2, AlertTriangle, CheckCircle2, Phone } from 'lucide-react';
 import { api, ApiError } from '@/api/client';
@@ -20,17 +20,30 @@ interface BillingInfo {
   payments: Array<{ id: string; amount: number; years: number; planId: string; method: string; status: string; paidAt: string | null; createdAt: string }>;
 }
 
+/** What Cashfree's own checkout script puts on the page. */
+interface CashfreeCheckout {
+  checkout: (opts: { paymentSessionId: string; redirectTarget?: string }) => Promise<{ error?: { message?: string }; paymentDetails?: unknown }>;
+}
 declare global {
-  interface Window { Razorpay?: new (opts: Record<string, unknown>) => { open: () => void } }
+  interface Window { Cashfree?: (opts: { mode: string }) => CashfreeCheckout }
 }
 
-const loadRazorpay = () =>
+const SDK = 'https://sdk.cashfree.com/js/v3/cashfree.js';
+
+/** Cashfree's checkout script is fetched only when a shop actually chooses to pay, not on every page load. */
+const loadCashfree = () =>
   new Promise<void>((resolve, reject) => {
-    if (window.Razorpay) return resolve();
+    if (window.Cashfree) return resolve();
+    const found = document.querySelector<HTMLScriptElement>(`script[src="${SDK}"]`);
+    if (found) {
+      found.addEventListener('load', () => resolve());
+      found.addEventListener('error', () => reject(new Error('Could not load the payment window')));
+      return;
+    }
     const s = document.createElement('script');
-    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    s.src = SDK;
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error('Could not load the payment window'));
+    s.onerror = () => reject(new Error('Could not load the payment window. Check the internet connection and try again.'));
     document.body.appendChild(s);
   });
 
@@ -46,29 +59,58 @@ export default function Billing() {
   const days = daysUntil(me.shop.licenseEnd);
   const chosen = data?.plans.find((p) => p.id === (planId || (data.planId === 'trial' ? 'standard' : data.planId)));
 
+  /**
+   * Asks our server whether Cashfree says the order is paid. The browser is never believed about money: it only
+   * says which order to look up. Safe to call twice -- the server does nothing the second time.
+   */
+  const settle = async (orderId: string, quiet = false) => {
+    try {
+      const r = await api.post<{ ok: boolean; status: string }>('/billing/cashfree/verify', { orderId });
+      if (r.ok) {
+        toast('success', 'Payment received', 'Your licence card is ready.');
+        await refresh();
+        qc.invalidateQueries({ queryKey: ['billing'] });
+      } else if (!quiet) {
+        toast('info', 'Payment not confirmed yet', 'If money has left your account it will be matched within a few minutes. This page will show it then.');
+      }
+      return r.ok;
+    } catch (e) {
+      if (!quiet) toast('error', e instanceof ApiError ? e.message : 'Could not check the payment');
+      return false;
+    }
+  };
+
+  // A customer who pays by UPI often leaves the app and comes back through Cashfree's return link, so the
+  // order id arrives in the address bar. Check it once, then clean the address so a reload doesn't re-check.
+  useEffect(() => {
+    const back = new URLSearchParams(window.location.search).get('order');
+    if (!back || !me.can('admin')) return;
+    window.history.replaceState({}, '', window.location.pathname);
+    void settle(back);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const pay = async () => {
     if (!chosen) return;
     setBusy(true);
     try {
-      const order = await api.post<{ orderId: string; amount: number; keyId: string; name: string; description: string }>('/billing/razorpay/order', { planId: chosen.id, years });
-      await loadRazorpay();
-      new window.Razorpay!({
-        key: order.keyId, order_id: order.orderId, amount: order.amount, currency: 'INR', name: order.name, description: order.description,
-        prefill: { name: me.user.name, email: me.user.email }, theme: { color: '#1d3c66' },
-        handler: async (r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
-          try {
-            await api.post('/billing/razorpay/verify', { orderId: r.razorpay_order_id, paymentId: r.razorpay_payment_id, signature: r.razorpay_signature });
-            toast('success', 'Payment successful', 'Your licence card is ready.');
-            await refresh();
-            qc.invalidateQueries({ queryKey: ['billing'] });
-          } catch (e) {
-            toast('error', e instanceof ApiError ? e.message : 'Payment verification failed');
-          }
-        },
-        modal: { ondismiss: () => setBusy(false) },
-      }).open();
+      const order = await api.post<{ orderId: string; paymentSessionId: string; mode: string; amount: number; description: string }>(
+        '/billing/cashfree/order', { planId: chosen.id, years },
+      );
+      await loadCashfree();
+      const cf = window.Cashfree!({ mode: order.mode === 'production' ? 'production' : 'sandbox' });
+      // '_modal' keeps the shop inside Corpus360: the payment opens over the page instead of navigating away.
+      const r = await cf.checkout({ paymentSessionId: order.paymentSessionId, redirectTarget: '_modal' });
+      if (r?.error) {
+        // The shop closed the window or the payment was declined. Nothing was charged, and the order row stays
+        // 'created' so support can still see what was attempted.
+        toast('info', 'Payment not completed', r.error.message || 'Nothing has been charged. You can try again.');
+      } else {
+        await settle(order.orderId);
+      }
     } catch (e) {
       toast('error', e instanceof ApiError ? e.message : (e as Error).message);
+    } finally {
       setBusy(false);
     }
   };
@@ -128,7 +170,7 @@ export default function Billing() {
             </div>
             <div className="card-footer" style={{ justifyContent: 'space-between' }}>
               {data?.onlinePayments ? (
-                <><span className="small muted row" style={{ gap: 6 }}><ShieldCheck size={14} /> UPI, cards &amp; netbanking via Razorpay</span><button className="btn btn-primary" disabled={!chosen || busy} onClick={pay}>{busy ? <Loader2 size={15} className="spin" /> : <CreditCard size={15} />} Pay &amp; renew</button></>
+                <><span className="small muted row" style={{ gap: 6 }}><ShieldCheck size={14} /> UPI, cards &amp; netbanking · secured by Cashfree</span><button className="btn btn-primary" disabled={!chosen || busy} onClick={pay}>{busy ? <Loader2 size={15} className="spin" /> : <CreditCard size={15} />} Pay &amp; renew</button></>
               ) : (
                 <span className="small muted row" style={{ gap: 6 }}><Phone size={14} /> Online payment isn’t enabled yet — contact your service provider to renew. They’ll record the payment and your license updates instantly.</span>
               )}
@@ -139,7 +181,7 @@ export default function Billing() {
             <table className="table">
               <thead><tr><th>Date</th><th>Plan</th><th>Method</th><th>Status</th><th className="num">Amount</th></tr></thead>
               <tbody>
-                {(data?.payments ?? []).map((p) => <tr key={p.id}><td>{fmtDate(p.paidAt ?? p.createdAt)}</td><td>{data?.plans.find((x) => x.id === p.planId)?.name ?? p.planId} · {p.years}y</td><td>{p.method === 'razorpay' ? 'Online' : 'Recorded by provider'}</td><td><Badge tone={p.status === 'paid' ? 'green' : 'amber'}>{p.status}</Badge></td><td className="num strong">{money(p.amount)}</td></tr>)}
+                {(data?.payments ?? []).map((p) => <tr key={p.id}><td>{fmtDate(p.paidAt ?? p.createdAt)}</td><td>{data?.plans.find((x) => x.id === p.planId)?.name ?? p.planId} · {p.years}y</td><td>{p.method === 'manual' ? 'Recorded by provider' : 'Online'}</td><td><Badge tone={p.status === 'paid' ? 'green' : 'amber'}>{p.status}</Badge></td><td className="num strong">{money(p.amount)}</td></tr>)}
                 {data?.payments.length === 0 && <tr><td colSpan={5} className="muted" style={{ textAlign: 'center', padding: 20 }}>No payments yet.</td></tr>}
               </tbody>
             </table>

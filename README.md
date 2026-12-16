@@ -67,7 +67,7 @@ In production the API serves the built web app too, so you deploy one process. M
 | `AADHAAR_KEY` | Only for shops that used the removed microfinance module: decrypts their saved Aadhaar numbers. Keep it if it is set; never change it. |
 | `BREVO_API_KEY` or `RESEND_API_KEY`, and `MAIL_FROM` | Sends password-reset, invoice, reminder and license emails over HTTPS (works on Render's free plan). See *Email* below |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | SMTP instead, where the host allows it. Without any provider, emails are not sent |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Lets shop owners renew their license online |
+| `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, `CASHFREE_MODE` | Lets shop owners renew their license online through Cashfree. `CASHFREE_MODE=production` for live keys; anything else stays on Cashfree's sandbox |
 | `BACKUPS_ENABLED=1`, `BACKUP_DIR`, `BACKUP_KEEP` | Daily `pg_dump` backups (on by default in production) |
 | `ANTHROPIC_API_KEY` | Optional. Turns on the smart reader for uploads (scanned PDFs, handwriting, messy layouts). Without it, uploads use the built-in PDF text reader and OCR |
 | `AI_MODEL` | Model for the smart reader (default `claude-opus-5-5`) |
@@ -372,7 +372,7 @@ server/
   src/             app, auth, db, jobs (recurring, reminders, license emails, backups), seed
   src/routes/      auth, platform (super admin), public links, shop/* (catalog, sales, money, reports, core)
   src/services/    documents (invoices, payments, credit notes), stock, GST returns, provisioning, backups
-  src/integrations razorpay, GSTN JSON builders
+  src/integrations cashfree, GSTN JSON builders
   test/            API integration tests
 src/               web app (api client + hooks, contexts, components, layouts, pages)
 public/            PWA manifest, service worker, icons

@@ -11,8 +11,8 @@ Super admin → **Logs** shows all of this live. The list of services and which 
 | **Resend** (api.resend.com) | All emails, only if Brevo isn't set | `RESEND_API_KEY`, `MAIL_FROM` | Email log and API calls |
 | **SMTP server** | All emails, only if neither of the above is set | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Email log and API calls |
 | **Anthropic** (api.anthropic.com) | AI features: assistant (and help-bot AI answers), reading supplier bills, smart reader, item suggestions, stock advice, reminder wording, import column matching, field day summary, morning briefing | `ANTHROPIC_API_KEY`, `AI_MODEL` | API calls, and AI credits in `ai_usage` |
-| **Razorpay** (api.razorpay.com) | Online payment for Corpus360 plans | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | API calls |
-| Razorpay Checkout (checkout.razorpay.com) | The payment window, which runs in the browser | (`RAZORPAY_KEY_ID`) | Not by the server |
+| **Cashfree** (api.cashfree.com) | Online payment for Corpus360 plans | `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, `CASHFREE_MODE` | API calls |
+| Cashfree Checkout (sdk.cashfree.com) | The payment window, which runs in the browser | none (a one-off payment session id) | Not by the server |
 | OpenStreetMap tiles | Field staff maps, on the website only | none | Not by the server |
 | Google Maps / WhatsApp (wa.me) links | "Open in maps", "Share on WhatsApp" and "WhatsApp us" (support) links | Support number: Customer care → Support hours | Support taps are recorded in Customer care → WhatsApp |
 

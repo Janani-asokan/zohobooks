@@ -44,6 +44,7 @@ import { featureGate } from './services/features';
 import { aiContext } from './services/aiUsage';
 import { outboundStore } from './services/outbound';
 import { whatsappWebhookRouter } from './routes/whatsappWebhook';
+import { cashfreeWebhookRouter } from './routes/cashfreeWebhook';
 
 /** Lets the email and API-call logs record which shop and person a request was for. */
 const shopOutboundCtx = (req: express.Request, _res: express.Response, next: express.NextFunction) => {
@@ -69,7 +70,7 @@ export function createApp() {
         defaultSrc: ["'self'"],
         // wasm-unsafe-eval: voice billing's speech recogniser in the Windows app runs as WebAssembly in a worker.
         // The Windows app only (it says so in its user agent): its speech engine builds small functions at run time.
-        scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...(desktop ? ["'unsafe-eval'"] : []), 'https://checkout.razorpay.com', 'https://www.googletagmanager.com', 'https://accounts.google.com/gsi/client'],
+        scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...(desktop ? ["'unsafe-eval'"] : []), 'https://sdk.cashfree.com', 'https://www.googletagmanager.com', 'https://accounts.google.com/gsi/client'],
         workerSrc: ["'self'", 'blob:'],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://accounts.google.com/gsi/style'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com'],
@@ -77,7 +78,7 @@ export function createApp() {
         imgSrc: ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.org', 'https://tile.openstreetmap.de',
           'https://*.google-analytics.com', 'https://www.googletagmanager.com'],
         // The Corpus360 Print Helper on the shop's own PC (label printing straight to the printer).
-        connectSrc: ["'self'", 'blob:', 'https://api.razorpay.com', 'https://lumberjack.razorpay.com', 'http://127.0.0.1:17361',
+        connectSrc: ["'self'", 'blob:', 'https://sdk.cashfree.com', 'https://api.cashfree.com', 'https://sandbox.cashfree.com', 'https://payments.cashfree.com', 'http://127.0.0.1:17361',
           // Mantra MFS100 / MFS110 thumb scanner service on the attendance kiosk PC (src/lib/thumbScanner.ts).
           // Mantra client service (http 8004 / https 8003, varies by version) and the Aadhaar RD Service (11100+), checked
           // by /scanner-check. Only this PC's own local services.
@@ -86,7 +87,7 @@ export function createApp() {
           'https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://www.googletagmanager.com',
           // Sign in with Google (Google Identity Services).
           'https://accounts.google.com/gsi/'],
-        frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://accounts.google.com/gsi/'],
+        frameSrc: ["'self'", 'https://sdk.cashfree.com', 'https://payments.cashfree.com', 'https://api.cashfree.com', 'https://sandbox.cashfree.com', 'https://accounts.google.com/gsi/'],
         mediaSrc: ["'self'", 'blob:'],
         ...(https ? {} : { upgradeInsecureRequests: null }),
       },
@@ -108,6 +109,8 @@ export function createApp() {
   });
   // Meta's WhatsApp webhook: before the JSON parser and the session/CSRF checks (it signs the raw body instead).
   app.use('/api/webhooks/whatsapp', whatsappWebhookRouter);
+  // Cashfree's payment webhook, for the same reason: it signs the raw body.
+  app.use('/api/webhooks/cashfree', cashfreeWebhookRouter);
   // Uploads (files sent as base64) get a larger body limit than everything else.
   const smallJson = express.json({ limit: '3mb' });
   const uploadJson = express.json({ limit: '15mb' });

@@ -152,7 +152,7 @@ function Calls() {
             <input className="input" value={f.q} onChange={(e) => set({ q: e.target.value })} placeholder="Error, endpoint, shop or reference" /></div>
           <select className="select" value={f.service} onChange={(e) => set({ service: e.target.value })} aria-label="Service" style={{ width: 170 }}>
             <option value="">All services</option><option value="brevo">Brevo (email)</option><option value="resend">Resend (email)</option><option value="smtp">SMTP (email)</option>
-            <option value="anthropic">Anthropic (AI)</option><option value="razorpay">Razorpay (payments)</option>
+            <option value="anthropic">Anthropic (AI)</option><option value="cashfree">Cashfree (payments)</option><option value="razorpay">Razorpay (old payments)</option>
             <option value="whatsapp">WhatsApp (Meta)</option>
           </select>
           <select className="select" value={f.ok} onChange={(e) => set({ ok: e.target.value })} aria-label="Result" style={{ width: 140 }}>

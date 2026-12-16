@@ -115,9 +115,9 @@ export const INTEGRATIONS: Integration[] = [
     docs: 'https://docs.anthropic.com/en/api/messages', note: 'Each call is also counted against the shop’s AI credits (ai_usage).',
   },
   {
-    key: 'razorpay', name: 'Razorpay', what: 'Online payment for Corpus360 plans', side: 'server', host: 'api.razorpay.com',
-    settings: ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET'], features: ['plan_payment'], docs: 'https://razorpay.com/docs/api/orders/create/',
-    note: 'The card/UPI payment itself happens in Razorpay’s checkout window (checkout.razorpay.com) in the browser.',
+    key: 'cashfree', name: 'Cashfree Payments', what: 'Online payment for Corpus360 plans', side: 'server', host: 'api.cashfree.com',
+    settings: ['CASHFREE_APP_ID', 'CASHFREE_SECRET_KEY', 'CASHFREE_MODE'], features: ['plan_payment'], docs: 'https://docs.cashfree.com/reference/pg-new-apis-endpoint',
+    note: 'The card/UPI payment itself happens in Cashfree’s own checkout window in the browser. A successful payment is also confirmed on the webhook /api/webhooks/cashfree (signed with the secret key), so a licence is extended even when the shop closes the tab. Set CASHFREE_MODE=production for live keys; it stays on the sandbox otherwise.',
   },
   {
     key: 'whatsapp', name: 'WhatsApp Business API (Meta)', what: 'Two-way WhatsApp support inbox in Customer care', side: 'server', host: 'graph.facebook.com',
@@ -126,8 +126,8 @@ export const INTEGRATIONS: Integration[] = [
     note: 'Incoming messages arrive on the webhook /api/webhooks/whatsapp (checked with the app secret). Replying within 24 hours of the shop’s message is free; templates are charged by Meta. See docs/whatsapp-business-api.md.',
   },
   {
-    key: 'razorpay_checkout', name: 'Razorpay Checkout', what: 'The payment window shown to the shop owner', side: 'browser', host: 'checkout.razorpay.com',
-    settings: ['RAZORPAY_KEY_ID'], features: ['plan_payment'], note: 'Runs in the browser; the server records the order (above) and checks the payment signature.',
+    key: 'cashfree_checkout', name: 'Cashfree Checkout', what: 'The payment window shown to the shop owner', side: 'browser', host: 'sdk.cashfree.com',
+    settings: [], features: ['plan_payment'], note: 'Runs in the browser, opened with a one-off payment session id. No key reaches the browser: the server creates the order (above) and asks Cashfree whether it was paid.',
   },
   {
     key: 'osm', name: 'OpenStreetMap tiles', what: 'Map pictures on the field staff screens', side: 'browser', host: 'tile.openstreetmap.de',

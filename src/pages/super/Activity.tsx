@@ -55,7 +55,7 @@ export default function Activity() {
                   <td>{fmtDate(p.paidAt ?? p.createdAt)}</td>
                   <td className="strong">{p.shopName}</td>
                   <td>{p.planName} · {p.years}y</td>
-                  <td><span className="chip">{p.method === 'razorpay' ? 'Razorpay' : 'Manual'}</span></td>
+                  <td><span className="chip">{p.method === 'manual' ? 'Manual' : p.method === 'cashfree' ? 'Cashfree' : 'Razorpay'}</span></td>
                   <td className="muted">{p.reference || '—'}</td>
                   <td><Badge tone={p.status === 'paid' ? 'green' : p.status === 'failed' ? 'red' : 'amber'}>{p.status}</Badge></td>
                   <td className="num strong">{money(p.amount)}</td>

@@ -52,7 +52,14 @@ export const config = {
     /** Must be a sender address the provider has verified. */
     from: env.MAIL_FROM ?? env.SMTP_FROM ?? 'Corpus360 <no-reply@corpus360.app>',
   },
-  razorpay: env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET ? { keyId: env.RAZORPAY_KEY_ID, keySecret: env.RAZORPAY_KEY_SECRET } : null,
+  /*
+   * Cashfree Payments, for shops paying their licence. Both keys are needed or online payment stays off and the
+   * Billing page falls back to "contact us", rather than offering a button that cannot work.
+   * CASHFREE_MODE is 'sandbox' (the default, test money) or 'production' (real money).
+   */
+  cashfree: env.CASHFREE_APP_ID && env.CASHFREE_SECRET_KEY
+    ? { appId: env.CASHFREE_APP_ID, secretKey: env.CASHFREE_SECRET_KEY, mode: env.CASHFREE_MODE === 'production' ? 'production' : 'sandbox' }
+    : null,
   /** E-invoice (IRP) provider credentials — when absent, the app generates the JSON for manual upload only. */
   einvoice: env.EINVOICE_API_URL ? { url: env.EINVOICE_API_URL, clientId: env.EINVOICE_CLIENT_ID ?? '', clientSecret: env.EINVOICE_CLIENT_SECRET ?? '' } : null,
   /**
