@@ -233,3 +233,18 @@ describe('Cashfree: the webhook', () => {
     expect((await post(body, { 'x-webhook-timestamp': '1', 'x-webhook-signature': 'anything' })).status).toBe(401);
   });
 });
+
+describe('Cashfree: the page is allowed to reach it', () => {
+  it('lets the checkout window load, talk to Cashfree and post its form', async () => {
+    // Cashfree's checkout opens as an empty frame that its script fills by POSTing a form to Cashfree. Miss any
+    // one of these and the shop sees a blank white window with no way to pay, which is exactly what happened once.
+    const csp = String((await request(app).get('/')).headers['content-security-policy'] ?? '');
+    const directive = (name: string) => (csp.split(';').find((d) => d.trim().startsWith(name + ' ')) ?? '').trim();
+    expect(directive('script-src')).toContain('https://sdk.cashfree.com');
+    expect(directive('frame-src')).toContain('https://payments.cashfree.com');
+    expect(directive('connect-src')).toContain('https://api.cashfree.com');
+    expect(directive('form-action')).toContain('https://api.cashfree.com');
+    // Razorpay is gone, so nothing should still be reaching for it.
+    expect(csp).not.toContain('razorpay');
+  });
+});

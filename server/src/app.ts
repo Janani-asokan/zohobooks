@@ -88,6 +88,9 @@ export function createApp() {
           // Sign in with Google (Google Identity Services).
           'https://accounts.google.com/gsi/'],
         frameSrc: ["'self'", 'https://sdk.cashfree.com', 'https://payments.cashfree.com', 'https://api.cashfree.com', 'https://sandbox.cashfree.com', 'https://accounts.google.com/gsi/'],
+        // Cashfree's checkout window is an empty frame that its script fills by POSTing a form to Cashfree.
+        // Without these, the frame opens blank and the shop can never pay.
+        formAction: ["'self'", 'https://api.cashfree.com', 'https://sandbox.cashfree.com', 'https://payments.cashfree.com'],
         mediaSrc: ["'self'", 'blob:'],
         ...(https ? {} : { upgradeInsecureRequests: null }),
       },
