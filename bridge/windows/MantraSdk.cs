@@ -143,22 +143,111 @@ namespace Corpus360.Bridge
             try { _device = Activator.CreateInstance(_deviceType); }
             catch (Exception e) { throw new SdkMissingException("The Mantra SDK would not start: " + Innermost(e)); }
 
-            _init = Need("Init");
-            _uninit = Find("Uninit");
-            _isConnected = Find("IsConnected");
-            _getDeviceInfo = Find("GetDeviceInfo");
-            _getSdkVersion = Find("GetSDKVersion");
-            _getErrorMsg = Find("GetErrorMsg");
-            _autoCapture = Need("AutoCapture");
-            _matchIso = Need("MatchISO");
+            _init = Need("Init", Simplest);
+            _uninit = Find("Uninit", Simplest);
+            _isConnected = Find("IsConnected", Simplest);
+            _getDeviceInfo = Find("GetDeviceInfo", Simplest);
+            _getSdkVersion = Find("GetSDKVersion", Simplest);
+            _getErrorMsg = Find("GetErrorMsg", TakesOneInt);
+            _autoCapture = Need("AutoCapture", CaptureShaped);
+            _matchIso = Need("MatchISO", MatchShaped);
         }
 
-        MethodInfo Find(string name) { return _deviceType.GetMethod(name); }
-        MethodInfo Need(string name)
+        /* ---------- choosing between overloads ---------- */
+
+        /**
+         * Every method of that name.
+         *
+         * Type.GetMethod(name) cannot be used here: the SDK overloads several of these, and the moment there is
+         * more than one it throws AmbiguousMatchException -- which a shop saw as the words "Ambiguous match
+         * found." where its reader should have been. Which members are overloaded differs between driver
+         * versions, so the overload is chosen by the shape we know how to call rather than by hoping there is
+         * only one.
+         */
+        List<MethodInfo> Overloads(string name)
         {
-            MethodInfo m = _deviceType.GetMethod(name);
-            if (m == null) throw new SdkMissingException("This version of the Mantra driver has no " + name + "(). Corpus360 needs a newer MFS100 driver.");
+            List<MethodInfo> found = new List<MethodInfo>();
+            foreach (MethodInfo m in _deviceType.GetMethods())
+                if (m.Name == name) found.Add(m);
+            return found;
+        }
+
+        delegate MethodInfo Chooser(List<MethodInfo> options);
+
+        MethodInfo Find(string name, Chooser choose)
+        {
+            List<MethodInfo> options = Overloads(name);
+            return options.Count == 0 ? null : choose(options);
+        }
+        MethodInfo Need(string name, Chooser choose)
+        {
+            List<MethodInfo> options = Overloads(name);
+            if (options.Count == 0)
+                throw new SdkMissingException("This version of the Mantra driver has no " + name + "(). Corpus360 needs a newer MFS100 driver.");
+            MethodInfo m = choose(options);
+            if (m == null)
+                throw new SdkMissingException("This version of the Mantra driver declares " + name + " in a shape Corpus360 does not know how to call.");
             return m;
+        }
+
+        /** The one taking fewest arguments -- right for Init, Uninit, IsConnected, GetDeviceInfo, GetSDKVersion. */
+        static MethodInfo Simplest(List<MethodInfo> options)
+        {
+            MethodInfo best = null;
+            foreach (MethodInfo m in options)
+                if (best == null || m.GetParameters().Length < best.GetParameters().Length) best = m;
+            return best;
+        }
+
+        /** GetErrorMsg(int). */
+        static MethodInfo TakesOneInt(List<MethodInfo> options)
+        {
+            foreach (MethodInfo m in options)
+            {
+                ParameterInfo[] p = m.GetParameters();
+                if (p.Length == 1 && p[0].ParameterType == typeof(int)) return m;
+            }
+            return null;
+        }
+
+        /**
+         * AutoCapture(ref FingerData, int timeout, ...flags). Only overloads we can fill are eligible: the first
+         * argument by-ref FingerData, everything after it an int or a bool. The richest such overload wins,
+         * because the extra arguments are the documented detect-finger and raw-image flags.
+         */
+        MethodInfo CaptureShaped(List<MethodInfo> options)
+        {
+            MethodInfo best = null;
+            foreach (MethodInfo m in options)
+            {
+                ParameterInfo[] p = m.GetParameters();
+                if (p.Length < 2) continue;
+                Type first = p[0].ParameterType;
+                if (!first.IsByRef || first.GetElementType() != _fingerDataType) continue;
+                bool fillable = true;
+                for (int i = 1; i < p.Length; i++)
+                {
+                    Type t = p[i].ParameterType;
+                    if (t != typeof(int) && t != typeof(bool)) { fillable = false; break; }
+                }
+                if (!fillable) continue;
+                if (best == null || p.Length > best.GetParameters().Length) best = m;
+            }
+            return best;
+        }
+
+        /** MatchISO(byte[] probe, byte[] gallery, ref int score). */
+        static MethodInfo MatchShaped(List<MethodInfo> options)
+        {
+            foreach (MethodInfo m in options)
+            {
+                ParameterInfo[] p = m.GetParameters();
+                if (p.Length != 3) continue;
+                if (p[0].ParameterType != typeof(byte[]) || p[1].ParameterType != typeof(byte[])) continue;
+                if (!p[2].ParameterType.IsByRef || p[2].ParameterType.GetElementType() != typeof(int)) continue;
+                return m;
+            }
+            return null;
         }
 
         /** The real reason, not the reflection wrapper's "Exception has been thrown by the target". */

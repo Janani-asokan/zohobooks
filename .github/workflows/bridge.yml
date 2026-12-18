@@ -99,6 +99,47 @@ jobs:
             Remove-Item "build\MANTRA.MFS100.dll" -Force -ErrorAction SilentlyContinue
           }
 
+      # The check that matters most, and the one an empty runner cannot do: bind against an SDK that overloads
+      # its methods, which is what every real Mantra driver does. The first shop PC this was tried on answered
+      # "Ambiguous match found." because GetMethod(name) throws on an overload; this would have caught it here.
+      #
+      # The stub cannot read a finger and CI never asks it to -- only /info is called, which is enough to run
+      # every one of the overload pickers, because the binding happens when the SDK is opened. Whether the
+      # product actually works is settled on a shop PC with a real MFS100, by hand.
+      - name: Check it binds to an SDK that overloads its methods
+        shell: pwsh
+        working-directory: bridge/windows
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+          & $csc /nologo /target:library /out:build\MANTRA.MFS100.dll test\MantraStub.cs
+          if ($LASTEXITCODE -ne 0) { throw "the stub SDK would not compile" }
+
+          $p = Start-Process -FilePath "build\Corpus360Bridge.exe" -ArgumentList "--console" -PassThru -WindowStyle Hidden
+          try {
+            $info = $null
+            foreach ($i in 1..20) {
+              Start-Sleep -Milliseconds 500
+              try { $info = Invoke-RestMethod -Uri "http://127.0.0.1:8004/mfs100/info" -TimeoutSec 3; break } catch { }
+            }
+            if (-not $info) { throw "the bridge never answered" }
+            Write-Host ("ErrorCode={0} DriverInstalled={1} DeviceReady={2}" -f $info.ErrorCode, $info.DriverInstalled, $info.DeviceReady)
+            Write-Host ("reported: {0} {1} / serial {2} / sdk {3}" -f $info.Make, $info.Model, $info.SerialNo, $info.SDKVersion)
+
+            if ($info.ErrorDescription -match "Ambiguous") {
+              throw "picked no overload: " + $info.ErrorDescription
+            }
+            if ($info.ErrorCode -ne "0")      { throw "did not open the SDK: " + $info.ErrorDescription }
+            if ($info.DeviceReady -ne $true)  { throw "bound to the SDK but never reported ready" }
+            # Proves GetDeviceInfo() was chosen over GetDeviceInfo(ref DeviceInfo), and the fields were read.
+            if ($info.Model  -ne "MFS100")     { throw "did not read the model back: '" + $info.Model + "'" }
+            if ($info.SerialNo -ne "STUB-0000"){ throw "did not read the serial back: '" + $info.SerialNo + "'" }
+            if ($info.SDKVersion -ne "stub-1.0") { throw "chose the wrong GetSDKVersion overload: '" + $info.SDKVersion + "'" }
+            Write-Host "overload binding: ok"
+          } finally {
+            if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+            Remove-Item "build\MANTRA.MFS100.dll" -Force -ErrorAction SilentlyContinue
+          }
+
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
         shell: cmd
