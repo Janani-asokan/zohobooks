@@ -238,7 +238,11 @@ describe('Cashfree: the page is allowed to reach it', () => {
   it('lets the checkout window load, talk to Cashfree and post its form', async () => {
     // Cashfree's checkout opens as an empty frame that its script fills by POSTing a form to Cashfree. Miss any
     // one of these and the shop sees a blank white window with no way to pay, which is exactly what happened once.
-    const csp = String((await request(app).get('/')).headers['content-security-policy'] ?? '');
+    // Asked of /api/health, not /, because the headers are set for the whole app and the page itself only exists
+    // once the front end has been built: without a build, Express's own 404 answers with its own bare policy and
+    // the check would be measuring that instead.
+    const csp = String((await request(app).get('/api/health')).headers['content-security-policy'] ?? '');
+    expect(csp).not.toBe('');
     const directive = (name: string) => (csp.split(';').find((d) => d.trim().startsWith(name + ' ')) ?? '').trim();
     expect(directive('script-src')).toContain('https://sdk.cashfree.com');
     expect(directive('frame-src')).toContain('https://payments.cashfree.com');
