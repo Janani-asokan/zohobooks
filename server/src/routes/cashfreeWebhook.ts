@@ -14,6 +14,7 @@ import express, { Router } from 'express';
 import { one, tx } from '../db';
 import { fetchOrder, verifyWebhook } from '../integrations/cashfree';
 import { extendLicense } from './platform';
+import { assignInvoiceNo, emailLicenseInvoice } from '../services/licenseInvoice';
 
 export const cashfreeWebhookRouter = Router();
 
@@ -35,13 +36,19 @@ cashfreeWebhookRouter.post('/', express.raw({ type: '*/*', limit: '1mb' }), asyn
     // is read back from Cashfree's own API rather than taken from the message we were handed.
     const status = await fetchOrder(orderId);
     if (!status.paid) return res.sendStatus(200);
-    await tx(async (db) => {
+    // Returns the row this delivery settled, if any, so only the delivery that did the work sends the invoice.
+    const settled = await tx(async (db): Promise<{ shopId: string; paymentId: string } | null> => {
       const sp = await one(db, 'SELECT * FROM subscription_payments WHERE gateway_order_id = $1 FOR UPDATE', [orderId]);
-      if (!sp) return;                      // not an order of ours
-      if (sp.status === 'paid') return;     // the browser already settled it, or this webhook was sent twice
+      if (!sp) return null;                      // not an order of ours
+      if (sp.status === 'paid') return null;     // the browser already settled it, or this webhook was sent twice
       await extendLicense(db, sp.shop_id, sp.plan_id, sp.years);
       await db.query("UPDATE subscription_payments SET status = 'paid', reference = $2, paid_at = now() WHERE id = $1", [sp.id, status.reference]);
+      await assignInvoiceNo(db, sp.id);
+      return { shopId: sp.shop_id, paymentId: sp.id };
     });
+    // After the commit, and never allowed to fail the delivery: Cashfree is told the payment was taken whether
+    // or not the email went out, because a retry would only try to extend an already-extended licence.
+    if (settled) await emailLicenseInvoice(settled.shopId, settled.paymentId);
     res.sendStatus(200);
   } catch (e) {
     // A 5xx makes Cashfree deliver again later; extending is guarded by the status check above, so a repeat

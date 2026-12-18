@@ -60,6 +60,22 @@ export const config = {
   cashfree: env.CASHFREE_APP_ID && env.CASHFREE_SECRET_KEY
     ? { appId: env.CASHFREE_APP_ID, secretKey: env.CASHFREE_SECRET_KEY, mode: env.CASHFREE_MODE === 'production' ? 'production' : 'sandbox' }
     : null,
+  /**
+   * Us, as the supplier on the GST tax invoice a shop gets for its subscription. A tax invoice is only valid with
+   * a real GSTIN on it, so SELLER_GSTIN is what switches invoicing on: without it the server refuses to issue a
+   * document rather than put out one that looks official and isn't.
+   */
+  seller: {
+    legalName: env.SELLER_LEGAL_NAME ?? 'Aleta Software Labs Private Limited',
+    gstin: (env.SELLER_GSTIN ?? '').trim().toUpperCase(),
+    cin: env.SELLER_CIN ?? '',
+    address: env.SELLER_ADDRESS ?? '',
+    state: env.SELLER_STATE ?? 'Kerala',
+    email: env.SELLER_EMAIL ?? 'support@corpus360lite.com',
+    phone: env.SELLER_PHONE ?? '',
+    /** Service accounting code. 997331 is the licensing of off-the-shelf software. */
+    sac: env.SELLER_SAC ?? '997331',
+  },
   /** E-invoice (IRP) provider credentials — when absent, the app generates the JSON for manual upload only. */
   einvoice: env.EINVOICE_API_URL ? { url: env.EINVOICE_API_URL, clientId: env.EINVOICE_CLIENT_ID ?? '', clientSecret: env.EINVOICE_CLIENT_SECRET ?? '' } : null,
   /**

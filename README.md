@@ -68,6 +68,7 @@ In production the API serves the built web app too, so you deploy one process. M
 | `BREVO_API_KEY` or `RESEND_API_KEY`, and `MAIL_FROM` | Sends password-reset, invoice, reminder and license emails over HTTPS (works on Render's free plan). See *Email* below |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | SMTP instead, where the host allows it. Without any provider, emails are not sent |
 | `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, `CASHFREE_MODE` | Lets shop owners renew their license online through Cashfree. `CASHFREE_MODE=production` for live keys; anything else stays on Cashfree's sandbox |
+| `SELLER_GSTIN`, `SELLER_ADDRESS`, `SELLER_LEGAL_NAME`, `SELLER_STATE`, `SELLER_CIN`, `SELLER_EMAIL`, `SELLER_PHONE`, `SELLER_SAC` | Us, as the supplier on the GST tax invoice a shop gets for its subscription. **`SELLER_GSTIN` switches invoicing on**: without it no invoice is issued or emailed, because a tax invoice without a GSTIN is not a tax invoice. `SELLER_STATE` (default Kerala) decides CGST + SGST against IGST; `SELLER_SAC` defaults to 997331 |
 | `BACKUPS_ENABLED=1`, `BACKUP_DIR`, `BACKUP_KEEP` | Daily `pg_dump` backups (on by default in production) |
 | `ANTHROPIC_API_KEY` | Optional. Turns on the smart reader for uploads (scanned PDFs, handwriting, messy layouts). Without it, uploads use the built-in PDF text reader and OCR |
 | `AI_MODEL` | Model for the smart reader (default `claude-opus-5-5`) |

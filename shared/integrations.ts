@@ -35,6 +35,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   payment_reminder: 'Payment reminder to customer',
   transfer_code: 'Stock transfer receipt code',
   licence_expiry: 'Corpus360 licence expiry reminder',
+  license_invoice: 'GST tax invoice for a Corpus360 subscription',
   warehouse_licence_alert: 'Warehouse licence due alert',
   ai_credits_alert: 'AI credits used up / 80% alert',
   test_email: 'Test email (super admin)',

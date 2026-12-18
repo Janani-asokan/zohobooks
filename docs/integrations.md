@@ -12,6 +12,7 @@ Super admin → **Logs** shows all of this live. The list of services and which 
 | **SMTP server** | All emails, only if neither of the above is set | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Email log and API calls |
 | **Anthropic** (api.anthropic.com) | AI features: assistant (and help-bot AI answers), reading supplier bills, smart reader, item suggestions, stock advice, reminder wording, import column matching, field day summary, morning briefing | `ANTHROPIC_API_KEY`, `AI_MODEL` | API calls, and AI credits in `ai_usage` |
 | **Cashfree** (api.cashfree.com) | Online payment for Corpus360 plans | `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, `CASHFREE_MODE` | API calls |
+| **GST tax invoice** (no external service) | The invoice a shop gets for its own subscription, emailed and downloadable from Settings → Billing | `SELLER_GSTIN` (required), `SELLER_ADDRESS`, `SELLER_LEGAL_NAME`, `SELLER_STATE`, `SELLER_CIN`, `SELLER_EMAIL`, `SELLER_PHONE`, `SELLER_SAC` | Emails |
 | Cashfree Checkout (sdk.cashfree.com) | The payment window, which runs in the browser | none (a one-off payment session id) | Not by the server |
 | OpenStreetMap tiles | Field staff maps, on the website only | none | Not by the server |
 | Google Maps / WhatsApp (wa.me) links | "Open in maps", "Share on WhatsApp" and "WhatsApp us" (support) links | Support number: Customer care → Support hours | Support taps are recorded in Customer care → WhatsApp |

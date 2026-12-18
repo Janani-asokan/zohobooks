@@ -4,17 +4,18 @@ import { applyTemplate } from '../../services/templates';
 import { aiEnabled } from '../../services/extract';
 import { aiBalance } from '../../services/aiUsage';
 import { z } from 'zod';
-import { hashPassword, perm, todayISO } from '../../auth';
+import { hashPassword, perm, todayISO, userCtx } from '../../auth';
 import { audit } from '../../audit';
 import { many, one, query, tx, type Db } from '../../db';
 import { loadEntitlements } from '../../services/features';
 import { capacityOf } from '../../../../shared/features';
-import { badRequest, conflict, HttpError, notFound, parse } from '../../http';
+import { badRequest, conflict, h, HttpError, notFound, parse } from '../../http';
 import { getOrg, planLimits, requireRow } from '../../services/common';
 import { cashfreeEnabled, createOrder, fetchOrder } from '../../integrations/cashfree';
 import { extendLicense } from '../platform';
 import { EMAIL_RE, GSTIN_RE, gstinMatchesState } from '../../../../shared/gst';
 import { licenseTax, LICENSE_GST_RATE } from '../../../../shared/licenseTax';
+import { assignInvoiceNo, emailLicenseInvoice, invoicePdfFor, invoicingReady } from '../../services/licenseInvoice';
 import { isStrongPassword, PASSWORD_RULE, STAFF_ROLES } from '../../../../shared/permissions';
 import { BARCODE_FIELDS, COLUMN_LABEL_KEYS, INVOICE_FIELDS, LOGO_SHAPES, LABEL_SIZES, MANDATORY_INVOICE_FIELDS, MAX_BARCODE_FIELDS, withPrintDefaults } from '../../../../shared/printSettings';
 import { layoutProblems } from '../../../../shared/labelLayout';
@@ -447,7 +448,7 @@ billingRouter.get(
       gstRate: LICENSE_GST_RATE,
       placeOfSupply: String(org?.state ?? ''),
       plans: plans.map((p) => ({ id: p.id, name: p.name, pricePerYear: Number(p.price_per_year), maxUsers: p.max_users, maxBranches: p.max_branches, maxInvoicesPerMonth: p.max_invoices_per_month })),
-      payments: payments.map((p) => ({ id: p.id, amount: Number(p.amount), tax: Number(p.tax_amount ?? 0), years: p.years, planId: p.plan_id, method: p.method, status: p.status, paidAt: p.paid_at, createdAt: p.created_at })),
+      payments: payments.map((p) => ({ id: p.id, amount: Number(p.amount), tax: Number(p.tax_amount ?? 0), years: p.years, planId: p.plan_id, method: p.method, status: p.status, paidAt: p.paid_at, createdAt: p.created_at, invoiceNo: p.invoice_no ?? null })),
     };
   }),
 );
@@ -495,6 +496,8 @@ billingRouter.post(
     const b = parse(z.object({ orderId: z.string().trim().min(6).max(80) }), req.body);
     const status = await fetchOrder(b.orderId);
     let paid = false;
+    /** The row this call settled, if any: its invoice is emailed once the transaction has committed. */
+    let settled: string | null = null;
     await tx(async (pdb) => {
       const sp = await one(pdb, 'SELECT * FROM subscription_payments WHERE gateway_order_id = $1 AND shop_id = $2 FOR UPDATE', [b.orderId, c.shopId]);
       if (!sp) throw notFound('Payment');
@@ -505,9 +508,38 @@ billingRouter.post(
       }
       await extendLicense(pdb, c.shopId, sp.plan_id, sp.years);
       await pdb.query("UPDATE subscription_payments SET status = 'paid', reference = $2, paid_at = now() WHERE id = $1", [sp.id, status.reference]);
+      // Numbered in the same transaction that marks it paid, so a payment is never left paid but uninvoiced.
+      await assignInvoiceNo(pdb, sp.id);
+      settled = sp.id;
       paid = true;
     });
+    if (settled) await emailLicenseInvoice(c.shopId, settled);
     return { ok: paid, status: status.status };
+  }),
+);
+
+/**
+ * The GST tax invoice for a settled payment, as the Delivery policy promises from Settings -> Billing. Only the
+ * shop's own paid rows: the id is checked against the shop, so one shop can never pull another's invoice.
+ */
+billingRouter.get(
+  '/invoice/:paymentId',
+  perm('admin'),
+  h(async (req, res) => {
+    const c = userCtx(req);
+    if (!invoicingReady()) throw new HttpError(503, 'Tax invoices are not set up yet. Please contact support for a copy.', 'invoicing_unset');
+    const id = String(req.params.paymentId ?? '');
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound('Invoice');
+    let file: Awaited<ReturnType<typeof invoicePdfFor>>;
+    try { file = await invoicePdfFor(c.shopId, id); } catch (e) {
+      console.error('[license-invoice]', (e as Error).message);
+      throw new HttpError(503, 'Could not create the invoice right now. Please try again in a minute.', 'pdf_unavailable');
+    }
+    if (!file) throw notFound('Invoice');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(file.pdf);
   }),
 );
 

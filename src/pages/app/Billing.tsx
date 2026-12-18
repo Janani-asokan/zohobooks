@@ -3,8 +3,8 @@ import { isPaidShop } from '../../../shared/support';
 import '@/styles/sales.css';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CreditCard, ShieldCheck, Loader2, AlertTriangle, CheckCircle2, Phone } from 'lucide-react';
-import { api, ApiError } from '@/api/client';
+import { CreditCard, ShieldCheck, Loader2, AlertTriangle, CheckCircle2, Phone, Download } from 'lucide-react';
+import { api, ApiError, download } from '@/api/client';
 import { useAuth, useShopUser } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { Badge, PageHeader } from '@/components/ui';
@@ -19,7 +19,7 @@ interface BillingInfo {
   planId: string; planName: string; licenseStart: string; licenseEnd: string; onlinePayments: boolean;
   gstRate: number; placeOfSupply: string;
   plans: Array<{ id: string; name: string; pricePerYear: number; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null }>;
-  payments: Array<{ id: string; amount: number; tax: number; years: number; planId: string; method: string; status: string; paidAt: string | null; createdAt: string }>;
+  payments: Array<{ id: string; amount: number; tax: number; years: number; planId: string; method: string; status: string; paidAt: string | null; createdAt: string; invoiceNo: string | null }>;
 }
 
 /** What Cashfree's own checkout script puts on the page. */
@@ -194,10 +194,10 @@ export default function Billing() {
           <div className="card table-wrap">
             <div className="card-header"><h3>Payment history</h3></div>
             <table className="table">
-              <thead><tr><th>Date</th><th>Plan</th><th>Method</th><th>Status</th><th className="num">Amount</th></tr></thead>
+              <thead><tr><th>Date</th><th>Plan</th><th>Method</th><th>Status</th><th className="num">Amount</th><th>Tax invoice</th></tr></thead>
               <tbody>
-                {(data?.payments ?? []).map((p) => <tr key={p.id}><td>{fmtDate(p.paidAt ?? p.createdAt)}</td><td>{data?.plans.find((x) => x.id === p.planId)?.name ?? p.planId} · {p.years}y</td><td>{p.method === 'manual' ? 'Recorded by provider' : 'Online'}</td><td><Badge tone={p.status === 'paid' ? 'green' : 'amber'}>{p.status}</Badge></td><td className="num strong">{money(p.amount + p.tax)}{p.tax > 0 && <div className="muted small" style={{ fontWeight: 400 }}>incl. GST {money(p.tax)}</div>}</td></tr>)}
-                {data?.payments.length === 0 && <tr><td colSpan={5} className="muted" style={{ textAlign: 'center', padding: 20 }}>No payments yet.</td></tr>}
+                {(data?.payments ?? []).map((p) => <tr key={p.id}><td>{fmtDate(p.paidAt ?? p.createdAt)}</td><td>{data?.plans.find((x) => x.id === p.planId)?.name ?? p.planId} · {p.years}y</td><td>{p.method === 'manual' ? 'Recorded by provider' : 'Online'}</td><td><Badge tone={p.status === 'paid' ? 'green' : 'amber'}>{p.status}</Badge></td><td className="num strong">{money(p.amount + p.tax)}{p.tax > 0 && <div className="muted small" style={{ fontWeight: 400 }}>incl. GST {money(p.tax)}</div>}</td><td>{p.invoiceNo ? <button className="link-btn row" style={{ gap: 6 }} onClick={() => download(`/billing/invoice/${p.id}`, `Tax-invoice-${p.invoiceNo!.replace(/\//g, '-')}.pdf`)}><Download size={14} /> {p.invoiceNo}</button> : <span className="muted small">—</span>}</td></tr>)}
+                {data?.payments.length === 0 && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 20 }}>No payments yet.</td></tr>}
               </tbody>
             </table>
           </div>
