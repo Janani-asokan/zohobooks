@@ -10,3 +10,7 @@ dist-app
 # Built app files handed to the user (never committed)
 release/
 reports/
+
+# The fingerprint bridge's compiled output; CI builds it and publishes the installer as an artifact.
+bridge/windows/build/
+bridge/windows/installer/payload/

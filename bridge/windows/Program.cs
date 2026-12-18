@@ -1,146 +1,244 @@
 /*
  * Corpus360 fingerprint bridge for the Mantra MFS100.
  *
- * A web page cannot talk to a USB fingerprint reader: no browser can. Something native has to sit between them.
- * Mantra's own "MFS100 Client Service" does that job, but it is a separate download that shops often cannot get,
- * so this is our own, built against the MANTRA.MFS100.dll that ships with the ordinary MFS100 driver.
+ * A web page cannot talk to a USB fingerprint reader: no browser can, and the MFS100's ISO template is produced
+ * inside Mantra's own libraries, so there is no way round it. This is the piece that sits between them -- a Windows
+ * service that reads the scanner and answers on http://127.0.0.1:8004/mfs100/, in the same shape Mantra's own
+ * "MFS100 Client Service" uses, so the kiosk and the enrolment screen talk to either one unchanged.
  *
- * It answers on http://localhost:8004/mfs100/ in exactly the shape Mantra's service uses, so the kiosk page and the
- * enrolment screen talk to it without a single change (src/lib/thumbScanner.ts).
- *
- *   GET  /mfs100/info                                  is a reader plugged in, and which one
- *   POST /mfs100/capture  {Quality, TimeOut}           read a finger -> IsoTemplate
+ *   GET  /mfs100/info                                      what is installed, what is plugged in, and is it ready
+ *   POST /mfs100/capture  {Quality, TimeOut}               read a finger -> IsoTemplate
  *   POST /mfs100/verify   {ProbTemplate, GalleryTemplate}  are these two the same finger
- *   POST /mfs100/identify {ProbTemplate, Gallery[]}    WHICH of these fingers is it (ours, not Mantra's)
+ *   POST /mfs100/identify {ProbTemplate, Gallery[]}        WHICH of these fingers is it (ours, not Mantra's)
  *
- * Why identify exists: the SDK has no 1:N call of its own, only the 1:1 MatchISO, so a shop with sixty staff meant
- * sixty HTTP round trips per punch. Here the loop runs inside this process, where a comparison costs microseconds.
+ * Why identify exists: the SDK has only the 1:1 MatchISO, so a shop with sixty staff meant sixty HTTP round trips
+ * per punch. Here the loop runs inside this process, where a comparison costs microseconds.
+ *
+ * It runs as a service so the shop never starts anything: it comes up with Windows, before anyone logs in, and
+ * keeps running when the till is locked. The SDK is loaded by reflection (MantraSdk.cs), so the service starts and
+ * reports itself even on a machine where Mantra's driver has not been installed yet -- which is exactly what the
+ * setup page needs in order to say what is missing.
  *
  * Nothing is stored and nothing is logged: templates pass through memory and are gone when the reply is written.
  * It listens on the loopback address only, so nothing outside this computer can reach the reader.
  *
- * Built with the C# compiler that is already part of Windows -- see build.bat. The reader's own libraries are
- * 32-bit, so this must be built and run as a 32-bit program.
+ * The reader's own libraries are 32-bit, so this must be built and run as a 32-bit program (build.bat).
  */
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
-using System.Reflection;
+using System.ServiceProcess;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
-using MANTRA;
 
 namespace Corpus360.Bridge
 {
     public static class Program
     {
-        const string Version = "1.0";
-        const int Port = 8004;
-
-        static MFS100 _dev;
-        static bool _ready;
-        static string _initError = "";
-        // The reader serves one finger at a time, so every call that touches it queues behind this.
-        static readonly object Gate = new object();
+        public const string Version = "2.0";
+        public const string ServiceName = "Corpus360FingerprintBridge";
 
         public static int Main(string[] args)
         {
-            Console.Title = "Corpus360 fingerprint bridge";
-            Say("Corpus360 fingerprint bridge " + Version);
-            Say("");
+            bool console = false;
+            foreach (string a in args)
+                if (a == "--console" || a == "-c" || a == "/console") console = true;
 
             if (IntPtr.Size != 4)
             {
-                Say("This is running as a 64-bit program, but the MFS100 libraries are 32-bit.");
-                Say("Rebuild it with build.bat, which sets 32-bit, and run that.");
-                return Hold(2);
+                // Not fatal to say loudly: the SDK simply will not load into a 64-bit process.
+                Log.Write("Running 64-bit, but the MFS100 libraries are 32-bit. Rebuild with /platform:x86.");
+                if (console) { Console.WriteLine("Built 64-bit; the MFS100 libraries are 32-bit. Rebuild with build.bat."); return 2; }
             }
 
-            Open();
-
-            HttpListener http = new HttpListener();
-            http.Prefixes.Add("http://localhost:" + Port + "/");
-            http.Prefixes.Add("http://127.0.0.1:" + Port + "/");
-            try
+            if (console)
             {
-                http.Start();
-            }
-            catch (HttpListenerException e)
-            {
-                Say("Could not listen on port " + Port + ": " + e.Message);
-                Say("");
-                Say("Something else is using it -- most likely Mantra's own MFS100 Client Service.");
-                Say("If that service is running you do not need this bridge at all. Otherwise stop it and try again.");
-                return Hold(3);
+                Console.Title = "Corpus360 fingerprint bridge";
+                Console.WriteLine("Corpus360 fingerprint bridge " + Version + "  (console mode -- Ctrl+C to stop)");
+                Console.WriteLine();
+                BridgeServer server = new BridgeServer(Console.WriteLine);
+                if (!server.Start()) return 3;
+                Thread.Sleep(Timeout.Infinite);
+                return 0;
             }
 
-            Say("Listening on http://localhost:" + Port + "/mfs100/");
-            Say("Leave this window open while people are punching in. Close it to stop.");
-            Say("");
-
-            while (true)
-            {
-                HttpListenerContext ctx;
-                try { ctx = http.GetContext(); }
-                catch (Exception) { break; }
-                ThreadPool.QueueUserWorkItem(delegate(object o) { Handle((HttpListenerContext)o); }, ctx);
-            }
-            Close();
+            ServiceBase.Run(new BridgeService());
             return 0;
         }
+    }
 
-        /* ---------- the reader ---------- */
+    /** The Windows service wrapper. Starting must be quick, so the reader is opened on the first call, not here. */
+    public sealed class BridgeService : ServiceBase
+    {
+        BridgeServer _server;
 
-        /** Opens the reader. Called at startup and again whenever a call finds it gone (someone unplugged it). */
-        static void Open()
+        public BridgeService()
         {
-            lock (Gate)
+            ServiceName = Program.ServiceName;
+            CanStop = true;
+            CanShutdown = true;
+            AutoLog = false;
+        }
+
+        protected override void OnStart(string[] args)
+        {
+            _server = new BridgeServer(Log.Write);
+            if (!_server.Start())
             {
-                if (_ready && _dev != null && _dev.IsConnected()) return;
-                try
-                {
-                    if (_dev == null) _dev = new MFS100();
-                    int rc = _dev.Init();
-                    if (rc != 0)
-                    {
-                        _ready = false;
-                        _initError = Describe(rc);
-                        Say("Reader not ready: " + _initError);
-                        return;
-                    }
-                    _ready = true;
-                    _initError = "";
-                    DeviceInfo d = _dev.GetDeviceInfo();
-                    Say(d == null ? "Reader ready." : "Reader ready: " + d.Make + " " + d.Model + " (" + d.SerialNo + ")");
-                }
-                catch (Exception e)
-                {
-                    // Nearly always the MANTRA dlls not sitting next to this program.
-                    _ready = false;
-                    _initError = e.Message;
-                    Say("Reader not ready: " + e.Message);
-                }
+                // Tell Windows rather than sitting there dead: the service shows as failed and can be retried.
+                ExitCode = 3;
+                Stop();
             }
         }
 
-        static void Close()
+        protected override void OnStop() { if (_server != null) _server.Stop(); }
+        protected override void OnShutdown() { OnStop(); }
+    }
+
+    /** A line in %ProgramData%\Corpus360\bridge.log. Never a fingerprint -- only what the service itself did. */
+    public static class Log
+    {
+        static readonly object Gate = new object();
+        static string _path;
+
+        static string Path_
+        {
+            get
+            {
+                if (_path != null) return _path;
+                try
+                {
+                    string dir = System.IO.Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Corpus360");
+                    Directory.CreateDirectory(dir);
+                    _path = System.IO.Path.Combine(dir, "bridge.log");
+                }
+                catch (Exception) { _path = ""; }
+                return _path;
+            }
+        }
+
+        public static void Write(string line)
         {
             lock (Gate)
             {
-                try { if (_dev != null) _dev.Uninit(); }
+                try
+                {
+                    if (string.IsNullOrEmpty(Path_)) return;
+                    // Kept small on purpose: this is for diagnosing one shop's setup, not an audit trail.
+                    FileInfo fi = new FileInfo(Path_);
+                    if (fi.Exists && fi.Length > 512 * 1024) fi.Delete();
+                    File.AppendAllText(Path_, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + line + Environment.NewLine);
+                }
                 catch (Exception) { }
+            }
+        }
+    }
+
+    public sealed class BridgeServer
+    {
+        public const int Port = 8004;
+
+        /*
+         * Mantra's own threshold for a match on these readers. Lower lets the wrong person in; higher makes honest
+         * staff press three times on a cold morning.
+         */
+        const int MatchThreshold = 1400;
+
+        readonly Action<string> _say;
+        readonly object _gate = new object();   // the reader serves one finger at a time
+        HttpListener _http;
+        MantraSdk _sdk;
+        bool _ready;
+        string _problem = "";
+        volatile bool _stopping;
+
+        public BridgeServer(Action<string> say) { _say = say; }
+
+        public bool Start()
+        {
+            _http = new HttpListener();
+            _http.Prefixes.Add("http://127.0.0.1:" + Port + "/");
+            _http.Prefixes.Add("http://localhost:" + Port + "/");
+            try { _http.Start(); }
+            catch (HttpListenerException e)
+            {
+                Say("Could not listen on port " + Port + ": " + e.Message
+                    + " -- something else is using it, most likely Mantra's own MFS100 Client Service.");
+                return false;
+            }
+            Say("Corpus360 fingerprint bridge " + Program.Version + " listening on http://127.0.0.1:" + Port + "/mfs100/");
+            // Opened in the background: a missing driver must not hold up the service starting, because the setup
+            // page can only explain what is wrong if something is there to answer it.
+            ThreadPool.QueueUserWorkItem(delegate { Open(); });
+            ThreadPool.QueueUserWorkItem(delegate { Loop(); });
+            return true;
+        }
+
+        public void Stop()
+        {
+            _stopping = true;
+            try { if (_http != null) _http.Stop(); } catch (Exception) { }
+            lock (_gate)
+            {
+                try { if (_sdk != null) _sdk.Uninit(); } catch (Exception) { }
                 _ready = false;
             }
         }
 
-        /** The SDK's own words for a failure, with a plainer line for the ones a shop actually hits. */
-        static string Describe(int rc)
+        void Loop()
         {
-            string msg = null;
-            try { if (_dev != null) msg = _dev.GetErrorMsg(rc); }
-            catch (Exception) { }
+            while (!_stopping)
+            {
+                HttpListenerContext ctx;
+                try { ctx = _http.GetContext(); }
+                catch (Exception) { break; }
+                ThreadPool.QueueUserWorkItem(delegate(object o) { Handle((HttpListenerContext)o); }, ctx);
+            }
+        }
+
+        void Say(string line) { try { _say(line); } catch (Exception) { } }
+
+        /* ---------- the reader ---------- */
+
+        /** Opens the reader, and re-opens it after someone unplugs it. Safe to call on every request. */
+        void Open()
+        {
+            lock (_gate)
+            {
+                if (_ready && _sdk != null && _sdk.IsConnected()) return;
+                try
+                {
+                    if (_sdk == null) _sdk = new MantraSdk();
+                    int rc = _sdk.Init();
+                    if (rc != 0)
+                    {
+                        _ready = false;
+                        _problem = Describe(rc);
+                        return;
+                    }
+                    _ready = true;
+                    _problem = "";
+                    ReaderInfo d = _sdk.Info();
+                    Say("Reader ready: " + (d.Make + " " + d.Model).Trim() + " (" + d.Serial + ")");
+                }
+                catch (SdkMissingException e)
+                {
+                    _sdk = null; _ready = false; _problem = e.Message;
+                }
+                catch (Exception e)
+                {
+                    _ready = false; _problem = MantraSdk.Innermost(e);
+                }
+            }
+        }
+
+        /** The SDK's own words, with a plainer line for the failures a shop actually hits. */
+        string Describe(int rc)
+        {
+            string msg = _sdk == null ? "" : _sdk.ErrorMessage(rc);
             if (string.IsNullOrEmpty(msg)) msg = "Reader error " + rc;
             if (rc == -1140 || msg.IndexOf("time", StringComparison.OrdinalIgnoreCase) >= 0) return msg;
             if (rc == -1 || rc == -2) return "No fingerprint reader found. Plug the MFS100 in and try again. (" + msg + ")";
@@ -149,18 +247,27 @@ namespace Corpus360.Bridge
 
         /* ---------- the calls ---------- */
 
-        static void Handle(HttpListenerContext ctx)
+        void Handle(HttpListenerContext ctx)
         {
             HttpListenerRequest req = ctx.Request;
             HttpListenerResponse res = ctx.Response;
-            // The kiosk page is served from the website, so it is a cross-origin caller. Nothing here is secret and
-            // nothing accepts a cookie, and the listener is loopback-only, so the page's own origin is echoed back.
+
+            // The page is served from the website, so it is a cross-origin caller reaching into this machine.
+            // Nothing here is secret, nothing accepts a cookie and the listener is loopback-only, so the caller's
+            // own origin is echoed back. Chrome also gates a public page reaching loopback behind the viewer's
+            // own Local Network Access permission, which is theirs to give and not something to work around; the
+            // private-network header below is what older Chrome asked for on the preflight.
             string origin = req.Headers["Origin"];
             res.AddHeader("Access-Control-Allow-Origin", string.IsNullOrEmpty(origin) ? "*" : origin);
             res.AddHeader("Access-Control-Allow-Headers", "Content-Type");
             res.AddHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
             res.AddHeader("Access-Control-Max-Age", "600");
-            if (req.HttpMethod == "OPTIONS") { res.StatusCode = 204; res.Close(); return; }
+            if (req.HttpMethod == "OPTIONS")
+            {
+                if (!string.IsNullOrEmpty(req.Headers["Access-Control-Request-Private-Network"]))
+                    res.AddHeader("Access-Control-Allow-Private-Network", "true");
+                res.StatusCode = 204; res.Close(); return;
+            }
 
             string path = req.Url.AbsolutePath.TrimEnd('/').ToLowerInvariant();
             Dictionary<string, object> body = ReadJson(req);
@@ -173,88 +280,87 @@ namespace Corpus360.Bridge
                 else if (path == "/mfs100/identify") answer = Identify(body);
                 else { res.StatusCode = 404; answer = Fail(-404, "No such call on this bridge."); }
             }
-            catch (Exception e)
-            {
-                answer = Fail(-500, e.Message);
-            }
+            catch (Exception e) { answer = Fail(-500, MantraSdk.Innermost(e)); }
             Write(res, answer);
         }
 
-        static Dictionary<string, object> Info()
+        /**
+         * Everything the setup page needs to tell the shop what to do next, in one call: whether our service is
+         * here (it answered at all), whether Mantra's driver is installed, and whether a reader is plugged in.
+         * Those are three different problems with three different fixes, and a single "not working" helps nobody.
+         */
+        Dictionary<string, object> Info()
         {
             Open();
             Dictionary<string, object> r = new Dictionary<string, object>();
+            bool driver = MantraSdk.Installed();
             r["ErrorCode"] = _ready ? "0" : "-1";
-            r["ErrorDescription"] = _ready ? "Success" : _initError;
+            r["ErrorDescription"] = _ready ? "Success" : _problem;
             r["Bridge"] = "corpus360";
-            r["BridgeVersion"] = Version;
+            r["BridgeVersion"] = Program.Version;
+            r["DriverInstalled"] = driver;
+            r["DeviceReady"] = _ready;
             // Says this bridge can do the whole gallery in one call, so the page can skip the 1:1 batches.
             r["Identify"] = true;
             if (!_ready) return r;
-            lock (Gate)
+            lock (_gate)
             {
                 try
                 {
-                    DeviceInfo d = _dev.GetDeviceInfo();
-                    if (d != null)
-                    {
-                        r["Make"] = d.Make; r["Model"] = d.Model; r["SerialNo"] = d.SerialNo;
-                        r["Width"] = d.Width; r["Height"] = d.Height;
-                    }
-                    r["SDKVersion"] = _dev.GetSDKVersion();
+                    ReaderInfo d = _sdk.Info();
+                    r["Make"] = d.Make; r["Model"] = d.Model; r["SerialNo"] = d.Serial;
+                    r["Width"] = d.Width; r["Height"] = d.Height; r["SDKVersion"] = d.SdkVersion;
                 }
-                catch (Exception e) { r["ErrorDescription"] = e.Message; }
+                catch (Exception e) { r["ErrorDescription"] = MantraSdk.Innermost(e); }
             }
             return r;
         }
 
-        /** Reads one finger and gives back its ISO template. The reply is shaped like Mantra's own service. */
-        static Dictionary<string, object> Capture(Dictionary<string, object> b)
+        /** Reads one finger and gives back its ISO template, shaped like Mantra's own service. */
+        Dictionary<string, object> Capture(Dictionary<string, object> b)
         {
             Open();
-            if (!_ready) return Fail(-1, _initError);
-            int quality = Num(b, "Quality", 60);
-            int timeoutSec = Num(b, "TimeOut", 10);
-            if (quality < 1) quality = 1; if (quality > 100) quality = 100;
-            if (timeoutSec < 1) timeoutSec = 1; if (timeoutSec > 60) timeoutSec = 60;
+            if (!_ready) return Fail(-1, _problem);
+            int quality = Clamp(Num(b, "Quality", 60), 1, 100);
+            int timeoutSec = Clamp(Num(b, "TimeOut", 10), 1, 60);
 
-            lock (Gate)
+            lock (_gate)
             {
-                FingerData data = new FingerData();
-                int rc = _dev.AutoCapture(ref data, timeoutSec * 1000, false, false);
+                Scan scan;
+                int rc = _sdk.Capture(timeoutSec * 1000, out scan);
                 if (rc != 0)
                 {
-                    // The reader may simply have been unplugged; say so next time rather than staying broken.
-                    if (!_dev.IsConnected()) _ready = false;
+                    // It may simply have been unplugged; say so next time rather than staying broken.
+                    if (!_sdk.IsConnected()) _ready = false;
                     return Fail(rc, Describe(rc));
                 }
-                byte[] iso = data.ISOTemplate;
-                if (iso == null || iso.Length == 0) return Fail(-3, "The reader gave no template. Place the finger flat and try again.");
-                if (data.Quality < quality)
-                    return Fail(-4, "That read was too faint (" + data.Quality + " out of 100). Wipe the finger and the glass, press flat and try again.");
+                if (scan == null || scan.IsoTemplate == null || scan.IsoTemplate.Length == 0)
+                    return Fail(-3, "The reader gave no template. Place the finger flat and try again.");
+                if (scan.Quality < quality)
+                    return Fail(-4, "That read was too faint (" + scan.Quality + " out of 100). Wipe the finger and the glass, press flat and try again.");
 
                 Dictionary<string, object> r = Ok();
-                r["IsoTemplate"] = Convert.ToBase64String(iso);
-                r["Quality"] = data.Quality;
+                r["IsoTemplate"] = Convert.ToBase64String(scan.IsoTemplate);
+                r["Quality"] = scan.Quality;
                 // How usable the print is, 1 (best) to 5. Worth showing while enrolling, so a bad finger is caught
                 // at registration rather than every morning afterwards.
-                r["Nfiq"] = data.Nfiq;
+                r["Nfiq"] = scan.Nfiq;
                 return r;
             }
         }
 
         /** Are these two templates the same finger? */
-        static Dictionary<string, object> Verify(Dictionary<string, object> b)
+        Dictionary<string, object> Verify(Dictionary<string, object> b)
         {
             byte[] probe = Bytes(b, "ProbTemplate");
             byte[] gallery = Bytes(b, "GalleryTemplate");
             if (probe == null || gallery == null) return Fail(-2, "Both templates are needed to compare.");
             Open();
-            if (!_ready) return Fail(-1, _initError);
-            lock (Gate)
+            if (!_ready) return Fail(-1, _problem);
+            lock (_gate)
             {
-                int score = 0;
-                int rc = _dev.MatchISO(probe, gallery, ref score);
+                int score;
+                int rc = _sdk.Match(probe, gallery, out score);
                 if (rc != 0) return Fail(rc, Describe(rc));
                 Dictionary<string, object> r = Ok();
                 r["Status"] = score >= MatchThreshold;
@@ -263,17 +369,11 @@ namespace Corpus360.Bridge
             }
         }
 
-        /*
-         * Mantra's own threshold for a match on these readers. Lower lets the wrong person in; higher makes honest
-         * staff press three times on a cold morning.
-         */
-        const int MatchThreshold = 1400;
-
         /**
-         * Which of the shop's enrolled fingers is this one? The SDK has no 1:N call, so the loop lives here, where a
-         * comparison is a function call rather than a web request. Sixty staff is a few milliseconds.
+         * Which of the shop's enrolled fingers is this one? The SDK has no 1:N call, so the loop lives here, where
+         * a comparison is a function call rather than a web request. Sixty staff is a few milliseconds.
          */
-        static Dictionary<string, object> Identify(Dictionary<string, object> b)
+        Dictionary<string, object> Identify(Dictionary<string, object> b)
         {
             byte[] probe = Bytes(b, "ProbTemplate");
             if (probe == null) return Fail(-2, "No finger to look up.");
@@ -282,11 +382,11 @@ namespace Corpus360.Bridge
             object[] list = raw as object[];
             if (list == null) return Fail(-2, "The enrolled fingers were not a list.");
             Open();
-            if (!_ready) return Fail(-1, _initError);
+            if (!_ready) return Fail(-1, _problem);
 
             string bestId = null;
             int bestScore = 0;
-            lock (Gate)
+            lock (_gate)
             {
                 for (int i = 0; i < list.Length; i++)
                 {
@@ -294,11 +394,10 @@ namespace Corpus360.Bridge
                     if (g == null) continue;
                     byte[] tpl = Bytes(g, "Template");
                     if (tpl == null) continue;
-                    int score = 0;
+                    int score;
                     int rc;
-                    try { rc = _dev.MatchISO(probe, tpl, ref score); }
-                    catch (Exception) { continue; }
                     // One unreadable row must not stop the rest of the shop punching in.
+                    try { rc = _sdk.Match(probe, tpl, out score); } catch (Exception) { continue; }
                     if (rc != 0) continue;
                     if (score > bestScore) { bestScore = score; bestId = Str(g, "ThumbId"); }
                 }
@@ -313,6 +412,8 @@ namespace Corpus360.Bridge
         }
 
         /* ---------- plumbing ---------- */
+
+        static int Clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
         static Dictionary<string, object> Ok()
         {
@@ -375,15 +476,6 @@ namespace Corpus360.Bridge
             string s = Str(b, key);
             if (string.IsNullOrEmpty(s)) return null;
             try { return Convert.FromBase64String(s); } catch (Exception) { return null; }
-        }
-
-        static void Say(string line) { Console.WriteLine(line); }
-        static int Hold(int code)
-        {
-            Say("");
-            Say("Press Enter to close.");
-            try { Console.ReadLine(); } catch (Exception) { }
-            return code;
         }
     }
 }

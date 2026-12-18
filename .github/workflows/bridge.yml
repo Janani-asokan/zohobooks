@@ -1,0 +1,83 @@
+# The fingerprint bridge a shop installs on its Windows PC, built on a real Windows machine.
+#
+# This is the only automatic check there can be on this code: it proves the service compiles and that the
+# installer packages, which is worth having, but it cannot prove anything about a fingerprint reader. No runner
+# has an MFS100 plugged into it, and a scan must never be faked to make a build look green -- the acceptance test
+# is run by hand on a shop PC with the real device (see bridge/windows/README.md).
+#
+# Download the installer from the run's "Artifacts" (Actions tab -> Fingerprint bridge -> the latest run).
+name: Fingerprint bridge
+
+on:
+  push:
+    branches: [claude/blissful-hamilton-n7kcit, main]
+    paths: ['bridge/**', '.github/workflows/bridge.yml']
+  workflow_dispatch:
+
+jobs:
+  bridge:
+    name: Bridge installer
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: bridge/windows
+        shell: cmd
+    steps:
+      - uses: actions/checkout@v4
+
+      # Mantra's dlls are deliberately absent: the SDK is bound by reflection, so this has to compile without
+      # them. If this step ever needs a proprietary dll, that is a bug in MantraSdk.cs, not a missing secret.
+      - name: Compile the service
+        run: build.bat
+
+      - name: Check it is a 32-bit service that starts
+        shell: pwsh
+        working-directory: bridge/windows
+        run: |
+          $exe = "build\Corpus360Bridge.exe"
+          if (!(Test-Path $exe)) { throw "the compiler produced no exe" }
+
+          # The MFS100 libraries are 32-bit, so a 64-bit build would fail on a shop PC and not here.
+          $bytes = [System.IO.File]::ReadAllBytes($exe)
+          $peAt  = [BitConverter]::ToInt32($bytes, 0x3C)
+          $machine = [BitConverter]::ToUInt16($bytes, $peAt + 4)
+          if ($machine -ne 0x014C) { throw ("not 32-bit: machine type 0x{0:X4}" -f $machine) }
+          Write-Host "32-bit: ok"
+
+          # Console mode must come up and answer even with no driver and no reader on this machine -- that is
+          # exactly the state of a shop PC before Mantra's driver is installed, and the setup page depends on
+          # getting a real answer rather than a dead port.
+          $p = Start-Process -FilePath $exe -ArgumentList "--console" -PassThru -WindowStyle Hidden
+          try {
+            $info = $null
+            foreach ($i in 1..20) {
+              Start-Sleep -Milliseconds 500
+              try { $info = Invoke-RestMethod -Uri "http://127.0.0.1:8004/mfs100/info" -TimeoutSec 3; break } catch { }
+            }
+            if (-not $info) { throw "the bridge never answered on 127.0.0.1:8004" }
+            Write-Host ("answered: DriverInstalled={0} DeviceReady={1} Bridge={2} v{3}" -f `
+              $info.DriverInstalled, $info.DeviceReady, $info.Bridge, $info.BridgeVersion)
+            if ($info.Bridge -ne "corpus360") { throw "wrong service answered on 8004" }
+            if ($info.Identify -ne $true)     { throw "the bridge did not offer 1:N identify" }
+            # No driver on a runner, so it must say so rather than claim a reader.
+            if ($info.DriverInstalled -ne $false) { throw "claimed a Mantra driver on a machine that has none" }
+            if ($info.DeviceReady -ne $false)     { throw "claimed a reader on a machine that has none" }
+            if (-not $info.ErrorDescription)      { throw "gave no reason for not being ready" }
+            Write-Host ("reason given: " + $info.ErrorDescription)
+          } finally {
+            if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+        shell: cmd
+
+      - name: Build the installer
+        run: installer\build-installer.bat
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Corpus360-Fingerprint-Setup
+          path: bridge/windows/build/Corpus360-Fingerprint-Setup.exe
+          retention-days: 90

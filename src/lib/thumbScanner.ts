@@ -165,3 +165,138 @@ export const mantraDriver: ThumbDriver = {
 
 export const DRIVERS: ThumbDriver[] = [keyboardDriver, mantraDriver];
 export const driverByKey = (k: string | null | undefined) => DRIVERS.find((d) => d.key === k) ?? keyboardDriver;
+
+/* ===================== Is the scanner working on this computer? ===================== */
+
+/**
+ * The four things that have to be true before a finger can be read, and which one isn't.
+ *
+ *  ready      everything is in place
+ *  no-device  our service and Mantra's driver are both here, but no scanner is plugged in
+ *  no-driver  our service is running; Mantra's driver has not been installed
+ *  no-bridge  nothing answered at all -- our service isn't installed, or Chrome refused the call
+ *  blocked    Chrome is refusing this page access to this computer, and the viewer has said no
+ *
+ * They are kept apart on purpose. "It isn't working" sends a shopkeeper round in circles; "the scanner is
+ * unplugged" does not.
+ */
+export type ScannerState = 'ready' | 'no-device' | 'no-driver' | 'no-bridge' | 'blocked';
+
+export interface ScannerProbe {
+  state: ScannerState;
+  /** Which service answered: ours, or Mantra's own client service if the shop already had it. */
+  service?: 'corpus360' | 'mantra';
+  make?: string;
+  model?: string;
+  serial?: string;
+  /** One sentence for the shop, already in plain words. */
+  message: string;
+  /** What the service itself said, kept for support rather than for the screen. */
+  detail?: string;
+}
+
+interface MantraInfo {
+  ErrorCode?: string; ErrorDescription?: string;
+  Bridge?: string; BridgeVersion?: string;
+  DriverInstalled?: boolean; DeviceReady?: boolean; Identify?: boolean;
+  Make?: string; Model?: string; SerialNo?: string;
+}
+
+/**
+ * Chrome 142 and later make a public page ask the viewer before it may reach anything on their own computer.
+ * When the answer is a flat no, every call fails exactly as if nothing were installed -- so the permission is
+ * read first where the browser will say, to keep the shop from reinstalling software that is already there.
+ * Browsers without the permission simply don't answer, which is not an error.
+ */
+async function localAccessDenied(): Promise<boolean> {
+  try {
+    const perms = (navigator as unknown as { permissions?: { query(d: { name: string }): Promise<PermissionStatus> } }).permissions;
+    if (!perms?.query) return false;
+    for (const name of ['local-network-access', 'loopback-network-access']) {
+      try {
+        const s = await perms.query({ name });
+        if (s.state === 'denied') return true;
+      } catch { /* this browser doesn't know that permission; try the other */ }
+    }
+  } catch { /* permissions API unavailable */ }
+  return false;
+}
+
+/**
+ * Looks for the scanner, now. Never throws. Forgets anything it found before, so it is also the right call to
+ * make after the shop has installed something, to see whether that fixed it.
+ */
+export async function probeScanner(): Promise<ScannerProbe> {
+  mantraBase = null;
+  mantraIdentify = false;
+
+  let info: MantraInfo | null = null;
+  try {
+    info = await mantra<MantraInfo>('info', undefined, 4000);
+  } catch {
+    if (await localAccessDenied()) {
+      return {
+        state: 'blocked',
+        message: 'Chrome is blocking this page from reaching the scanner on this computer. Click the icon at the left of the address bar, allow access to local devices, then reload.',
+      };
+    }
+    return {
+      state: 'no-bridge',
+      message: 'The Corpus360 fingerprint service isn’t running on this computer yet. Install it once and this page will find the scanner by itself.',
+    };
+  }
+
+  const service = info.Bridge === 'corpus360' ? 'corpus360' : 'mantra';
+  const detail = info.ErrorDescription || undefined;
+  const name = [info.Make, info.Model].filter(Boolean).join(' ').trim();
+
+  // Our own service answers these two, so it can say which piece is missing. Mantra's cannot, and an error from
+  // it means the reader is not readable -- which from the shop's side is the same as unplugged.
+  if (info.DriverInstalled === false) {
+    return {
+      state: 'no-driver',
+      service,
+      detail,
+      message: 'The scanner’s driver isn’t installed yet. Install Mantra’s MFS100 driver, then come back — this page will carry on by itself.',
+    };
+  }
+  if (info.ErrorCode !== '0' || info.DeviceReady === false) {
+    return {
+      state: 'no-device',
+      service,
+      detail,
+      message: 'No scanner is plugged in. Connect the MFS100 to a USB port on this computer — this page will notice it.',
+    };
+  }
+
+  return {
+    state: 'ready',
+    service,
+    detail,
+    make: info.Make,
+    model: info.Model,
+    serial: info.SerialNo,
+    message: name ? `${name} is connected and ready.` : 'The fingerprint scanner is connected and ready.',
+  };
+}
+
+/**
+ * A real scan, used by setup to prove the whole chain works rather than only that something answered. It asks
+ * for a finger and reports what came back; the template is thrown away, because the point is the proof, not
+ * the print.
+ */
+export async function testScan(timeoutSec = 15): Promise<{ ok: boolean; quality?: number; nfiq?: number; message: string }> {
+  try {
+    const r = await mantra<{ ErrorCode: string; ErrorDescription?: string; IsoTemplate?: string; Quality?: number; Nfiq?: number }>(
+      'capture', { Quality: 55, TimeOut: timeoutSec }, (timeoutSec + 5) * 1000);
+    if (r.ErrorCode === '0' && r.IsoTemplate) {
+      return { ok: true, quality: r.Quality, nfiq: r.Nfiq, message: `Read a finger clearly (quality ${r.Quality ?? '—'} out of 100).` };
+    }
+    if (/time ?out|-1140/i.test(`${r.ErrorCode} ${r.ErrorDescription ?? ''}`)) {
+      return { ok: false, message: 'No finger was placed on the scanner. Try again and hold your finger flat on the glass.' };
+    }
+    return { ok: false, message: r.ErrorDescription || `The scanner reported error ${r.ErrorCode}.` };
+  } catch {
+    return { ok: false, message: 'Lost contact with the scanner. Check it is plugged in, then try again.' };
+  }
+}
