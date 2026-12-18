@@ -6,12 +6,12 @@ import { BrandMark } from '@/components/Logo';
 import '@/styles/landing.css';
 import '@/styles/site.css';
 
-/** Corpus360Lite: navy + emerald mark and name. */
+/** Corpus360 Lite: navy + emerald mark and name. */
 export function LxBrand({ dark = false }: { dark?: boolean }) {
   return (
     <span className={`st-brand ${dark ? 'dark' : ''}`}>
-      <span className="st-brand-mark"><BrandMark size={34} title="Corpus360Lite" /></span>
-      <span className="st-brand-name">Corpus360<span>Lite</span></span>
+      <span className="st-brand-mark"><BrandMark size={34} title="Corpus360 Lite" /></span>
+      <span className="st-brand-name">Corpus360 <span>Lite</span></span>
     </span>
   );
 }
@@ -45,7 +45,7 @@ export function LxHeader() {
     <header className={`st-nav ${scrolled ? 'scrolled' : ''}`}>
       <a href="#main" className="st-skip">Skip to content</a>
       <div className="st-wrap st-nav-in">
-        <Link to="/" aria-label="Corpus360Lite home" onClick={close}><LxBrand /></Link>
+        <Link to="/" aria-label="Corpus360 Lite home" onClick={close}><LxBrand /></Link>
         <nav className={`st-menu ${open ? 'open' : ''}`} aria-label="Main">
           {MENU.map((m) => (
             <div key={m.label} className="st-menu-item">
@@ -80,33 +80,32 @@ function WhatsAppGlyph() {
   );
 }
 
-/** The company's approved footer (same layout and wording as the Corpus360Lite landing design). */
+/** The company's approved footer (same layout and wording as the Corpus360 Lite landing design). */
 export function LxFooter() {
   const year = new Date().getFullYear();
-  const help = (e: React.MouseEvent) => { e.preventDefault(); openHelpDesk(); };
   const noop = () => {};
   return (
     <footer className="st-foot">
       <div className="st-wrap st-foot-grid">
         <div className="st-foot-brand">
-          <Link to="/" aria-label="Corpus360Lite home"><LxBrand dark /></Link>
-          <p>The advanced POS, inventory, and thermal barcode printing software built to help growing businesses sell faster and print smarter.</p>
+          <Link to="/" aria-label="Corpus360 Lite home"><LxBrand dark /></Link>
+          <p>One simple billing software that handles your billing, stock, staff and warehouses. Made for shop owners and small and medium businesses.</p>
           <div className="st-foot-social">
             <Link to="/#staff" aria-label="Control your staff" onClick={go('/#staff', noop)}><Users size={18} /></Link>
-            <a href="#" aria-label="WhatsApp us" onClick={help}><WhatsAppGlyph /></a>
+            <a href="https://wa.me/917736172733" target="_blank" rel="noreferrer" aria-label="WhatsApp us"><WhatsAppGlyph /></a>
             <Link to="/#analytics" aria-label="Business analytics" onClick={go('/#analytics', noop)}><BarChart3 size={18} /></Link>
             <Link to="/#industries" aria-label="Solutions for your store" onClick={go('/#industries', noop)}><Store size={18} /></Link>
           </div>
         </div>
-        <div><h4>Product</h4><Link to="/#pos" onClick={go('/#pos', noop)}>POS &amp; Billing</Link><Link to="/#inventory" onClick={go('/#inventory', noop)}>Inventory Control</Link><Link to="/#faq-printer" onClick={go('/#faq-printer', noop)}>Thermal Barcode Hub</Link><Link to="/#billing" onClick={go('/#billing', noop)}>WhatsApp Marketing</Link><Link to="/pricing">Pricing</Link></div>
-        <div><h4>Solutions</h4>{['Supermarkets', 'Pharmacy', 'Apparel & Footwear', 'Distributors', 'Hardware Stores'].map((x) => <Link key={x} to="/#industries" onClick={go('/#industries', noop)}>{x}</Link>)}</div>
-        <div><h4>Company</h4><Link to="/policies/about-us">About Us</Link><Link to="/#faq" onClick={go('/#faq', noop)}>Knowledge Centre</Link><Link to="/#faq-printer" onClick={go('/#faq-printer', noop)}>Printer Setup Guides</Link><a href="#" onClick={help}>Book a Demo</a><a href="#" onClick={help}>Contact Support</a><Link to="/policies">Policies</Link></div>
+        <div><h4>Product</h4><Link to="/#pos" onClick={go('/#pos', noop)}>POS &amp; Billing</Link><Link to="/#inventory" onClick={go('/#inventory', noop)}>Inventory Control</Link><Link to="/#faq-labels" onClick={go('/#faq-labels', noop)}>Barcode Labels</Link><Link to="/#billing" onClick={go('/#billing', noop)}>WhatsApp Bill Sharing</Link><Link to="/pricing">Pricing</Link></div>
+        <div><h4>Solutions</h4>{['Retail', 'Supermarkets', 'Restaurants', 'Wholesale', 'Service businesses', 'Growing enterprises'].map((x) => <Link key={x} to="/#industries" onClick={go('/#industries', noop)}>{x}</Link>)}</div>
+        <div><h4>Company</h4><Link to="/policies/about-us">About Us</Link><Link to="/#faq" onClick={go('/#faq', noop)}>Knowledge Centre</Link><Link to="/#faq-printer" onClick={go('/#faq-printer', noop)}>Printer Setup Guides</Link><button type="button" className="st-foot-btn" onClick={openHelpDesk}>Book a Demo</button><Link to="/policies/contact-us">Contact Us</Link><button type="button" className="st-foot-btn" onClick={openHelpDesk}>Contact Support</button><Link to="/policies">Policies</Link></div>
       </div>
       <div className="st-wrap st-foot-bottom">
-        <span>© {year} Corpus360 Lite. All rights reserved. Made for modern retail.</span>
+        <span>© {year} Aleta Software Labs Private Limited. All rights reserved.</span>
         <span className="st-foot-legal"><Link to="/privacy">Privacy Policy</Link><Link to="/terms">Terms of Service</Link><Link to="/policies/refund-and-cancellation-policy">Refund Policy</Link><Link to="/policies">All Policies</Link></span>
       </div>
-      <div className="st-foot-endorse">Corpus360Lite — An AIRCST group company</div>
+      <div className="st-foot-endorse">Corpus360 Lite — An AIRCST group company</div>
     </footer>
   );
 }

@@ -28,7 +28,7 @@ export const POLICIES: PolicyDoc[] = [
         "type": "ul",
         "items": [
           "Corpus360 Lite is a cloud billing and business software covering GST invoicing, quotations, stock, purchase, expenses, reports and staff attendance, including fingerprint attendance devices.",
-          "It is offered as software-as-a-service on web, Android and iOS. We grant you a licence to use it; we do not sell you the software.",
+          "It is offered as software-as-a-service on web, Android and Windows. We grant you a licence to use it; we do not sell you the software.",
           "Features differ by plan, as shown on the pricing page at https://corpus360lite.com/pricing."
         ]
       },
@@ -476,7 +476,6 @@ export const POLICIES: PolicyDoc[] = [
       {
         "type": "ul",
         "items": [
-          "Monthly plans after payment.",
           "Renewals, whether automatic or manual, once the new period has started.",
           "Partly used annual periods after the first 7 days.",
           "Add-ons used after purchase, such as SMS / WhatsApp credits, extra users or e-invoice credits.",
@@ -534,8 +533,8 @@ export const POLICIES: PolicyDoc[] = [
             "Within 15 minutes of successful payment"
           ],
           [
-            "Android / iOS app",
-            "Download from Google Play / Apple App Store",
+            "Android and Windows apps",
+            "Download from corpus360lite.com",
             "Immediately"
           ],
           [
@@ -592,7 +591,7 @@ export const POLICIES: PolicyDoc[] = [
       },
       {
         "type": "p",
-        "text": "Current plans, prices and the features included in each plan are listed at https://corpus360lite.com/pricing. Monthly and annual billing are available. All prices are exclusive of GST."
+        "text": "Current plans, prices and the features included in each plan are listed at https://corpus360lite.com/pricing. Billing is annual. All prices are exclusive of GST."
       },
       {
         "type": "p",
@@ -813,7 +812,7 @@ export const POLICIES: PolicyDoc[] = [
   {
     "slug": "about-us",
     "title": "About Us",
-    "effective": "",
+    "effective": "7 December 2026",
     "blocks": [
       {
         "type": "p",
@@ -825,7 +824,7 @@ export const POLICIES: PolicyDoc[] = [
       },
       {
         "type": "p",
-        "text": "Corpus360 Lite helps shops, traders, distributors and service businesses run their day-to-day operations from one place, on the web and on Android and iOS:"
+        "text": "Corpus360 Lite helps shops, traders, distributors and service businesses run their day-to-day operations from one place, on the web and on Android and Windows:"
       },
       {
         "type": "ul",
@@ -884,7 +883,7 @@ export const POLICIES: PolicyDoc[] = [
       },
       {
         "type": "p",
-        "text": "Customers buy Corpus360 Lite online as a monthly or annual subscription, with prices published on our pricing page. Businesses can also buy through our authorised Channel Partners."
+        "text": "Customers buy Corpus360 Lite online as an annual subscription, with prices published on our pricing page. Businesses can also buy through our authorised Channel Partners."
       },
       {
         "type": "h2",
@@ -1480,7 +1479,7 @@ export const POLICIES: PolicyDoc[] = [
     "blocks": [
       {
         "type": "p",
-        "text": "Aleta Software Labs Private Limited (CIN U72500KL2019PTC058934) owns Corpus360 Lite. It grants you a limited, non-exclusive, non-transferable right to use the software for your own business while your subscription is active. This licence applies to the web app, the Android and iOS apps, and any desktop or device software, and forms part of the Terms of Service."
+        "text": "Aleta Software Labs Private Limited (CIN U72500KL2019PTC058934) owns Corpus360 Lite. It grants you a limited, non-exclusive, non-transferable right to use the software for your own business while your subscription is active. This licence applies to the web app, the Android and Windows apps, and any desktop or device software, and forms part of the Terms of Service."
       },
       {
         "type": "h2",
@@ -1551,7 +1550,7 @@ export const POLICIES: PolicyDoc[] = [
       },
       {
         "type": "p",
-        "text": "If you download the app from Google Play or the Apple App Store, the store’s own terms also apply. The store is not responsible for the app or its support. For iOS users, Apple is a third-party beneficiary of this licence."
+        "text": "If you download the app from an app store, the store’s own terms also apply. The store is not responsible for the app or its support."
       },
       {
         "type": "h2",

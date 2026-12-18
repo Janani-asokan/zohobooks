@@ -19,7 +19,7 @@ import '@/styles/site.css';
 
 const SCENES = [
   { key: 'retail', label: 'Retail store', icon: ShoppingBag, line: 'Scan, bill and take payment at the counter.' },
-  { key: 'restaurant', label: 'Restaurant', icon: UtensilsCrossed, line: 'Table orders become GST invoices in a tap.' },
+  { key: 'restaurant', label: 'Restaurant', icon: UtensilsCrossed, line: 'Counter billing with GST, printed in seconds.' },
   { key: 'super', label: 'Supermarket', icon: ScanLine, line: 'Barcode checkout that updates stock instantly.' },
   { key: 'staff', label: 'Attendance', icon: Fingerprint, line: 'Thumb-scanner punch in and out, with the day’s register.' },
   { key: 'insights', label: 'Analytics', icon: BarChart3, line: 'Revenue, invoices and stock on one dashboard.' },
@@ -29,7 +29,7 @@ const SCENE_MS = 5200;
 /* Approved company copy ("Corpus360 Lite – Public Introduction Points"). */
 const PILLARS: Array<{ id: string; icon: LucideIcon; title: string; points: string[] }> = [
   { id: 'bill-faster', icon: Zap, title: 'Bill Faster', points: ['As easy to use as your smartphone. Anyone can learn it in minutes.', 'Scan a product and the bill is ready in seconds.'] },
-  { id: 'stock-smarter', icon: Boxes, title: 'Stock Smarter', points: ['Artificial intelligence (AI) manages your stock for you.', 'Take a photo of the purchase bill printout. Your stock is updated.', 'Know what’s selling fast and what isn’t moving.', 'Get alerts before an item runs out, so you never lose a sale.', 'Avoid buying too much and blocking your money in stock.'] },
+  { id: 'stock-smarter', icon: Boxes, title: 'Stock Smarter', points: ['Artificial intelligence (AI) manages your stock for you (AI add-on).', 'Take a photo of the purchase bill printout. Your stock is updated.', 'Know what’s selling fast and what isn’t moving.', 'Get alerts before an item runs out, so you never lose a sale.', 'Avoid buying too much and blocking your money in stock.'] },
   { id: 'grow-bigger', icon: TrendingUp, title: 'Grow Bigger', points: ['See the profit and margin on every single bill, not just the total sales.', 'Know which products and which customers earn you the most.', 'An AI morning plan reads yesterday’s numbers and tells you what to do today.'] },
   { id: 'staff', icon: Fingerprint, title: 'Control Your Staff', points: ['Record your cash counter staff’s attendance.', 'Monitor counter activity online.', 'Know who is working and what is happening at each counter.'] },
   { id: 'from-home', icon: Smartphone, title: 'Run Your Shop from Home', points: ['Check today’s sales from your phone or laptop, anywhere.', 'See cash collections, stock levels and reports in real time.', 'Stay in control even when you’re not at the shop.'] },
@@ -45,7 +45,7 @@ const WHY: Array<{ icon: LucideIcon; title: string; text: string }> = [
 const SHOWCASE: Array<{ id: string; eyebrow: string; icon: LucideIcon; title: string; text: string; points: string[]; mock: React.ReactNode; cta: string }> = [
   { id: 'billing', eyebrow: 'Smart billing', icon: Receipt, title: 'Invoices that fill themselves in.', text: 'GST invoices, quotes, credit notes and challans with automatic CGST, SGST and IGST.', points: ['HSN, tax rate and place of supply handled for you', 'Share on WhatsApp with a UPI QR and payment link', 'Print A4, A5 or thermal, or send as PDF'], mock: <InvoiceMock />, cta: 'Explore billing' },
   { id: 'pos', eyebrow: 'Point of sale', icon: ShoppingCart, title: 'A counter that keeps up with the rush.', text: 'Barcode scanner, camera or voice; split payments; hold a bill and serve the next customer.', points: ['Works when the internet drops; syncs later', 'Cash, UPI, card or split on one bill', 'Thermal receipts and weighing-scale support'], mock: <RetailPos step={4} />, cta: 'Explore POS' },
-  { id: 'attendance', eyebrow: 'Biometric attendance', icon: Fingerprint, title: 'Thumb in. Thumb out. Done.', text: 'A USB fingerprint scanner on a shop PC becomes an attendance kiosk; staff can also check in from their phone.', points: ['Punch in / out with the thumb scanner or phone fingerprint', 'Owner gets an SMS for every punch (optional)', 'Daily register and monthly hours report'], mock: <Attendance />, cta: 'Explore attendance' },
+  { id: 'attendance', eyebrow: 'Biometric attendance', icon: Fingerprint, title: 'Thumb in. Thumb out. Done.', text: 'A USB fingerprint scanner on a shop PC becomes an attendance kiosk; staff can also check in from their phone.', points: ['Punch in / out with the thumb scanner or phone fingerprint', 'Optional SMS alerts for every punch (charges may apply)', 'Daily register and monthly hours report'], mock: <Attendance />, cta: 'Explore attendance' },
   { id: 'inventory', eyebrow: 'Inventory management', icon: Boxes, title: 'Know what you have. Everywhere.', text: 'Stock by shop and godown, batches and expiry, transfers and smart reorder.', points: ['Low-stock and expiry alerts', 'Suggested purchase orders from real sales', 'Barcode labels printed at their exact size'], mock: <InventoryMock />, cta: 'Explore inventory' },
   { id: 'employees', eyebrow: 'Employee management', icon: Users, title: 'Your team, organised.', text: 'Staff logins with roles, attendance history and hours, field visits and targets.', points: ['Owner, manager, accountant and sales roles', 'Attendance history with method and location', 'Monthly report exported to Excel or PDF'], mock: <EmployeesMock />, cta: 'Explore employees' },
   { id: 'analytics', eyebrow: 'Business analytics', icon: BarChart3, title: 'Decisions on today’s numbers.', text: 'Profit and loss, GST returns, sales by item and customer, and an AI morning plan.', points: ['GSTR-1, GSTR-3B, P&L and balance sheet', 'Bill-wise profit and dues ageing', 'Ask questions about your business in plain words'], mock: <Analytics />, cta: 'Explore analytics' },
@@ -63,24 +63,31 @@ const INDUSTRIES: Array<{ icon: LucideIcon; title: string; text: string; tags: s
 /**
  * Everything the product actually ships, grouped the way the app's own menu is grouped. Every line here was checked
  * against a real page in the app; nothing is listed that a shop cannot open today.
+ *
+ * Core billing is on every plan. The rest are paid add-ons, and each one is marked, because the pricing page sells
+ * them separately: a reader should never find out at the checkout that a line here costs extra. The marks follow
+ * shared/features.ts, so they stay true to what the app actually charges for.
  */
-const INCLUDED: Array<{ icon: LucideIcon; title: string; items: string[] }> = [
-  { icon: Receipt, title: 'Billing & sales', items: ['GST invoices with CGST, SGST and IGST', 'POS counter with barcode, camera and voice', 'Quotes, sales orders and delivery challans', 'Credit notes and recurring invoices', 'Offers and discounts', 'Payments received, part payments and dues'] },
-  { icon: Boxes, title: 'Stock & inventory', items: ['Items with HSN, tax rate and price tiers', 'Stock by shop and godown', 'Batches, expiry and loose or weighed items', 'Stock transfers with a transfer note', 'Adjustments and stock summary', 'Reorder suggestions and barcode labels'] },
-  { icon: Truck, title: 'Purchases', items: ['Vendors and vendor dues', 'Purchase orders and purchase bills', 'A photo of the purchase bill fills in the items', 'Purchase payments', 'Expenses'] },
-  { icon: Fingerprint, title: 'Staff & attendance', items: ['Thumb-scanner kiosk on a shop PC', 'Phone fingerprint, selfie and location check-in', 'Daily register and monthly hours', 'Shifts, holidays and leave', 'Field visits, targets and the team board', 'Roles and permissions for every login'] },
-  { icon: ClipboardList, title: 'Accounting', items: ['Chart of accounts and journals', 'Ledger and banking', 'Profit & loss, balance sheet and trial balance', 'Export to Tally'] },
-  { icon: BarChart3, title: 'Reports & GST', items: ['GSTR-1 and GSTR-3B', 'Bill-wise profit and margin', 'Dues ageing', 'Sales by item, customer and branch', 'Every report as PDF, Excel or CSV', 'Ask about your business in plain words'] },
-  { icon: Smartphone, title: 'Run it anywhere', items: ['Web browser, Android app and Windows app', 'Billing keeps working when the internet drops', 'Many businesses and branches under one owner', 'Share bills on WhatsApp, SMS or email', 'Audit history of every change', 'Daily backups'] },
+type Inc = string | { t: string; addon: true };
+/** A line that is a paid add-on rather than part of the core plan. */
+const ax = (t: string): { t: string; addon: true } => ({ t, addon: true });
+const INCLUDED: Array<{ icon: LucideIcon; title: string; addon?: boolean; items: Inc[] }> = [
+  { icon: Receipt, title: 'Billing & sales', items: ['GST invoices with CGST, SGST and IGST', 'POS counter with barcode, camera and voice', 'Credit notes', 'Payments received, part payments and dues', ax('Quotes, sales orders and delivery challans'), ax('Recurring invoices'), ax('Offers and loyalty points')] },
+  { icon: Boxes, title: 'Stock & inventory', items: ['Items with HSN, tax rate and price tiers', 'Stock levels and low-stock alerts', 'Batches, expiry and loose or weighed items', 'Adjustments and stock summary', 'Barcode labels at their exact size', ax('More than one godown, with transfer notes'), ax('Stock counts and smart reorder suggestions')] },
+  { icon: Truck, title: 'Purchases', addon: true, items: ['Vendors and vendor dues', 'Purchase orders and purchase bills', 'A photo of the purchase bill fills in the items', 'Purchase payments', 'Expenses'] },
+  { icon: Fingerprint, title: 'Staff & attendance', items: ['Thumb-scanner kiosk on a shop PC', 'Phone fingerprint, selfie and location check-in', 'Daily register and monthly hours', 'Roles and permissions for every login', ax('Shifts, holidays and leave'), ax('Field visits, targets and the team board')] },
+  { icon: ClipboardList, title: 'Accounting', addon: true, items: ['Chart of accounts and journals', 'Ledger and banking', 'Profit & loss, balance sheet and trial balance', ax('Export to Tally')] },
+  { icon: BarChart3, title: 'Reports & GST', items: ['GSTR-1 and GSTR-3B', 'Bill-wise profit and margin', 'Dues ageing', 'Sales by item, customer and branch', 'Every report as PDF, Excel or CSV', ax('Ask about your business in plain words')] },
+  { icon: Smartphone, title: 'Run it anywhere', items: ['Web browser, Android app and Windows app', 'Billing keeps working when the internet drops', 'Share bills on WhatsApp, SMS or email', 'Audit history of every change', 'Daily backups', ax('More businesses and branches under one owner')] },
 ];
 
 const SECURITY: Array<{ icon: LucideIcon; title: string; text: string }> = [
   { icon: KeyRound, title: 'Secure sign-in', text: 'Hashed passwords, Google sign-in, mobile OTP and lock-out after repeated failed attempts.' },
   { icon: Users, title: 'Role-based access', text: 'Owners decide what managers, accountants and sales staff can see and change.' },
   { icon: History, title: 'Audit history', text: 'Who created, changed or deleted what, and when, for every record.' },
-  { icon: DatabaseBackup, title: 'Daily backups', text: 'The database is backed up every day, and records are never lost when a device fails.' },
+  { icon: DatabaseBackup, title: 'Daily backups', text: 'The database is backed up every day.' },
   { icon: Lock, title: 'Encrypted connections', text: 'All traffic is HTTPS; sessions use secure cookies or device tokens.' },
-  { icon: ShieldCheck, title: 'Separate business data', text: 'Each business’s records are kept apart in the database, so one can never see another’s.' },
+  { icon: ShieldCheck, title: 'Separate business data', text: 'Each business’s records are kept separate and protected.' },
 ];
 
 const FAQ: Array<{ id?: string; q: string; a: React.ReactNode }> = [
@@ -91,7 +98,7 @@ const FAQ: Array<{ id?: string; q: string; a: React.ReactNode }> = [
   { id: 'faq-printer-phone', q: 'Can I print receipts from my phone?', a: <p>Yes, with the Android app and a Bluetooth receipt printer. Pair the printer once in the phone’s Bluetooth settings, then choose it in the app’s print settings and print a test slip. Receipts then print straight away.</p> },
   { id: 'faq-labels', q: 'How do I print barcode labels?', a: <p>Open <strong>Items → Barcode labels</strong>, pick your label roll (for example 50 × 25 mm, or 2-up 38 × 25 mm) and print. Labels print at their exact size; if they sit off the label, print the calibration sheet and adjust the offsets once.</p> },
   { q: 'Can my staff use it?', a: <p>Yes. Give each staff member their own login. The owner decides what managers, accountants and sales staff can see and change, and every change is recorded.</p> },
-  { q: 'How does staff attendance work?', a: <p>Connect a USB fingerprint scanner to the shop PC and open the attendance kiosk; staff punch in and out with their thumb. Staff can also check in from their phone. The owner can get an SMS for every punch.</p> },
+  { q: 'How does staff attendance work?', a: <p>Connect a USB fingerprint scanner to the shop PC and open the attendance kiosk; staff punch in and out with their thumb. Staff can also check in from their phone. Optional SMS alerts for every punch (charges may apply).</p> },
   { q: 'Is my data safe?', a: <p>All traffic is encrypted, passwords are never stored in readable form, each business’s records are kept apart, and the database is backed up every day.</p> },
 ];
 
@@ -186,7 +193,7 @@ export default function Landing() {
         <section className="st-hero">
           <div className="st-wrap st-hero-grid">
             <div className="st-hero-copy">
-              <span className="st-eyebrow">Made in London. Built for Quality and Growth</span>
+              <span className="st-eyebrow">Made in India. Built for quality and growth.</span>
               <h1>Bill Faster. Stock Smarter. <span>Grow Bigger.</span></h1>
               <p className="st-lead">One simple billing software that handles your billing, stock, staff and warehouses. Made for shop owners and small and medium businesses.</p>
               <div className="st-ctas">
@@ -252,13 +259,13 @@ export default function Landing() {
         {/* Everything included */}
         <section className="st-sec st-3d st-deep" id="included">
           <div className="st-wrap">
-            <div className="st-head reveal"><span className="st-eyebrow">Everything included</span><h2>Every module, <span className="st-hl">on every plan size</span>.</h2><p>Nothing here is a mock-up or a plan for later. Each line is a page a shop can open today.</p></div>
+            <div className="st-head reveal"><span className="st-eyebrow">Everything it does</span><h2>Every module, <span className="st-hl">in one place</span>.</h2><p>Each line is a page a shop can open today. Core billing is on every plan; lines marked <em>Add-on</em> are paid extras you switch on when you need them, from ₹49 a month — see <Link to="/pricing#addons">pricing</Link>.</p></div>
             <div className="st-incs">
               {INCLUDED.map((g, k) => (
                 <div key={g.title} className="st-inc st-lift reveal" style={{ transitionDelay: `${(k % 3) * 60}ms` }}>
                   <span className="st-ic"><g.icon size={20} /></span>
-                  <h3>{g.title}</h3>
-                  <ul>{g.items.map((i) => <li key={i}><Check size={14} /> <span>{i}</span></li>)}</ul>
+                  <h3>{g.title}{g.addon && <em className="st-addon">Add-on</em>}</h3>
+                  <ul>{g.items.map((i) => { const t = typeof i === 'string' ? i : i.t; return <li key={t}><Check size={14} /> <span>{t}{typeof i !== 'string' && !g.addon && <em className="st-addon">Add-on</em>}</span></li>; })}</ul>
                 </div>
               ))}
             </div>
@@ -315,7 +322,7 @@ export default function Landing() {
                   <div className="st-legend"><span><i className="a" /> Sales</span><span><i className="b" /> Purchases</span></div>
                 </div>
                 <div className="st-dash-card"><div className="st-dash-h"><b>Recent transactions</b></div>
-                  {[['INV-0214', 'Nila Textiles', '₹9,334', 'Paid'], ['INV-0213', 'Walk-in', '₹1,360', 'Paid'], ['PUR-0088', 'Sharma Traders', '₹68,880', 'Due'], ['INV-0212', 'BrightPath Academy', '₹6,489', 'Overdue'], ['INV-0211', 'Table 3', '₹840', 'Paid']].map(([n, c, a, s]) => (
+                  {[['INV-0214', 'Nila Textiles', '₹9,019.50', 'Paid'], ['INV-0213', 'Walk-in', '₹1,360', 'Paid'], ['PUR-0088', 'Sharma Traders', '₹68,880', 'Due'], ['INV-0212', 'BrightPath Academy', '₹6,489', 'Overdue'], ['INV-0211', 'Table 3', '₹840', 'Paid']].map(([n, c, a, s]) => (
                     <div key={n} className="st-tx"><span><b>{n}</b><small>{c}</small></span><span><b>{a}</b><i className={`mk-tag ${s === 'Paid' ? 'in' : s === 'Due' ? 'late' : 'absent'}`}>{s}</i></span></div>
                   ))}
                 </div>

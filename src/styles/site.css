@@ -204,12 +204,19 @@
 .st-cta .st-ctas { margin-top: 0; }
 
 /* Footer */
+/* Marks a line that is a paid add-on rather than part of the core plan. */
+.st-addon { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-style: normal;
+  font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: var(--navy); background: var(--brand-50); border: 1px solid var(--brand-200); vertical-align: 1px; }
+.st-inc h3 .st-addon { vertical-align: 2px; }
+
 .st-foot { background: #172337; color: #b0b7c3; padding: 48px 0 0; font-size: 14px; }
 .st-foot-grid { display: grid; grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr)); gap: 32px; padding-bottom: 32px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
 .st-foot-brand p { margin: 16px 0 0; line-height: 1.6; max-width: 330px; color: #b0b7c3; }
 .st-foot h4 { color: #fff; font-size: 16px; font-weight: 700; margin-bottom: 16px; }
-.st-foot-grid > div > a { display: block; color: #b0b7c3; padding: 6px 0; transition: color .2s ease; }
-.st-foot a:hover { color: #fff; }
+.st-foot-grid > div > a, .st-foot-btn { display: block; color: #b0b7c3; padding: 6px 0; transition: color .2s ease; }
+/* Footer entries that open the help desk rather than go to a page: a button, so they are never an empty link. */
+.st-foot-btn { background: none; border: 0; font: inherit; text-align: left; cursor: pointer; }
+.st-foot a:hover, .st-foot-btn:hover { color: #fff; }
 .st-foot-social { display: flex; gap: 8px; margin-top: 16px; }
 .st-foot-social a { width: 40px; height: 40px; border-radius: 6px; background: rgba(255, 255, 255, .06); display: grid; place-items: center; color: #b0b7c3; transition: background .22s ease, color .22s ease; }
 .st-foot-social a:hover { background: var(--accent); color: #fff; }

@@ -16,7 +16,7 @@ const CORE = ['GST invoices, credit notes and bill of supply', 'Counter billing 
 export default function Pricing() {
   const q = useQuery({ queryKey: ['public-pricing'], queryFn: () => api.get<{ plans: Plan[]; addons: Addon[] }>('/public/pricing'), staleTime: 5 * 60_000 });
   const [yearly, setYearly] = useState(true);
-  useEffect(() => { document.title = 'Pricing — Corpus360Lite'; if (window.location.hash === '#addons') setTimeout(() => document.getElementById('addons')?.scrollIntoView(), 300); }, []);
+  useEffect(() => { document.title = 'Pricing — Corpus360 Lite'; if (window.location.hash === '#addons') setTimeout(() => document.getElementById('addons')?.scrollIntoView(), 300); }, []);
   const plans = q.data?.plans ?? [];
   const paid = plans.filter((p) => !p.trialDays);
   const trial = plans.find((p) => p.trialDays);
@@ -41,7 +41,7 @@ export default function Pricing() {
                   <ul className="lx-checks">
                     <li><Check size={14} /> Every feature and add-on</li>
                     <li><Check size={14} /> {trial.maxUsers} users · {trial.maxBranches} branch{trial.maxBranches > 1 ? 'es' : ''}</li>
-                    {trial.maxInvoicesPerMonth && <li><Check size={14} /> Up to {trial.maxInvoicesPerMonth} invoices a month</li>}
+                    {trial.maxInvoicesPerMonth && <li><Check size={14} /> Up to {trial.maxInvoicesPerMonth} invoices</li>}
                     <li><Check size={14} /> Free setup help</li>
                   </ul>
                 </div>
@@ -52,7 +52,7 @@ export default function Pricing() {
                   <div key={p.id} className={`lx-plan ${p.id === popular ? 'pop' : ''}`}>
                     {p.id === popular && <span className="lx-pop">Most popular</span>}
                     <h3><Crown size={18} /> {p.name}</h3><p className="lx-plan-sub">{p.id === popular ? 'For a growing shop.' : 'For bigger businesses and chains.'}</p>
-                    <div className="lx-price">{yearly ? <><b>₹{inr(p.pricePerYear)}</b><span>/year</span></> : <><b>₹{inr(monthly)}</b><span>/month, billed yearly</span></>}</div>
+                    <div className="lx-price">{yearly ? <><b>₹{inr(p.pricePerYear)}</b><span>/year + GST</span></> : <><b>₹{inr(monthly)}</b><span>/month, billed yearly + GST</span></>}</div>
                     <Link to="/signup" className={`lx-btn ${p.id === popular ? 'lx-btn-orange' : 'lx-btn-blue'} lx-block`}>Start free trial</Link>
                     <ul className="lx-checks">
                       <li><Check size={14} /> {p.maxUsers} users · {p.maxBranches} branch{p.maxBranches > 1 ? 'es' : ''}</li>
@@ -65,7 +65,7 @@ export default function Pricing() {
             </div>
             <div className="lx-addons" id="addons">
               <h2>Add-ons <span className="lx-blue">you choose</span></h2>
-              <p>Turn on only what your shop needs, from Settings → Features. Prices per month; pay yearly and get two months free.</p>
+              <p>Turn on only what your shop needs, from Settings → Features. Prices per month and exclusive of GST; pay yearly and get two months free.</p>
               <div className="lx-addon-grid">
                 {(q.data?.addons ?? []).filter((a) => !a.capacity).map((a) => {
                   const prices = a.levels.map((l) => l.monthly).filter((m): m is number => m != null && m > 0);

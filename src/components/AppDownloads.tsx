@@ -44,7 +44,15 @@ export function AppDownloads({ variant, onClick }: { variant: 'hero' | 'footer' 
 
   if (variant === 'hero') {
     if (phone) return onAndroid() && hasAndroid ? <><a className="lp-pill lp-pill-win" href={androidHref} onClick={openAndroid}><Smartphone size={18} /> <span>Get the Android app</span></a>{modal}</> : null;
-    return <a className="lp-pill lp-pill-win" href={WINDOWS_DOWNLOAD} download title={winTitle}><MonitorDown size={18} /> <span>Download for Windows</span></a>;
+    // On a computer both apps are offered, because the FAQ tells readers both buttons are here. The Android one
+    // opens the install steps with a QR code to scan with the phone.
+    return (
+      <>
+        <a className="lp-pill lp-pill-win" href={WINDOWS_DOWNLOAD} download title={winTitle}><MonitorDown size={18} /> <span>Download for Windows</span></a>
+        {hasAndroid && <a className="lp-pill lp-pill-win" href={androidHref} onClick={openAndroid} title="CorpusLite for Android. Scan the QR code with your phone."><Smartphone size={18} /> <span>Get the Android app</span></a>}
+        {modal}
+      </>
+    );
   }
   if (variant === 'footer') {
     return (
