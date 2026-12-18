@@ -167,7 +167,7 @@ export function buildActions(can: Can, flags: NavFlags = {}): PaletteAction[] {
   add(true, 'Go to', 'Stock adjustments', SlidersHorizontal, '/app/inventory/adjustments', 'stock count damaged expired write off');
   add(true, 'Go to', 'Transfers', ArrowLeftRight, '/app/inventory/transfers', 'move stock between branches in transit');
   add(can('items.write') || can('purchases.read'), 'Go to', 'Smart Reorder', BrainCircuit, '/app/inventory/reorder', 'reorder low stock purchase suggestions dead stock expiry AI');
-  add(true, 'Go to', 'Attendance', Fingerprint, '/app/attendance', 'staff attendance check in check out selfie fingerprint face present absent hours');
+  add(true, 'Go to', 'Attendance', Fingerprint, '/app/attendance', 'staff attendance check in check out fingerprint thumb scanner present absent hours');
   add(true, 'Go to', 'Leave tracker', Fingerprint, '/app/attendance?tab=leave', 'leave apply approve holiday casual sick balance');
   add(true, 'Go to', 'HR: My space', Contact, '/app/hr', 'hr people zoho my space overview dashboard announcements birthdays');
   add(true, 'Go to', 'HR: Employees', Contact, '/app/hr/employees', 'hr employee directory profile staff department designation manager');

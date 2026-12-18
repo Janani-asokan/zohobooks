@@ -115,3 +115,32 @@ html.native-ios input, html.native-ios textarea, html.native-ios select { font-s
 .scanner-setup .ss-bad  { color: var(--red, #dc2626); }
 .scanner-setup p.ss-ok,
 .scanner-setup p.ss-bad { display: flex; align-items: center; gap: 6px; }
+
+/* ---------- Registering a fingerprint ----------
+   The shop watches this, so it has to look like a scanner working rather than a form submitting: a sweep that
+   travels down the print while the reader waits, and one clear mark when it lands. */
+.fp-scan { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 12px 0 4px; }
+.fp-art { position: relative; width: 120px; height: 120px; display: grid; place-items: center; border-radius: 18px; overflow: hidden; color: var(--ink-400, #94a3b8); transition: color .2s ease, background .2s ease; }
+.fp-art.is-waiting { color: var(--brand, #0f766e); background: color-mix(in srgb, var(--brand, #0f766e) 7%, transparent); }
+.fp-art.is-saving { color: var(--brand, #0f766e); }
+.fp-art.is-done { color: var(--green-600, #16a34a); background: color-mix(in srgb, var(--green-600, #16a34a) 9%, transparent); }
+.fp-art.is-error { color: var(--danger, #b3261e); background: color-mix(in srgb, var(--danger, #b3261e) 8%, transparent); }
+/* The sweep. A 3px bar with a soft glow, travelling top to bottom and back. */
+.fp-sweep { position: absolute; left: 8%; right: 8%; height: 3px; border-radius: 3px; background: currentColor;
+  box-shadow: 0 0 14px 3px currentColor; animation: fp-sweep 1.5s ease-in-out infinite; }
+@keyframes fp-sweep { 0% { top: 12%; opacity: .25; } 50% { top: 84%; opacity: 1; } 100% { top: 12%; opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .fp-sweep { animation: none; top: 48%; opacity: .7; } }
+.fp-badge { position: absolute; right: 10px; bottom: 10px; background: var(--surface, #fff); border-radius: 50%; }
+.fp-badge.ok { color: var(--green-600, #16a34a); }
+.fp-badge.bad { color: var(--danger, #b3261e); }
+.fp-say { margin: 0; font-size: 16px; font-weight: 650; }
+.fp-sub { margin: 0; max-width: 34em; }
+.fp-weak { margin: 0; color: var(--amber-700, #b45309); max-width: 34em; }
+.fp-finger { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.fp-finger .select { width: auto; }
+
+/* One line per person: name, what is registered, and the button that registers it. */
+.fp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.fp-list li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line, #e5e7eb); flex-wrap: wrap; }
+.fp-list li:first-child { border-top: 0; }
+.fp-list .fp-state { margin-left: auto; }

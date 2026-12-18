@@ -31,7 +31,7 @@ const TONE: Record<ScannerState, { icon: typeof Usb; tone: 'ok' | 'warn' | 'bad'
   blocked: { icon: ShieldAlert, tone: 'bad', title: 'Chrome is blocking the scanner' },
 };
 
-export default function ScannerSetup({ onReady }: { onReady?: (p: ScannerProbe) => void }) {
+export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: ScannerProbe) => void; onProbe?: (p: ScannerProbe) => void }) {
   const [probe, setProbe] = useState<ScannerProbe | null>(null);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
@@ -50,11 +50,14 @@ export default function ScannerSetup({ onReady }: { onReady?: (p: ScannerProbe) 
   const look = useCallback(async () => {
     const p = await probeScanner();
     setProbe(p);
+    // Whatever is underneath needs to know too: registering a finger looks completely different when the
+    // reader is on this desk than when it isn't.
+    onProbe?.(p);
     // Announce the moment it starts working, so whatever is underneath can carry on without being clicked.
     if (p.state === 'ready' && !wasReady.current) { wasReady.current = true; onReady?.(p); }
     if (p.state !== 'ready') wasReady.current = false;
     return p;
-  }, [onReady]);
+  }, [onReady, onProbe]);
 
   /*
    * Keeps looking while the shop is installing something. The point is that nobody has to come back and press

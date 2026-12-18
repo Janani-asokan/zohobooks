@@ -2,9 +2,9 @@ import '@/styles/attendance.css';
 import { ThumbScanner } from './ThumbScanner';
 import { Dashboard, Holidays, LeaveTracker, Reports, ShiftsSetup, Summary, TeamToday } from './HrTabs';
 import { useSearchParams } from 'react-router-dom';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Camera, CheckCircle2, CloudOff, Fingerprint, ImagePlus, Loader2, LocateFixed, LogIn, LogOut, MapPin, PenLine, RotateCcw, ScanLine, Smartphone, Trash2, UserRound } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CloudOff, Fingerprint, Loader2, LocateFixed, LogIn, LogOut, MapPin, PenLine, RotateCcw, ScanLine, Smartphone, Trash2, UserRound } from 'lucide-react';
 import { api, apiHeaders, type ApiError } from '@/api/client';
 import { useMut } from '@/api/hooks';
 import { useToast } from '@/context/ToastContext';
@@ -21,7 +21,7 @@ import { istTime } from '../../../shared/support';
 
 interface MarkRow { id: string; userId: string; userName: string; kind: 'in' | 'out'; day: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; distanceM: number | null; outside: boolean; hasSelfie: boolean; method: 'biometric' | 'selfie' | 'location' | 'manual' | 'thumb' | 'rd'; manual: boolean; note: string; deviceLabel: string | null; late?: boolean }
 interface Me {
-  level: 'manual' | 'face' | 'biometric' | 'thumb'; needs: { selfie: boolean; biometric: boolean }; canManage: boolean; reportees: number; day: string; state: 'in' | 'out'; marks: MarkRow[];
+  level: 'manual' | 'biometric' | 'thumb'; needs: { selfie: boolean; biometric: boolean }; canManage: boolean; reportees: number; day: string; state: 'in' | 'out'; marks: MarkRow[];
   branch: { id: string; name: string; located: boolean; radiusM: number } | null;
   devices: Array<{ id: string; credentialId: string; label: string; createdAt: string; lastUsedAt: string | null }>;
   role: string; business: string;
@@ -32,7 +32,7 @@ type Tab = 'me' | 'dash' | 'team' | 'summary' | 'reports' | 'leave' | 'holidays'
 const LEGACY: Record<string, Tab> = { today: 'team', month: 'summary', places: 'shifts', regularization: 'summary' };
 
 /**
- * Staff attendance and HR: check in / out (location, selfie, fingerprint), the team today, the attendance summary,
+ * Staff attendance and HR: check in / out (location and fingerprint), the team today, the attendance summary,
  * leave, holidays, and for managers the shifts, leave types and thumb-scanner kiosk. The tab is in the address
  * (?tab=leave) so guides and links can open it.
  */
@@ -61,7 +61,7 @@ export default function Attendance() {
   const go = (t: string) => setParams(t === 'me' ? {} : { tab: t }, { replace: true });
   return (
     <div className="page">
-      <PageHeader title="Attendance" subtitle={d ? `${d.level === 'biometric' ? 'Fingerprint / face unlock, selfie and location' : d.level === 'face' ? 'Selfie and location' : 'Location'} at every check-in · shifts, leave and holidays` : ' '} />
+      <PageHeader title="Attendance" subtitle={d ? `${d.level === 'thumb' ? 'Fingerprint scanner' : d.level === 'biometric' ? 'Fingerprint and location' : 'Location'} at every check-in · shifts, leave and holidays` : ' '} />
       {d && (
         <div className="tabs hr-tabs" role="tablist" style={{ marginBottom: 16 }}>
           {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => go(k)}>{l}</button>)}
@@ -156,8 +156,7 @@ function MyAttendance({ me }: { me: Me }) {
         </button>
         <ul className="att-needs small muted">
           <li><MapPin size={14} /> Your location{me.branch?.located ? ` (within ${me.branch.radiusM} m of ${me.branch.name})` : ''}</li>
-          {me.needs.selfie && <li><Camera size={14} /> A selfie</li>}
-          {me.needs.biometric && <li><Fingerprint size={14} /> Your fingerprint or face unlock{canBio === false ? ' (not on this device: your selfie is used and the owner can see that)' : ''}</li>}
+          {me.needs.biometric && <li><Fingerprint size={14} /> Your fingerprint{canBio === false ? ' (this device has none: the owner sees that it was skipped)' : ''}</li>}
         </ul>
         {me.marks.length > 0 && (
           <ul className="att-marks">
@@ -199,7 +198,7 @@ function Devices({ me, canBio, hasKey }: { me: Me; canBio: boolean | null; hasKe
       <h3 style={{ margin: '0 0 6px' }}><Fingerprint size={17} style={{ verticalAlign: -3, marginRight: 6 }} />Fingerprint / face unlock</h3>
       <p className="small muted" style={{ marginTop: 0 }}>Uses this phone’s or laptop’s own screen lock. Your fingerprint never leaves the device; we only get a signed “yes, it’s them”.</p>
       {canBio === false ? (
-        <p className="small">{IS_APP ? 'The phone app can’t use fingerprint yet. Open corpus360lite.com in Chrome on this phone to set it up, or check in here with a selfie.' : 'This device or browser has no fingerprint or face unlock. Your selfie will be used instead.'}</p>
+        <p className="small">{IS_APP ? 'The phone app can’t use this phone’s own fingerprint yet. Open corpus360lite.com in Chrome on this phone to set it up, or punch in at the shop’s fingerprint scanner.' : 'This device has no fingerprint reader of its own. Punch in at the shop’s fingerprint scanner instead.'}</p>
       ) : (
         <button className="btn btn-primary btn-sm" disabled={busy || canBio === null} onClick={setUp}>{busy ? <Loader2 size={14} className="spin" /> : <Fingerprint size={14} />} {hasKey ? 'Set up another device' : 'Set up on this device'}</button>
       )}
@@ -228,7 +227,7 @@ function RdDeviceLine() {
   );
 }
 
-/** Check in / out: location starts at once, then the selfie and the fingerprint, as the shop's level needs. */
+/** Check in / out: location starts at once, then the fingerprint, as the shop's level needs. */
 function CheckModal({ me, canBio, onClose }: { me: Me; canBio: boolean; onClose: () => void }) {
   const toast = useToast();
   const qc = useQueryClient();
@@ -237,7 +236,6 @@ function CheckModal({ me, canBio, onClose }: { me: Me; canBio: boolean; onClose:
   const [fix, setFix] = useState<Fix | null>(null);
   const [geoErr, setGeoErr] = useState('');
   const [skipGeo, setSkipGeo] = useState(false);
-  const [selfie, setSelfie] = useState('');
   const [scan, setScan] = useState<RdCapture | null>(null);
   const [busy, setBusy] = useState(false);
   const locate = () => { setGeoErr(''); setFix(null); getPosition(20000, 0).then(setFix).catch((e: Error) => setGeoErr(e.message)); };
@@ -248,7 +246,7 @@ function CheckModal({ me, canBio, onClose }: { me: Me; canBio: boolean; onClose:
   // Location is wanted at every check-in, but a phone with it switched off must not be a dead end: the check-in goes
   // through with the reason written on it, which the owner sees on the register.
   const locationReady = !!fix || (skipGeo && !!geoErr);
-  const ready = locationReady && (!me.needs.selfie || !!selfie) && !bioMissing;
+  const ready = locationReady && !bioMissing;
   const submit = async () => {
     setBusy(true);
     const madeAt = new Date();
@@ -256,7 +254,7 @@ function CheckModal({ me, canBio, onClose }: { me: Me; canBio: boolean; onClose:
     // saves it once.
     const ref = newPunchRef();
     const body = {
-      kind, lat: fix?.lat, lng: fix?.lng, accuracy: fix?.accuracy ?? 0, selfie: selfie || undefined,
+      kind, lat: fix?.lat, lng: fix?.lng, accuracy: fix?.accuracy ?? 0,
       noLocation: fix ? undefined : (geoErr || 'This device couldn’t give a location'),
       rd: scan ?? undefined,
       noBiometric: me.needs.biometric && !useBio && !scan ? 'unsupported' : undefined,
@@ -312,10 +310,9 @@ function CheckModal({ me, canBio, onClose }: { me: Me; canBio: boolean; onClose:
             </span>
           ) : <span className="muted"><Loader2 size={14} className="spin" /> Finding your location…</span>}
       </div>
-      {me.needs.selfie && <SelfieCam value={selfie} onChange={setSelfie} />}
       <RdStep scan={scan} onScan={setScan} needed={me.needs.biometric && (!canBio || me.devices.length === 0)} />
       {bioMissing && <div className="att-step warn"><AlertTriangle size={16} /> Set up fingerprint on this device first (below the Check in button), or use a fingerprint scanner.</div>}
-      {me.needs.biometric && !canBio && !scan && <div className="att-step muted small"><Fingerprint size={16} /> This device can’t check your fingerprint, so your selfie is used. The owner sees this.</div>}
+      {me.needs.biometric && !canBio && !scan && <div className="att-step muted small"><Fingerprint size={16} /> This device has no fingerprint reader, so the check-in goes through without one. The owner sees that.</div>}
     </Modal>
   );
 }
@@ -341,66 +338,9 @@ function RdStep({ scan, onScan, needed }: { scan: RdCapture | null; onScan: (c: 
         <span>Finger read on <strong>{scan.model}</strong>{scan.quality ? <span className="muted small"> · quality {scan.quality}</span> : null}</span>
       ) : (
         <span>
-          <strong>{dev.model}</strong> is connected. {needed ? 'Place your finger on it to check in.' : 'You can confirm with it instead of a selfie.'}
+          <strong>{dev.model}</strong> is connected. {needed ? 'Place your finger on it to check in.' : 'You can confirm with it instead of this device’s own fingerprint.'}
           {' '}<button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void go()}>{busy ? <Loader2 size={14} className="spin" /> : <Fingerprint size={14} />} {busy ? 'Reading…' : 'Scan finger'}</button>
           {err && <span className="small" style={{ display: 'block', color: 'var(--danger)', marginTop: 4 }}>{err}</span>}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** Front camera preview; Take photo keeps a small JPEG (about 480 px wide). A phone that won't open its camera can pick a photo instead. */
-function SelfieCam({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const file = useRef<HTMLInputElement>(null);
-  const [err, setErr] = useState('');
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    if (value) return;
-    let stream: MediaStream | null = null;
-    (async () => {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser can’t open the camera.');
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 } }, audio: false });
-        if (video.current) { video.current.srcObject = stream; await video.current.play(); setOn(true); }
-      } catch (e) {
-        if ((e as DOMException).name === 'AbortError') return; // the preview restarted (e.g. Retake); not a problem
-        const n = (e as DOMException).name;
-        setErr(n === 'NotAllowedError' ? 'Camera is blocked. Allow the camera for this app in its settings, or take the photo with your camera and choose it below.'
-          : n === 'NotFoundError' || n === 'NotReadableError' ? 'No camera is available on this device. Choose a photo instead.'
-            : (e as Error).message || 'Couldn’t open the camera.');
-      }
-    })();
-    return () => { stream?.getTracks().forEach((t) => t.stop()); setOn(false); };
-  }, [value]);
-  /** Shrinks whatever the camera or the picker gives us to about 480 px wide and keeps it as a small JPEG. */
-  const shrink = (src: CanvasImageSource, w0: number, h0: number, mirror: boolean) => {
-    const w = 480; const h = Math.round((h0 / w0) * w);
-    const c = document.createElement('canvas'); c.width = w; c.height = h;
-    const ctx = c.getContext('2d')!;
-    if (mirror) { ctx.translate(w, 0); ctx.scale(-1, 1); }
-    ctx.drawImage(src, 0, 0, w, h);
-    setErr('');
-    onChange(c.toDataURL('image/jpeg', 0.72));
-  };
-  const take = () => { const v = video.current; if (v?.videoWidth) shrink(v, v.videoWidth, v.videoHeight, true); };
-  const pick = (f: File | undefined) => {
-    if (!f) return;
-    const img = new Image();
-    img.onload = () => { shrink(img, img.naturalWidth, img.naturalHeight, false); URL.revokeObjectURL(img.src); };
-    img.onerror = () => setErr('That file isn’t a photo. Please choose another.');
-    img.src = URL.createObjectURL(f);
-  };
-  return (
-    <div className="att-cam">
-      {value ? <img src={value} alt="Your selfie" /> : <video ref={video} playsInline muted aria-label="Camera preview" />}
-      {err && <div className="small" style={{ color: 'var(--danger)' }}>{err}</div>}
-      <input ref={file} type="file" accept="image/*" capture="user" hidden onChange={(e) => pick(e.target.files?.[0])} />
-      {value ? <button className="btn btn-secondary btn-sm" onClick={() => onChange('')}><RotateCcw size={14} /> Retake</button> : (
-        <span className="row" style={{ gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-          <button className="btn btn-primary btn-sm" disabled={!on} onClick={take}><Camera size={14} /> Take selfie</button>
-          <button className="btn btn-secondary btn-sm" onClick={() => file.current?.click()}><ImagePlus size={14} /> Choose a photo</button>
         </span>
       )}
     </div>

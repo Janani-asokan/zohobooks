@@ -31,16 +31,17 @@ export const afterCommit = (fn: () => Promise<unknown>) => { setTimeout(() => { 
 const canManage = (c: UserCtx) => allowed(c, 'attendance.manage');
 /**
  * What a check-in must prove in this shop. Attendance comes with every business, so this is the owner's choice in
- * Shifts & setup, not a purchased level: 'manual' asks for location only, 'face' adds a selfie, 'biometric' adds the
- * person's own fingerprint or face unlock. The thumb-scanner kiosk works whatever this says.
+ * Shifts & setup, not a purchased level: 'manual' asks for location only, 'biometric' adds the person's own
+ * fingerprint. The thumb-scanner kiosk works whatever this says.
  */
 const level = async (db: Db, shopId: string) =>
   String((await one(db, 'SELECT attendance_method FROM shops WHERE id = $1', [shopId]))?.attendance_method ?? 'manual');
 /**
- * 'thumb' means the shop punches on a fingerprint reader, so the finger is the proof and the check-in screen asks
- * for nothing else. Location is still recorded when the device offers it, as it is at every level.
+ * No level asks for a selfie any more: this is fingerprint attendance, and a photo of someone's face proved
+ * nothing a finger doesn't prove better. 'thumb' means the shop punches on a fingerprint reader, so the finger
+ * is the proof. Location is still recorded when the device offers it, as it is at every level.
  */
-const needs = (lvl: string) => ({ selfie: lvl === 'face' || lvl === 'biometric', biometric: lvl === 'biometric' });
+const needs = (lvl: string) => ({ selfie: false, biometric: lvl === 'biometric' });
 /** The shop punches on a fingerprint reader, so the finger is the proof and nothing else is demanded. */
 const thumbOnly = (lvl: string) => lvl === 'thumb';
 
@@ -338,7 +339,7 @@ attendanceRouter.put('/attendance/all-staff', T(async (db, req, c) => {
 
 attendanceRouter.put('/attendance/method', T(async (db, req, c) => {
   if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
-  const b = parse(z.object({ method: z.enum(['manual', 'face', 'biometric', 'thumb']) }), req.body);
+  const b = parse(z.object({ method: z.enum(['manual', 'biometric', 'thumb']) }), req.body);
   await db.query('UPDATE shops SET attendance_method = $2 WHERE id = $1', [c.shopId, b.method]);
   await audit(db, req, c.shopId, 'update', 'attendance_method', c.shopId, { method: b.method });
   return { level: b.method, needs: needs(b.method) };

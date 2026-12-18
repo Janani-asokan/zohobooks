@@ -51,16 +51,16 @@ beforeAll(async () => {
   await setLevel('biometric');
 });
 
-describe('fingerprint / face unlock check-in', () => {
+describe('fingerprint check-in', () => {
   const dev = phone();
   let sales: Awaited<ReturnType<typeof login>>;
   beforeAll(async () => { sales = await login('sales@shop.com', 'sales123'); });
 
-  it('asks for a selfie and the fingerprint at the top level', async () => {
+  it('asks for the fingerprint, and never for a selfie, at the top level', async () => {
     const me = (await sales.get('/api/shop/attendance/me')).body;
-    expect(me).toMatchObject({ level: 'biometric', needs: { selfie: true, biometric: true }, state: 'out', canManage: false, devices: [] });
-    expect((await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP })).body.error).toMatch(/selfie/);
-    expect((await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, selfie: SELFIE })).body.error).toMatch(/fingerprint/);
+    expect(me).toMatchObject({ level: 'biometric', needs: { selfie: false, biometric: true }, state: 'out', canManage: false, devices: [] });
+    // No level asks for a photo any more: this is fingerprint attendance, so the only thing missing is the finger.
+    expect((await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP })).body.error).toMatch(/fingerprint/);
   });
 
   it('sets up the phone: the key must be for our site and the person verified on the device', async () => {
@@ -114,7 +114,7 @@ describe('the owner’s register', () => {
     const owner = await login('owner@shop.com', 'owner123');
     const branches = (await owner.get('/api/shop/attendance/branches')).body;
     for (const b of branches) expect((await owner.put(`/api/shop/attendance/branches/${b.id}`).send({ ...SHOP, radiusM: 200 })).status).toBe(200);
-    await setLevel('face');
+    await setLevel('manual');
     const mgr = await login('manager@shop.com', 'manager123');
     const far = await mgr.post('/api/shop/attendance/mark').send({ kind: 'in', ...FAR, accuracy: 20, selfie: SELFIE });
     expect(far.status, JSON.stringify(far.body)).toBe(200);
@@ -141,7 +141,7 @@ describe('the owner’s register', () => {
     expect(mp).toMatchObject({ daysPresent: 1, noBiometricMarks: 1 });
   });
 
-  it('at the location level no selfie is needed', async () => {
+  it('at the location level nothing but the location is needed', async () => {
     await setLevel('manual');
     const acc = await login('accountant@shop.com', 'accountant123').catch(() => null);
     if (!acc) return;

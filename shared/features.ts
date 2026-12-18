@@ -115,15 +115,14 @@ export const FEATURES: FeatureDef[] = [
   },
   {
     key: 'attendance', name: 'Staff attendance', group: 'Staff',
-    summary: 'Staff check in and out on their own phone or laptop: location, a selfie, and their fingerprint or face unlock.',
-    includes: ['Check in / out with location (and distance from the shop)', 'Selfie at every check-in', 'Fingerprint or face unlock of their own phone or laptop', 'Who is in today, and a monthly report with hours', 'Shifts, late arrival and payable hours', 'Leave requests and approvals, holidays, regularization'],
+    summary: 'Staff punch in and out on a fingerprint scanner at the shop, or with their own phone’s fingerprint and location.',
+    includes: ['Fingerprint scanner at the shop (Mantra MFS100)', 'Check in / out with location (and distance from the shop)', 'Fingerprint of their own phone or laptop', 'Who is in today, and a monthly report with hours', 'Shifts, late arrival and payable hours', 'Leave requests and approvals, holidays, regularization'],
     levels: [
       { key: 'manual', name: 'Location check-in', description: 'Staff tap Check in; where they were is recorded. The owner can also mark by hand.' },
-      { key: 'face', name: 'Selfie + location', description: 'Each check-in also takes a selfie.' },
-      { key: 'biometric', name: 'Fingerprint / face unlock + selfie', description: 'Staff confirm with their own phone’s or laptop’s fingerprint or face unlock. No machine to buy.' },
+      { key: 'biometric', name: 'Fingerprint check-in', description: 'Staff punch on the shop’s fingerprint scanner, or confirm with their own phone’s fingerprint.' },
     ],
     available: true, api: [/^\/attendance(\/|$)/], pages: [/^\/app\/attendance(\/|$)/],
-    defaultMonthly: { manual: 99, face: 199, biometric: 299 },
+    defaultMonthly: { manual: 99, biometric: 299 },
   },
   {
     key: 'hr', name: 'HR & people', group: 'Staff',

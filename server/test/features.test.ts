@@ -211,7 +211,7 @@ describe('core features every shop gets', () => {
     expect(me.body.level).toBe('manual');
     const set = await basic.put('/api/shop/attendance/method').send({ method: 'biometric' });
     expect(set.status).toBe(200);
-    expect(set.body.needs).toEqual({ selfie: true, biometric: true }); // every method is reachable without paying
+    expect(set.body.needs).toEqual({ selfie: false, biometric: true }); // every method is reachable without paying
     await basic.put('/api/shop/attendance/method').send({ method: 'manual' });
   });
 

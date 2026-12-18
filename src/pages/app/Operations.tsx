@@ -25,7 +25,7 @@ export default function Operations() {
   const manage = me.can('attendance.manage');
   const sections: Array<{ title: string; services: Service[] }> = [
     { title: 'People', services: [
-      { title: 'Check in / out', text: 'Punch in and out with location, selfie or fingerprint.', to: '/app/attendance', icon: Fingerprint, tone: T.green },
+      { title: 'Check in / out', text: 'Punch in and out on the fingerprint scanner, or with location.', to: '/app/attendance', icon: Fingerprint, tone: T.green },
       { title: 'Attendance summary', text: 'First in, last out, hours, payable days, late and absent days.', to: '/app/attendance?tab=summary', icon: CalendarCheck2, tone: T.blue },
       { title: 'Leave tracker', text: 'Apply for leave, see your balance, approve your team’s requests.', to: '/app/attendance?tab=leave', icon: Plane, tone: T.violet },
       { title: 'Holidays', text: 'The shop’s holiday list for the year.', to: '/app/attendance?tab=holidays', icon: CalendarDays, tone: T.teal },
