@@ -1,6 +1,5 @@
-import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { app, freshDb, login } from './helpers';
+import { freshDb, login } from './helpers';
 import { query, tx } from '../src/db';
 import { config } from '../src/config';
 import { assignInvoiceNo, financialYear, invoiceData, invoiceHtml, invoicingReady, nextInvoiceNo } from '../src/services/licenseInvoice';
@@ -133,6 +132,19 @@ describe('The invoice itself', () => {
     expect(html).toMatch(/CL\/\d\d-\d\d\/\d{4}/);
     // Self-contained: nothing to fetch, nothing to run.
     expect(html).not.toMatch(/<script|src=["']http/i);
+  });
+
+  it('breaks our address where the environment value says to', async () => {
+    withSeller();
+    (config as any).seller = { ...SELLER, address: 'Technopark Phase I\\nThiruvananthapuram 695581' };
+    const sid = await shopId();
+    const { id } = await paidRow();
+    await tx((db) => assignInvoiceNo(db, id));
+    const html = invoiceHtml((await invoiceData(sid, id))!);
+    // A literal backslash-n, which is all an .env file can carry, becomes a line break and not stray text.
+    expect(html).toContain('Technopark Phase I<br>Thiruvananthapuram 695581');
+    expect(html).not.toContain('\\n');
+    withSeller();
   });
 
   it('escapes a business name that looks like markup', async () => {

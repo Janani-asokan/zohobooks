@@ -118,8 +118,11 @@ export async function invoiceData(shopId: string, paymentId: string): Promise<In
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const rs = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const day = (d: Date) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-/** Addresses are stored as typed, over several lines. */
-const lines = (s: string) => esc(s).split(/\r?\n/).filter(Boolean).join('<br>');
+/**
+ * Addresses run over several lines. A shop types real line breaks, but ours comes from an environment variable,
+ * which cannot hold one -- so a literal \n in the value breaks the line too.
+ */
+const lines = (s: string) => esc(s).split(/\r?\n|\\n/).map((l) => l.trim()).filter(Boolean).join('<br>');
 
 /** The invoice as one self-contained page -- no scripts, no external files, so it renders offline. */
 export function invoiceHtml(d: InvoiceData): string {
