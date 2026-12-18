@@ -49,24 +49,43 @@ namespace Corpus360.Bridge
     {
         /* ---------- finding it ---------- */
 
-        /**
-         * Where Mantra's installer leaves MANTRA.MFS100.dll. Ours is looked at first so a shop can be sent a fixed
-         * build by support without touching the installed driver.
-         */
-        static readonly string[] Folders = new string[]
+        const string AssemblyFile = "MANTRA.MFS100.dll";
+
+        /** The folders under a Program Files that Mantra's installer is known to use. */
+        static readonly string[] Tails = new string[]
         {
-            null, // next to this program
-            @"C:\Program Files\Mantra\MFS100\Driver\MFS100Test",
-            @"C:\Program Files (x86)\Mantra\MFS100\Driver\MFS100Test",
-            @"C:\Program Files\Mantra\MFS100\Driver",
-            @"C:\Program Files (x86)\Mantra\MFS100\Driver",
-            @"C:\Program Files\Mantra\MFS100",
-            @"C:\Program Files (x86)\Mantra\MFS100",
-            @"C:\Program Files\Mantra\MFS100 Client Service",
-            @"C:\Program Files (x86)\Mantra\MFS100 Client Service",
+            @"Mantra\MFS100\Driver\MFS100Test",
+            @"Mantra\MFS100\Driver",
+            @"Mantra\MFS100",
+            @"Mantra\MFS100 Client Service",
         };
 
-        const string AssemblyFile = "MANTRA.MFS100.dll";
+        /**
+         * Everywhere MANTRA.MFS100.dll might be, best first. Ours is looked at first so support can hand a shop a
+         * fixed build without touching the installed driver.
+         *
+         * The Program Files folders are read from Windows rather than written out as C:\Program Files. This is a
+         * 32-bit process, so its own %ProgramFiles% is the (x86) one and %ProgramW6432% is the plain one; a shop
+         * with Windows on another drive, or a non-English install, has neither at the path we would have guessed.
+         */
+        static IEnumerable<string> Candidates()
+        {
+            string here = null;
+            try { here = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location); }
+            catch (Exception) { }
+            if (!string.IsNullOrEmpty(here)) yield return here;
+
+            List<string> roots = new List<string>();
+            foreach (string var in new string[] { "ProgramFiles(x86)", "ProgramW6432", "ProgramFiles" })
+            {
+                string v = null;
+                try { v = Environment.GetEnvironmentVariable(var); } catch (Exception) { }
+                if (!string.IsNullOrEmpty(v) && !roots.Contains(v)) roots.Add(v);
+            }
+            foreach (string root in roots)
+                foreach (string tail in Tails)
+                    yield return Path.Combine(root, tail);
+        }
 
         /**
          * The managed dll P/Invokes native ones (MFS100Dll.dll, iengine_ansi_iso.dll) that sit beside it, so that
@@ -80,14 +99,8 @@ namespace Corpus360.Bridge
         /** The folder holding the SDK, or null when it is not installed. */
         public static string Locate()
         {
-            foreach (string folder in Folders)
+            foreach (string dir in Candidates())
             {
-                string dir = folder;
-                if (dir == null)
-                {
-                    try { dir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location); }
-                    catch (Exception) { continue; }
-                }
                 if (string.IsNullOrEmpty(dir)) continue;
                 try { if (File.Exists(Path.Combine(dir, AssemblyFile))) return dir; }
                 catch (Exception) { /* an unreadable path is simply not the one */ }

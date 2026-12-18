@@ -69,6 +69,36 @@ jobs:
             if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force }
           }
 
+      # The step above only proves it copes with nothing installed. This proves the other half: that it actually
+      # goes looking, finds the SDK where Mantra leaves it, and says something useful when what it finds is not
+      # loadable. A file that is not a real assembly is the honest stand-in -- a runner has no MFS100, and faking
+      # a scan to colour this step green would make the build lie about the one thing that matters.
+      - name: Check it finds a planted SDK and reports a bad one honestly
+        shell: pwsh
+        working-directory: bridge/windows
+        run: |
+          $exe = "build\Corpus360Bridge.exe"
+          Set-Content -Path "build\MANTRA.MFS100.dll" -Value "not a real assembly" -Encoding ascii
+          $p = Start-Process -FilePath $exe -ArgumentList "--console" -PassThru -WindowStyle Hidden
+          try {
+            $info = $null
+            foreach ($i in 1..20) {
+              Start-Sleep -Milliseconds 500
+              try { $info = Invoke-RestMethod -Uri "http://127.0.0.1:8004/mfs100/info" -TimeoutSec 3; break } catch { }
+            }
+            if (-not $info) { throw "the bridge never answered" }
+            Write-Host ("DriverInstalled={0} DeviceReady={1}" -f $info.DriverInstalled, $info.DeviceReady)
+            Write-Host ("reason given: " + $info.ErrorDescription)
+            if ($info.DriverInstalled -ne $true) { throw "did not find the SDK sitting next to its own exe" }
+            if ($info.DeviceReady -ne $false)    { throw "claimed a working reader from a junk file" }
+            if ($info.ErrorDescription -notmatch "could not be loaded") {
+              throw ("expected a load failure explained in words, got: " + $info.ErrorDescription)
+            }
+          } finally {
+            if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+            Remove-Item "build\MANTRA.MFS100.dll" -Force -ErrorAction SilentlyContinue
+          }
+
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
         shell: cmd

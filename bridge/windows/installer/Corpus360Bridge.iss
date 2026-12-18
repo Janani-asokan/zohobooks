@@ -86,27 +86,45 @@ Filename: "{sys}\sc.exe"; Parameters: "delete {#ServiceName}"; Flags: runhidden 
 const
   ServiceNameStr = '{#ServiceName}';
 
-{ Where Mantra's installer leaves the managed SDK. Kept in step with the list in MantraSdk.cs. }
+{
+  Where Mantra's installer leaves the managed SDK. Kept in step with the list in MantraSdk.cs.
+
+  Both Program Files folders are searched by hand. This installer runs 32-bit, because the MFS100 libraries are,
+  and in 32-bit mode Inno resolves {commonpf} and {commonpf32} to the SAME "Program Files (x86)" folder -- so a
+  driver sitting in the plain "Program Files", which is where Mantra's own installer often puts it, would be
+  missed and the shop sent off to download something they already have. {commonpf64} only exists on 64-bit
+  Windows, hence the IsWin64 guard.
+}
 function MantraDriverPresent(): Boolean;
 var
-  I: Integer;
-  Dirs: array[0..7] of String;
+  I, J: Integer;
+  Roots: array[0..1] of String;
+  Tails: array[0..3] of String;
+  RootCount: Integer;
 begin
-  Dirs[0] := ExpandConstant('{commonpf}\Mantra\MFS100\Driver\MFS100Test');
-  Dirs[1] := ExpandConstant('{commonpf32}\Mantra\MFS100\Driver\MFS100Test');
-  Dirs[2] := ExpandConstant('{commonpf}\Mantra\MFS100\Driver');
-  Dirs[3] := ExpandConstant('{commonpf32}\Mantra\MFS100\Driver');
-  Dirs[4] := ExpandConstant('{commonpf}\Mantra\MFS100');
-  Dirs[5] := ExpandConstant('{commonpf32}\Mantra\MFS100');
-  Dirs[6] := ExpandConstant('{commonpf}\Mantra\MFS100 Client Service');
-  Dirs[7] := ExpandConstant('{commonpf32}\Mantra\MFS100 Client Service');
+  Roots[0] := ExpandConstant('{commonpf32}');
+  RootCount := 1;
+  if IsWin64 then
+  begin
+    Roots[1] := ExpandConstant('{commonpf64}');
+    RootCount := 2;
+  end;
+
+  Tails[0] := '\Mantra\MFS100\Driver\MFS100Test';
+  Tails[1] := '\Mantra\MFS100\Driver';
+  Tails[2] := '\Mantra\MFS100';
+  Tails[3] := '\Mantra\MFS100 Client Service';
+
   Result := False;
-  for I := 0 to 7 do
-    if FileExists(Dirs[I] + '\MANTRA.MFS100.dll') then
-    begin
-      Result := True;
-      Exit;
-    end;
+  for I := 0 to RootCount - 1 do
+    for J := 0 to 3 do
+      if FileExists(Roots[I] + Tails[J] + '\MANTRA.MFS100.dll') then
+      begin
+        Log('Mantra SDK found at ' + Roots[I] + Tails[J]);
+        Result := True;
+        Exit;
+      end;
+  Log('No Mantra SDK in either Program Files folder.');
 end;
 
 { An older bridge may be running and holding the exe open, so it goes before anything is copied over it. }
