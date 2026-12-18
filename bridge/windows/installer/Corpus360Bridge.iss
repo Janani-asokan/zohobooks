@@ -86,15 +86,16 @@ Filename: "{sys}\sc.exe"; Parameters: "delete {#ServiceName}"; Flags: runhidden 
 const
   ServiceNameStr = '{#ServiceName}';
 
-{
-  Where Mantra's installer leaves the managed SDK. Kept in step with the list in MantraSdk.cs.
-
-  Both Program Files folders are searched by hand. This installer runs 32-bit, because the MFS100 libraries are,
-  and in 32-bit mode Inno resolves {commonpf} and {commonpf32} to the SAME "Program Files (x86)" folder -- so a
-  driver sitting in the plain "Program Files", which is where Mantra's own installer often puts it, would be
-  missed and the shop sent off to download something they already have. {commonpf64} only exists on 64-bit
-  Windows, hence the IsWin64 guard.
-}
+// Where Mantra's installer leaves the managed SDK. Kept in step with the list in MantraSdk.cs.
+//
+// Both Program Files folders are searched by hand. This installer runs 32-bit, because the MFS100 libraries
+// are, and in 32-bit mode Inno resolves commonpf and commonpf32 to the SAME "Program Files (x86)" folder -- so
+// a driver sitting in the plain "Program Files", which is where Mantra's own installer often puts it, would be
+// missed and the shop sent off to download something they already have. commonpf64 only exists on 64-bit
+// Windows, hence the IsWin64 guard.
+//
+// These are // comments on purpose: Pascal's brace comments do not nest, so a constant written in braces inside
+// one ends it early -- which is exactly what broke this script once already.
 function MantraDriverPresent(): Boolean;
 var
   I, J: Integer;
