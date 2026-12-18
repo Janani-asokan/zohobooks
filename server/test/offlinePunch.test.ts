@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { app, freshDb, login } from './helpers';
 import { query } from '../src/db';
@@ -14,6 +14,18 @@ const kiosk = (key: string) => ({
   post: (u: string, b: object) => request(app).post(`/api/kiosk${u}`).set('X-Kiosk-Key', key).set('X-Requested-With', 'ledgerly').send(b),
 });
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+/**
+ * An attendance day is an IST day, and IST midnight falls at 18:30 UTC. A test that says "five hours ago" and
+ * "one hour ago" therefore straddles two attendance days whenever the suite happens to run between 18:30 and
+ * 23:30 UTC -- which made these tests pass all morning and fail every evening, including on CI. Pinning the
+ * clock to the middle of an IST day takes the time of the run out of it; what the tests check is unchanged.
+ */
+const MIDDAY_IST = () => {
+  const n = new Date();
+  return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate(), 12, 0, 0));
+};
+const holdClock = () => { beforeAll(() => { vi.setSystemTime(MIDDAY_IST()); }); afterAll(() => { vi.useRealTimers(); }); };
 
 beforeAll(async () => {
   await freshDb();
@@ -66,6 +78,7 @@ describe('working out when a held punch happened', () => {
 });
 
 describe('a staff member’s phone sends the punches it was holding', () => {
+  holdClock();
   it('counts the punch for the day it was made on, flags it, and never saves it twice', async () => {
     const sales = await login('sales@shop.com', 'sales123');
     const madeAt = ago(3 * 60 * 60_000);
@@ -130,6 +143,7 @@ describe('a staff member’s phone sends the punches it was holding', () => {
 });
 
 describe('the shop tablet sends the punches it was holding', () => {
+  holdClock();
   let key = '';
   let salesId = '';
   beforeAll(async () => {
