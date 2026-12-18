@@ -17,7 +17,7 @@ import { EMAIL_RE } from '../../../shared/gst';
 import { isStrongPassword, PASSWORD_RULE } from '../../../shared/permissions';
 import { platformSupportRouter } from './platformSupport';
 import { platformLogsRouter } from './platformLogs';
-import { appsInfo, setAndroid } from '../services/appDownloads';
+import { appsInfo, setAndroid, setBridge } from '../services/appDownloads';
 import { waDigits } from '../../../shared/support';
 import {
   PAY_VALUES, fetchWaNumbers, fetchWaTemplates, msg91Ready, sendWaTemplate, waSettings, widgetRetryOtp, widgetSendOtp,
@@ -494,6 +494,17 @@ platformRouter.put('/app-downloads/android', h(async (req, res) => {
   }), req.body);
   const r = await setAndroid(req.ctx?.kind === 'super' ? req.ctx.id : null, b);
   await tx((db) => audit(db, req, null, 'update', 'app_download', 'android', { version: r.android.apk?.version ?? '', playUrl: r.android.playUrl, removed: !!b.removeFile }));
+  res.json(r);
+}));
+
+/** The Windows fingerprint bridge installer, built by CI (Actions -> Fingerprint bridge -> Artifacts). */
+platformRouter.put('/app-downloads/bridge', h(async (req, res) => {
+  const b = parse(z.object({
+    fileBase64: z.string().max(60_000_000).optional(), fileName: z.string().trim().max(120).optional(),
+    version: z.string().trim().max(20).optional(), removeFile: z.boolean().optional(),
+  }), req.body);
+  const r = await setBridge(req.ctx?.kind === 'super' ? req.ctx.id : null, b);
+  await tx((db) => audit(db, req, null, 'update', 'app_download', 'bridge', { version: r.bridge?.version ?? '', removed: !!b.removeFile }));
   res.json(r);
 }));
 

@@ -108,3 +108,10 @@ html.native-ios input, html.native-ios textarea, html.native-ios select { font-s
   /* Short number fields (qty, rate, discount) sit two to a row in a card. */
   table.as-cards td:has(input[type=number]):not(:has(textarea, select, .item-picker, .combo)) { flex: 1 1 calc(50% - 6px); }
 }
+
+/* The scanner setup panel at the top of Attendance → Thumb scanner. */
+.scanner-setup .ss-ok   { color: var(--green, #16a34a); }
+.scanner-setup .ss-warn { color: var(--amber, #d97706); }
+.scanner-setup .ss-bad  { color: var(--red, #dc2626); }
+.scanner-setup p.ss-ok,
+.scanner-setup p.ss-bad { display: flex; align-items: center; gap: 6px; }

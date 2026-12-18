@@ -7,6 +7,7 @@ import { useToast } from '@/context/ToastContext';
 import { Badge, EmptyState, Field, Modal, Toggle } from '@/components/ui';
 import { PUBLIC_ORIGIN } from '@/lib/platform';
 import { mantraDriver, type ScanHit } from '@/lib/thumbScanner';
+import ScannerSetup from '@/components/ScannerSetup';
 
 type Kiosk = { id: string; label: string; branch: string | null; createdAt: string; lastSeenAt: string | null };
 type Thumb = { id: string; userId: string; name: string; scannerId: string; finger: string; hasTemplate: boolean };
@@ -62,7 +63,17 @@ function ScanStep({ who, onScan }: { who: string; onScan: (hit: ScanHit) => void
 }
 
 export function ThumbScanner({ canManage }: { canManage: boolean }) {
-  return canManage ? <ScannerAdmin /> : <MyFinger />;
+  return (
+    <>
+      {/*
+        Everything below needs a working scanner, so the state of the scanner comes first: it looks by itself,
+        says which single thing is missing, and moves on when that is fixed. Shown to everyone, because the
+        person registering their own finger is as stuck as the owner when the reader is unplugged.
+      */}
+      <ScannerSetup />
+      {canManage ? <ScannerAdmin /> : <MyFinger />}
+    </>
+  );
 }
 
 /** Register my own finger: the one thing every signed-in person can do here, whatever their role. */

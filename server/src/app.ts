@@ -14,7 +14,7 @@ import { kioskRouter } from './routes/kiosk';
 import { publicRouter } from './routes/public';
 import { idempotency } from './idempotency';
 import { smsRouter } from './routes/shop/sms';
-import { ANDROID_PATH, androidFile } from './services/appDownloads';
+import { ANDROID_PATH, androidFile, BRIDGE_PATH, bridgeFile } from './services/appDownloads';
 import { catalogRouter } from './routes/shop/catalog';
 import { labelsRouter } from './routes/shop/labels';
 import { appDevicesRouter } from './routes/shop/appDevices';
@@ -162,6 +162,20 @@ export function createApp() {
       if (req.headers['if-none-match'] === `"${f.sha256}"`) { res.status(304).end(); return; }
       res.setHeader('Content-Type', 'application/vnd.android.package-archive');
       res.setHeader('Content-Disposition', `attachment; filename="CorpusLite-${f.version || 'app'}.apk"`);
+      res.setHeader('ETag', `"${f.sha256}"`); res.setHeader('Cache-Control', 'no-cache');
+      res.send(f.file);
+    } catch (e) { next(e); }
+  });
+
+  // The Windows fingerprint bridge, built by CI and uploaded by the super admin. Kept in the database for the
+  // same reason as the app: it has to survive every server update, and it is built on a machine we don't own.
+  app.get(BRIDGE_PATH, async (req, res, next) => {
+    try {
+      const f = await bridgeFile();
+      if (!f) { res.status(404).type('text/plain').send('The fingerprint setup isn’t available for download yet.'); return; }
+      if (req.headers['if-none-match'] === `"${f.sha256}"`) { res.status(304).end(); return; }
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', 'attachment; filename="Corpus360-Fingerprint-Setup.exe"');
       res.setHeader('ETag', `"${f.sha256}"`); res.setHeader('Cache-Control', 'no-cache');
       res.send(f.file);
     } catch (e) { next(e); }
