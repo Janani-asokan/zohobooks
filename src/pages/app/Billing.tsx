@@ -13,11 +13,13 @@ import { daysUntil } from '@/lib/fy';
 import { LicenseCard, PlanLicenseCard } from '@/components/LicenseCard';
 import { LicenseIncludes, licenseOf } from '@/components/LicenseWelcome';
 import '@/styles/license.css';
+import { licenseTax } from '../../../shared/licenseTax';
 
 interface BillingInfo {
   planId: string; planName: string; licenseStart: string; licenseEnd: string; onlinePayments: boolean;
+  gstRate: number; placeOfSupply: string;
   plans: Array<{ id: string; name: string; pricePerYear: number; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null }>;
-  payments: Array<{ id: string; amount: number; years: number; planId: string; method: string; status: string; paidAt: string | null; createdAt: string }>;
+  payments: Array<{ id: string; amount: number; tax: number; years: number; planId: string; method: string; status: string; paidAt: string | null; createdAt: string }>;
 }
 
 /** What Cashfree's own checkout script puts on the page. */
@@ -58,6 +60,8 @@ export default function Billing() {
   const [busy, setBusy] = useState(false);
   const days = daysUntil(me.shop.licenseEnd);
   const chosen = data?.plans.find((p) => p.id === (planId || (data.planId === 'trial' ? 'standard' : data.planId)));
+  /** What the shop will actually be charged: the plan price plus the GST our prices exclude. */
+  const quote = chosen ? licenseTax(chosen.pricePerYear * years, data?.placeOfSupply ?? '') : null;
 
   /**
    * Asks our server whether Cashfree says the order is paid. The browser is never believed about money: it only
@@ -165,8 +169,19 @@ export default function Billing() {
               <div className="row" style={{ gap: 10, marginTop: 22 }}>
                 <span className="small muted">Term</span>
                 <div className="segmented">{[1, 2, 3].map((y) => <button key={y} className={years === y ? 'active' : ''} onClick={() => setYears(y)}>{y} year{y > 1 ? 's' : ''}</button>)}</div>
-                <strong style={{ marginLeft: 'auto', fontSize: 16 }}>{chosen ? money(chosen.pricePerYear * years) : '—'}</strong>
+                <strong style={{ marginLeft: 'auto', fontSize: 16 }}>{quote ? money(quote.total) : '—'}</strong>
               </div>
+              {quote && (
+                /* Our prices exclude GST, so the tax is spelled out here rather than appearing only at the gateway. */
+                <div className="lic-quote small muted">
+                  <div className="row"><span>{chosen?.name} · {years} year{years > 1 ? 's' : ''}</span><span style={{ marginLeft: 'auto' }}>{money(quote.base)}</span></div>
+                  {quote.interState
+                    ? <div className="row"><span>IGST 18%</span><span style={{ marginLeft: 'auto' }}>{money(quote.igst)}</span></div>
+                    : <><div className="row"><span>CGST 9%</span><span style={{ marginLeft: 'auto' }}>{money(quote.cgst)}</span></div>
+                       <div className="row"><span>SGST 9%</span><span style={{ marginLeft: 'auto' }}>{money(quote.sgst)}</span></div></>}
+                  <div className="row strong" style={{ color: 'var(--text)' }}><span>Total payable</span><span style={{ marginLeft: 'auto' }}>{money(quote.total)}</span></div>
+                </div>
+              )}
             </div>
             <div className="card-footer" style={{ justifyContent: 'space-between' }}>
               {data?.onlinePayments ? (
@@ -181,7 +196,7 @@ export default function Billing() {
             <table className="table">
               <thead><tr><th>Date</th><th>Plan</th><th>Method</th><th>Status</th><th className="num">Amount</th></tr></thead>
               <tbody>
-                {(data?.payments ?? []).map((p) => <tr key={p.id}><td>{fmtDate(p.paidAt ?? p.createdAt)}</td><td>{data?.plans.find((x) => x.id === p.planId)?.name ?? p.planId} · {p.years}y</td><td>{p.method === 'manual' ? 'Recorded by provider' : 'Online'}</td><td><Badge tone={p.status === 'paid' ? 'green' : 'amber'}>{p.status}</Badge></td><td className="num strong">{money(p.amount)}</td></tr>)}
+                {(data?.payments ?? []).map((p) => <tr key={p.id}><td>{fmtDate(p.paidAt ?? p.createdAt)}</td><td>{data?.plans.find((x) => x.id === p.planId)?.name ?? p.planId} · {p.years}y</td><td>{p.method === 'manual' ? 'Recorded by provider' : 'Online'}</td><td><Badge tone={p.status === 'paid' ? 'green' : 'amber'}>{p.status}</Badge></td><td className="num strong">{money(p.amount + p.tax)}{p.tax > 0 && <div className="muted small" style={{ fontWeight: 400 }}>incl. GST {money(p.tax)}</div>}</td></tr>)}
                 {data?.payments.length === 0 && <tr><td colSpan={5} className="muted" style={{ textAlign: 'center', padding: 20 }}>No payments yet.</td></tr>}
               </tbody>
             </table>

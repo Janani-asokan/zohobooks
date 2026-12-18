@@ -14,6 +14,7 @@ import { getOrg, planLimits, requireRow } from '../../services/common';
 import { cashfreeEnabled, createOrder, fetchOrder } from '../../integrations/cashfree';
 import { extendLicense } from '../platform';
 import { EMAIL_RE, GSTIN_RE, gstinMatchesState } from '../../../../shared/gst';
+import { licenseTax, LICENSE_GST_RATE } from '../../../../shared/licenseTax';
 import { isStrongPassword, PASSWORD_RULE, STAFF_ROLES } from '../../../../shared/permissions';
 import { BARCODE_FIELDS, COLUMN_LABEL_KEYS, INVOICE_FIELDS, LOGO_SHAPES, LABEL_SIZES, MANDATORY_INVOICE_FIELDS, MAX_BARCODE_FIELDS, withPrintDefaults } from '../../../../shared/printSettings';
 import { layoutProblems } from '../../../../shared/labelLayout';
@@ -435,14 +436,18 @@ billingRouter.get(
     const [shop] = await query('SELECT s.*, p.name AS plan_name FROM shops s JOIN plans p ON p.id = s.plan_id WHERE s.id = $1', [c.shopId]);
     const plans = await query("SELECT * FROM plans WHERE id <> 'trial' ORDER BY sort");
     const payments = await query('SELECT * FROM subscription_payments WHERE shop_id = $1 ORDER BY created_at DESC LIMIT 20', [c.shopId]);
+    const [org] = await query('SELECT state FROM organizations WHERE shop_id = $1', [c.shopId]);
     return {
       planId: shop.plan_id,
       planName: shop.plan_name,
       licenseStart: shop.license_start,
       licenseEnd: shop.license_end,
       onlinePayments: cashfreeEnabled(),
+      // Our prices exclude GST, so the screen has to show the tax before asking anyone to pay it.
+      gstRate: LICENSE_GST_RATE,
+      placeOfSupply: String(org?.state ?? ''),
       plans: plans.map((p) => ({ id: p.id, name: p.name, pricePerYear: Number(p.price_per_year), maxUsers: p.max_users, maxBranches: p.max_branches, maxInvoicesPerMonth: p.max_invoices_per_month })),
-      payments: payments.map((p) => ({ id: p.id, amount: Number(p.amount), years: p.years, planId: p.plan_id, method: p.method, status: p.status, paidAt: p.paid_at, createdAt: p.created_at })),
+      payments: payments.map((p) => ({ id: p.id, amount: Number(p.amount), tax: Number(p.tax_amount ?? 0), years: p.years, planId: p.plan_id, method: p.method, status: p.status, paidAt: p.paid_at, createdAt: p.created_at })),
     };
   }),
 );
@@ -454,18 +459,20 @@ billingRouter.post(
     const b = parse(z.object({ planId: z.string(), years: z.number().int().min(1).max(3) }), req.body);
     const [plan] = await query("SELECT * FROM plans WHERE id = $1 AND id <> 'trial'", [b.planId]);
     if (!plan) throw badRequest('Choose a paid plan');
-    const amount = Number(plan.price_per_year) * b.years;
+    // Our prices are exclusive of GST, as every published policy says, so the tax goes on top of the plan price.
+    const [org] = await query('SELECT state FROM organizations WHERE shop_id = $1', [c.shopId]);
+    const tax = licenseTax(Number(plan.price_per_year) * b.years, String(org?.state ?? ''));
     // Our own id, written to our own row before the customer ever reaches the payment page, so a payment can
     // always be traced back to what it was for -- even if the browser never comes back.
     const orderId = `lic_${c.shopId.slice(0, 8)}_${Date.now()}`;
     const [shop] = await query('SELECT name, phone FROM shops WHERE id = $1', [c.shopId]);
     await query(
-      "INSERT INTO subscription_payments (shop_id, plan_id, years, amount, method, status, gateway_order_id) VALUES ($1,$2,$3,$4,'cashfree','created',$5)",
-      [c.shopId, b.planId, b.years, amount, orderId],
+      "INSERT INTO subscription_payments (shop_id, plan_id, years, amount, tax_amount, place_of_supply, method, status, gateway_order_id) VALUES ($1,$2,$3,$4,$5,$6,'cashfree','created',$7)",
+      [c.shopId, b.planId, b.years, tax.base, tax.total - tax.base, tax.placeOfSupply, orderId],
     );
     const order = await createOrder({
       orderId,
-      amountRupees: amount,
+      amountRupees: tax.total,
       customerId: c.shopId,
       customerName: String(shop?.name ?? 'Corpus360 customer'),
       customerEmail: c.email,
@@ -473,7 +480,7 @@ billingRouter.post(
       returnUrl: `${config.appUrl.replace(/\/$/, '')}/app/billing?order={order_id}`,
       note: `${plan.name} · ${b.years} year${b.years > 1 ? 's' : ''}`,
     });
-    return { ...order, name: 'Corpus360', description: `${plan.name} · ${b.years} year${b.years > 1 ? 's' : ''}` };
+    return { ...order, tax, name: 'Corpus360', description: `${plan.name} · ${b.years} year${b.years > 1 ? 's' : ''}` };
   }),
 );
 

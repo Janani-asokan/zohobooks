@@ -87,8 +87,39 @@ describe('Cashfree: starting a payment', () => {
     expect(calls[0].url).toContain('sandbox.cashfree.com/pg/orders');
     expect(calls[0].headers['x-client-secret']).toBe(KEYS.secretKey);
     expect(calls[0].headers['x-api-version']).toBe('2023-08-01');
-    expect(calls[0].body.order_amount).toBe(Number(row.amount));
+    // Our prices exclude GST, so Cashfree is asked to collect the price plus the tax, not the bare price.
+    expect(calls[0].body.order_amount).toBe(Number(row.amount) + Number(row.tax_amount));
     expect(calls[0].body.order_currency).toBe('INR');
+  });
+
+  it('charges the plan price plus the GST our prices exclude, and records the split', async () => {
+    withKeys();
+    await query("UPDATE organizations SET state = 'Kerala' WHERE shop_id = (SELECT shop_id FROM users WHERE email = 'owner@shop.com')");
+    const { orderId, calls } = await startOrder(1);
+    const row = await rowFor(orderId);
+    const price = Number((await query("SELECT price_per_year FROM plans WHERE id = 'standard'"))[0].price_per_year);
+
+    // The price is stored untaxed and the tax beside it, so the tax invoice can show both.
+    expect(Number(row.amount)).toBe(price);
+    expect(Number(row.tax_amount)).toBeCloseTo(price * 0.18, 2);
+    expect(row.place_of_supply).toBe('32');
+
+    // Cashfree collects the two together.
+    expect(calls[0].body.order_amount).toBeCloseTo(price * 1.18, 2);
+  });
+
+  it('charges the same total to a shop in another state, as IGST', async () => {
+    withKeys();
+    await query("UPDATE organizations SET state = 'Tamil Nadu' WHERE shop_id = (SELECT shop_id FROM users WHERE email = 'owner@shop.com')");
+    const { orderId, calls, res } = await startOrder(1);
+    const row = await rowFor(orderId);
+    const price = Number((await query("SELECT price_per_year FROM plans WHERE id = 'standard'"))[0].price_per_year);
+    expect(row.place_of_supply).toBe('33');
+    expect(calls[0].body.order_amount).toBeCloseTo(price * 1.18, 2);
+    // The browser is told how it breaks up so the screen can show it before anyone pays.
+    expect(res.body.tax).toMatchObject({ interState: true, cgst: 0, sgst: 0 });
+    expect(res.body.tax.igst).toBeCloseTo(price * 0.18, 2);
+    await query("UPDATE organizations SET state = 'Kerala' WHERE shop_id = (SELECT shop_id FROM users WHERE email = 'owner@shop.com')");
   });
 
   it('refuses the trial as something to pay for', async () => {
