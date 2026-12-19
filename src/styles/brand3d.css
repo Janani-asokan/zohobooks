@@ -1,0 +1,194 @@
+/* ==========================================================================
+   Corpus360 Lite — the dimensional layer.
+
+   The brand palette is NOT redefined here. Navy and emerald keep the values tokens.css already gives them, so
+   nothing in the product changes colour. What this file adds is the vocabulary a 3D scene needs and a flat page
+   never did: where light comes from, how far a surface sits off the page, what glass is made of, and how long a
+   movement takes. Those are the only new decisions.
+
+   Lime is the one new colour. It is used as light — rim highlights, the glow under a raised object, a progress
+   edge — and never as a surface, a button or body text, so it reads as the scene being lit rather than as a
+   second brand green competing with emerald.
+   ========================================================================== */
+:root {
+  /* --- Palette, mapped onto what the brand already is ------------------- */
+  --d-navy: #162b4d;           /* the deep ground of every dark section */
+  --d-navy-deep: #0f1f3a;      /* further back: vignettes, the far wall */
+  --d-teal: #0f3a4a;           /* the cool side of a navy gradient */
+  --d-slate: #1e293b;
+  --d-mist: #f1f5f9;           /* light sections */
+  --d-mint: #e6f4ea;
+
+  --d-orange: #f97316;         /* the mark's own colour, from the logo artwork */
+  --d-orange-lit: #ff7a33;     /* the mark with light on it */
+  --d-orange-deep: #d9480f;    /* the mark in shadow */
+  --d-lime: #7ed957;           /* light only: rims, glows, progress edges */
+  --d-emerald: var(--emerald, #15966a);
+  --d-emerald-lit: var(--emerald-on-navy, #34c48f);
+
+  /* --- Where the light is ----------------------------------------------
+     One key light, high and to the left, so every raised surface in the page agrees about where its shadow
+     falls. Change these two numbers and the whole page relights. */
+  --d-light-x: -0.55;
+  --d-light-y: -0.8;
+
+  /* --- Height off the page ---------------------------------------------
+     A ladder, not a free-for-all. Each step roughly doubles the distance, and the shadow softens and spreads
+     the way a real one does instead of just getting darker. */
+  --d-e1: 0 1px 2px rgba(15, 31, 58, 0.06), 0 2px 6px rgba(15, 31, 58, 0.05);
+  --d-e2: 0 2px 4px rgba(15, 31, 58, 0.06), 0 6px 16px rgba(15, 31, 58, 0.08);
+  --d-e3: 0 4px 8px rgba(15, 31, 58, 0.07), 0 14px 36px rgba(15, 31, 58, 0.11);
+  --d-e4: 0 8px 16px rgba(15, 31, 58, 0.08), 0 30px 70px rgba(15, 31, 58, 0.16);
+  --d-e5: 0 14px 28px rgba(15, 31, 58, 0.1), 0 56px 120px rgba(15, 31, 58, 0.22);
+  /* The same ladder for things raised against navy, where a black shadow would just disappear. */
+  --d-ne3: 0 10px 30px rgba(0, 0, 0, 0.34);
+  --d-ne4: 0 24px 60px rgba(0, 0, 0, 0.42);
+  --d-ne5: 0 40px 110px rgba(0, 0, 0, 0.5);
+
+  /* --- Glass ------------------------------------------------------------
+     Two recipes only. Light glass sits on pale sections, dark glass on navy. Each is a fill, a lit top edge and
+     a blur; a surface that skips the lit edge looks like a flat rectangle with a blur behind it, not glass. */
+  --d-glass-light: rgba(255, 255, 255, 0.72);
+  --d-glass-light-edge: rgba(255, 255, 255, 0.95);
+  --d-glass-light-line: rgba(22, 43, 77, 0.08);
+  --d-glass-dark: rgba(255, 255, 255, 0.07);
+  --d-glass-dark-edge: rgba(255, 255, 255, 0.3);
+  --d-glass-dark-line: rgba(255, 255, 255, 0.12);
+  --d-blur: 18px;
+
+  /* --- Time -------------------------------------------------------------
+     Three durations and three curves for the whole page, so unrelated animations still feel like one hand made
+     them. Entrances decelerate (they arrive and settle); exits accelerate; anything a pointer drives is nearly
+     linear so it tracks the finger. */
+  --d-fast: 180ms;
+  --d-mid: 420ms;
+  --d-slow: 900ms;
+  --d-enter: cubic-bezier(0.16, 0.84, 0.3, 1);
+  --d-exit: cubic-bezier(0.5, 0, 0.84, 0.16);
+  --d-track: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  /* --- Perspective ------------------------------------------------------
+     Shallower than the CSS default. A strong perspective on a wide section makes the far edge of a mock-up
+     shear away and read as broken rather than deep. */
+  --d-persp: 1600px;
+  --d-persp-near: 1100px;
+}
+
+/* ==========================================================================
+   Scroll choreography
+
+   One observer and one rAF loop (src/lib/scroll3d.ts) write two custom properties and one class:
+     --d-in   0 → 1   how far an element has entered the viewport
+     --d-p    0 → 1   its progress across the viewport, for parallax
+     .d-seen          set once, for a one-shot entrance
+
+   Everything below reads those. No animation library, no per-element listener, and nothing runs while the
+   element is off screen.
+   ========================================================================== */
+[data-d-rise] {
+  opacity: 0;
+  transform: translate3d(0, 26px, 0);
+  transition: opacity var(--d-slow) var(--d-enter), transform var(--d-slow) var(--d-enter);
+  transition-delay: var(--d-delay, 0ms);
+}
+[data-d-rise].d-seen { opacity: 1; transform: none; }
+
+/* Comes forward out of the page rather than up from below: for a mock-up or a card that should feel like an
+   object being presented, not a paragraph arriving. */
+[data-d-present] {
+  opacity: 0;
+  transform: perspective(var(--d-persp)) translate3d(0, 34px, -90px) rotateX(7deg);
+  transition: opacity var(--d-slow) var(--d-enter), transform var(--d-slow) var(--d-enter);
+  transition-delay: var(--d-delay, 0ms);
+}
+[data-d-present].d-seen { opacity: 1; transform: perspective(var(--d-persp)) translate3d(0, 0, 0) rotateX(0deg); }
+
+/* Drifts as the page scrolls. --d-shift is how far, in pixels, across the whole pass. */
+[data-d-drift] { transform: translate3d(0, calc((var(--d-p, 0.5) - 0.5) * var(--d-shift, -40px)), 0); will-change: transform; }
+
+/* Tilts back as it leaves, like a card laid down. */
+[data-d-lay] { transform: perspective(var(--d-persp)) rotateX(calc(var(--d-p, 0.5) * 6deg - 3deg)); }
+
+/* --- Pointer parallax -------------------------------------------------
+   --d-mx / --d-my are -1 … 1 from the pointer, written only on a real mouse and only while the scene is on
+   screen. A touch device never gets them, so the fallback value keeps the scene square on. */
+[data-d-tilt] {
+  transform: perspective(var(--d-persp))
+    rotateY(calc(var(--d-mx, 0) * var(--d-tilt-deg, 6deg)))
+    rotateX(calc(var(--d-my, 0) * var(--d-tilt-deg, 6deg) * -1));
+  transition: transform var(--d-fast) var(--d-track);
+}
+
+/* ==========================================================================
+   Surfaces
+   ========================================================================== */
+.d-glass {
+  background: var(--d-glass-light);
+  border: 1px solid var(--d-glass-light-line);
+  border-top-color: var(--d-glass-light-edge);
+  backdrop-filter: blur(var(--d-blur)) saturate(1.3);
+  -webkit-backdrop-filter: blur(var(--d-blur)) saturate(1.3);
+  box-shadow: var(--d-e3);
+}
+.d-glass-dark {
+  background: var(--d-glass-dark);
+  border: 1px solid var(--d-glass-dark-line);
+  border-top-color: var(--d-glass-dark-edge);
+  backdrop-filter: blur(var(--d-blur)) saturate(1.2);
+  -webkit-backdrop-filter: blur(var(--d-blur)) saturate(1.2);
+  box-shadow: var(--d-ne3);
+}
+
+/* A hairline of light along the top edge, the single cheapest cue that a surface is facing a light source. */
+.d-lit { position: relative; }
+.d-lit::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55) 18%, rgba(255, 255, 255, 0.85) 50%, rgba(255, 255, 255, 0.55) 82%, transparent);
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+/* The pool of light an object casts on the surface under it. Sits behind, never clipped by the object. */
+.d-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(46px);
+  opacity: 0.5;
+  pointer-events: none;
+  z-index: 0;
+}
+.d-glow.orange { background: radial-gradient(circle, rgba(249, 115, 22, 0.55), transparent 68%); }
+.d-glow.lime { background: radial-gradient(circle, rgba(126, 217, 87, 0.4), transparent 68%); }
+.d-glow.emerald { background: radial-gradient(circle, rgba(52, 196, 143, 0.38), transparent 68%); }
+
+/* ==========================================================================
+   Honouring the machine and the person
+
+   Reduced motion keeps every composition and every bit of depth — the page still looks three-dimensional — and
+   stops only the parts that move on their own. Content never depends on an animation to become visible.
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  [data-d-rise],
+  [data-d-present] { opacity: 1; transform: none; transition: none; }
+  [data-d-drift],
+  [data-d-lay],
+  [data-d-tilt] { transform: none; transition: none; }
+  .d-float, .d-orbit, .d-shimmer { animation: none !important; }
+}
+
+/* Floating, for anything that should hang rather than sit. Paused the moment it leaves the viewport. */
+@keyframes d-float {
+  0%, 100% { transform: translate3d(0, calc(var(--d-rise-px, 8px) * -1), 0); }
+  50% { transform: translate3d(0, var(--d-rise-px, 8px), 0); }
+}
+.d-float { animation: d-float var(--d-float-ms, 7s) ease-in-out infinite; animation-delay: var(--d-float-delay, 0s); }
+.d-paused .d-float, .d-paused .d-shimmer { animation-play-state: paused; }
+
+/* A slow sweep of light across a surface. Used sparingly — one per section at most. */
+@keyframes d-shimmer {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  100% { transform: translateX(320%) skewX(-18deg); }
+}

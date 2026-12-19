@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { FileText, Boxes, Receipt, Landmark, Fingerprint } from 'lucide-react';
-import { BrandMark } from '@/components/Logo';
+import { Mark3D } from '@/components/site/Stage3D';
 
 /**
  * The brand, standing in space.
@@ -69,7 +69,7 @@ export function BrandStage() {
       <div className="bs-scene">
         <div className="bs-glow" />
         <div className="bs-core">
-          <div className="bs-core-face"><BrandMark size={84} /></div>
+          <div className="bs-core-face"><Mark3D size={84} /></div>
           <div className="bs-core-shadow" />
         </div>
         {TILES.map(({ cls, icon: Icon, label, note }) => (

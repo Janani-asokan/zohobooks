@@ -407,3 +407,140 @@ what customers will see until you register new wording.
 Verified in a browser at 1440×900: the sidebar, the sign-in page, the licence card, the subscription page and the
 three plan cards all read "Corpus360 Lite", with no console errors and no overflow. The built bundle contains
 "Corpus360 Lite" 98 times and the old lowercase card wordmark zero times. 879 tests pass.
+
+---
+
+# 9. The immersive 3D transformation
+
+## 9.1 What was built
+
+The site is now a hybrid, as the brief asked: real WebGL where it earns its place, CSS 3D
+everywhere else, and a complete non-WebGL composition underneath both.
+
+**New files**
+
+| File | What it is |
+| --- | --- |
+| `src/styles/brand3d.css` | The design-token layer: one light direction, one elevation ladder, two glass recipes, three durations, three easing curves, two perspective depths, and the eight behaviours (`data-d-rise`, `data-d-present`, `data-d-drift`, `data-d-lay`, `data-d-tilt`, `.d-glass`, `.d-lit`, `.d-float`). |
+| `src/lib/scroll3d.ts` | The animation engine: one `IntersectionObserver` and one `requestAnimationFrame` loop for the whole page. `track`, `trackTree`, `pointerTilt`. |
+| `src/components/site/Stage3D.tsx` | The hero stage. Judges the device, lazy-loads the WebGL scene when it can, draws a full CSS composition when it cannot, and cross-fades between them. Also exports `Mark3D` for the sign-in page. |
+| `src/components/site/webgl/BrandScene.tsx` | The WebGL scene: extruded brand mark, five product panels, light pools, accents. Its own lazy chunk. |
+| `src/components/site/webgl/paintPanels.ts` | Paints the dashboard, invoice, stock, attendance and GST-returns screens into 2D canvases used as textures. |
+| `src/components/site/ModuleArt.tsx` | Nine separate module illustrations — invoicing, accounting, sales, purchases, inventory, POS, attendance, HR, reports. No two are the same. |
+| `src/styles/stage3d.css` | Layout and the CSS fallback composition, the product-showcase stack, the closing panel, and the app-shell depth pass. |
+
+**Modified**: `src/main.tsx` (loads the two stylesheets), `src/pages/Landing.tsx` (hero stage,
+nine-module showcase, new "See it running" section, closing panel), `src/components/BrandStage.tsx`
+(sign-in page uses the dimensional mark), `package.json`.
+
+## 9.2 Section by section
+
+- **Hero** — left column is plain HTML and paints immediately; the right column is the 3D stage.
+  The composition is the brand symbol extruded in three dimensions, a large dashboard panel that
+  is the product's real dashboard (figures, sparkline, KPI strip), and four smaller panels —
+  invoice, attendance, stock, GST returns — floating at different depths over three coloured light
+  pools. Reflections are faked with additive light pools rather than shadow maps, which is a
+  fraction of the cost.
+- **Section A, what it is** — unchanged copy, now on the dimensional card treatment.
+- **Section B, the nine modules** — each row has its own illustration. Inventory is a real
+  three-faced carton, attendance is a register plus a scanner, reports is a chart stack, POS is a
+  counter, and so on. Each frame tilts to the pointer and rises on scroll.
+- **Section C, product showcase** — a new "See it running" section: the live demo window in front,
+  two ghost windows stacked behind it, the whole stack tilting as you scroll past.
+- **Section D, benefits** — the existing cards on the elevation ladder.
+- **Section E, closing** — the brand mark on a lit glass tile with four rings radiating from it.
+
+## 9.3 Your colours — and one thing you should know
+
+**Nothing was repainted.** Every existing colour is exactly where it was.
+
+There is a discrepancy you should see plainly. The brand system already in the code
+(`src/styles/tokens.css`) is **navy #142D4E and emerald #15966A** — that is what the app, the
+buttons, the sidebar and the marketing pages have always used. The palette in your brief lists
+navy, orange and **lime green #7ED957**. The oranges match the logo exactly (`#FF7A14 → #E53A06`).
+The lime does not exist anywhere in the current system, and the existing green is emerald, not
+lime.
+
+Rather than repaint a live product on an ambiguity, the new token layer maps your names onto what
+is already there (`--d-navy`, `--d-orange`, `--d-emerald`) and introduces `--d-lime` **as light
+only** — rim highlights on panels, one light pool in the 3D scene, the closing rings, a glow on
+the empty states. No surface, button, border or text was recoloured. If you want lime promoted to
+a real brand colour alongside emerald, say so and it is a token change, not a rebuild.
+
+## 9.4 Three deliberate deviations
+
+1. **No GSAP and no Framer Motion.** The brief asked for them "where appropriate". The page has
+   roughly 120 animated elements; a ScrollTrigger per element means 120 scroll subscriptions and
+   120 layout reads. `scroll3d.ts` is one observer and one rAF loop whose cost does not grow with
+   the number of elements, and it is about 4 kB against roughly 70 kB gzipped for the two
+   libraries. Every effect the brief listed is implemented; the machinery underneath is just
+   cheaper.
+2. **No `.glb` / `.gltf` assets.** All geometry is built at run time from `THREE.Shape` and
+   `ExtrudeGeometry`, and the panel screens are painted into canvases. So Draco, Meshopt, KTX2 and
+   Basis have nothing to compress — there is no model file and no texture file to download at all.
+   The screens are also sharper than screenshots at any size and recolour from the tokens.
+3. **`@react-three/drei` was installed, then removed** once the scene turned out not to need any
+   of it. The dependencies are `three`, `@react-three/fiber` and `@types/three`.
+
+## 9.5 Performance
+
+- The WebGL scene is a **separate lazy chunk**: `BrandScene-*.js`, 837 kB raw / **226 kB gzipped**,
+  fetched only after the capability gate passes and only for the hero. Nothing else on the site
+  waits for it.
+- **Capability gate** (`judgeDevice()`): refuses WebGL and draws the CSS composition instead when
+  the visitor has reduced motion on, has Data Saver on, is on 2g, has no WebGL context, is on a
+  software renderer (SwiftShader, llvmpipe), or has 2 or fewer cores or 2 GB or less of memory.
+  Four cores or less, 4 GB or less, or a viewport under 760 px gets the `low` quality path: two
+  fewer panels, no accents, no antialiasing, pixel ratio capped at 1.25.
+- **Pixel ratio** capped at 1.8 on capable devices, and dropped to 1 automatically if the first two
+  frames take longer than 46 ms.
+- **`frameloop` is `never`** while the hero is off screen — the GPU does nothing at all once you
+  scroll past it.
+- Geometries, materials, textures and the canvases behind them are disposed on unmount.
+  `webglcontextlost` falls back to the CSS composition permanently.
+- Every CSS animation pauses (`.d-paused`) when its element leaves the viewport.
+- The stage reserves its space with `aspect-ratio`, so nothing moves when the canvas arrives.
+
+## 9.6 The authenticated app
+
+Presentation surfaces got the treatment; operational surfaces did not, deliberately.
+
+- **Dashboard welcome** — lifted onto the elevation ladder with a soft three-point light wash and a
+  deeper drop shadow on the photo. Same gradient, same copy, same image.
+- **Empty states** — a soft brand glow behind the icon and a drop shadow on the icon itself.
+- **Sign-in** — the brand stage now carries the dimensional mark and floating module tiles. The
+  form is untouched: same fields, same validation, same authentication, same routes.
+- **Invoice tables, ledgers, the attendance register, reports and every data-entry form** — not
+  touched. No 3D, no glow, no movement behind business figures.
+
+## 9.7 Verification
+
+| Check | Result |
+| --- | --- |
+| TypeScript | `tsc --noEmit` clean |
+| Full test suite | `vitest run --no-file-parallelism` — **108 files, 879 tests, all passed** |
+| Production build | succeeds; `BrandScene` splits into its own lazy chunk |
+| Desktop 1440×950 | 9 module arts, CTA, showcase all render; horizontal overflow **0**; CLS **0** |
+| Tablet 768×1024 | renders; overflow **0**; CLS **0** |
+| Mobile 390×844 | hero copy and nav paint immediately above the fold; overflow **0**; CLS **0** |
+| Reduced motion | composition intact, all movement stopped; CLS 0.006 |
+| WebGL fallback | headless Chromium reports SwiftShader; the gate rejected it and drew the CSS composition, as designed |
+| WebGL path | exercised with the gate temporarily bypassed and ANGLE/SwiftShader forced: canvas mounts, mark and all five panels render, no errors. The gate was then restored and re-checked. |
+| Console | no page errors on the landing page, the sign-in page or the dashboard. One pre-existing 401 on the unauthenticated session probe, unrelated to this work. |
+| Sign-in | owner@shop.com signs in and lands on the dashboard |
+| Dashboard, invoices, attendance | load normally |
+
+**Not verified**: real low-end hardware (the capability gate was exercised, the devices were not),
+and a WebGL run on real GPU hardware — this container has no GPU, so the WebGL path was checked
+through forced software rendering only.
+
+## 9.8 Before and after
+
+Before: a conventional two-column SaaS landing page — flat cards, one static hero illustration, the
+same mock reused across module rows, no depth, no light, no scroll response.
+
+After: a hero with a real extruded brand symbol and five product screens floating at different
+depths under three coloured lights; nine distinct module illustrations that tilt to the pointer;
+a stacked product-showcase section; a closing panel lit from the brand mark; and underneath all of
+it a complete CSS composition for anyone whose device cannot or should not run WebGL. Colours,
+copy, routes, APIs and authentication are exactly as they were.

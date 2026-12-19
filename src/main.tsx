@@ -29,6 +29,8 @@ import './styles/documents.css';
 import './styles/print.css';
 import './styles/app.css';
 import './styles/brand.css';
+import './styles/brand3d.css'; // the dimensional layer: tokens for light, height, glass and timing
+import './styles/stage3d.css';
 import './styles/lending.css';
 import './styles/auth3d.css'; // the sign-in page in three dimensions, after theme.css so it can lift its flat panel
 import './styles/depth.css'; // raised surfaces, after the modules so it can lift what they draw flat

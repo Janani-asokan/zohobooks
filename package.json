@@ -23,6 +23,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",
     "@napi-rs/canvas": "^0.1.100",
+    "@react-three/fiber": "^8.17.10",
     "@tanstack/react-query": "^5.62.11",
     "@tesseract.js-data/eng": "^1.0.0",
     "@zxing/browser": "^0.2.1",
@@ -46,6 +47,7 @@
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.7",
     "tesseract.js": "^5.1.1",
+    "three": "^0.169.0",
     "vosk-browser": "^0.0.8",
     "zod": "^3.24.1"
   },
@@ -63,6 +65,7 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@types/supertest": "^6.0.2",
+    "@types/three": "^0.169.0",
     "@vitejs/plugin-react": "^4.5.0",
     "concurrently": "^9.1.2",
     "esbuild": "^0.24.2",

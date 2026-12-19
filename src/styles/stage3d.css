@@ -1,0 +1,378 @@
+/* ==========================================================================
+   The hero stage: the flat composition and the WebGL canvas that replaces it.
+
+   Both occupy the same square. The flat one paints with the page; the canvas fades in over it once it has
+   drawn a frame. Nothing moves when the swap happens, so there is no layout shift to measure.
+   ========================================================================== */
+.d3-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1.12 / 1;
+  max-height: 600px;
+  isolation: isolate;
+  contain: layout paint;
+}
+.d3-canvas {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 700ms var(--d-enter);
+  z-index: 2;
+}
+.d3-stage.is-3d .d3-canvas { opacity: 1; }
+.d3-stage.is-3d .d3-flat { opacity: 0; transition: opacity 500ms var(--d-exit); }
+
+/* --- the flat composition --------------------------------------------- */
+.d3-flat {
+  position: absolute;
+  inset: 0;
+  perspective: var(--d-persp-near);
+  perspective-origin: 50% 45%;
+  transition: opacity 400ms var(--d-exit);
+  z-index: 1;
+}
+.d3-flat-dash {
+  position: absolute;
+  left: 14%;
+  top: 22%;
+  width: 72%;
+  border-radius: 14px;
+  padding: 0 0 12px;
+  overflow: hidden;
+  transform: rotateY(-14deg) rotateX(5deg) translateZ(-30px);
+  box-shadow: var(--d-ne4);
+}
+.d3-flat-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 12px;
+  background: rgba(0, 0, 0, 0.22);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.d3-flat-bar i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.22); }
+.d3-flat-bar b { margin-left: 10px; font-size: 10.5px; font-weight: 500; color: rgba(255, 255, 255, 0.6); letter-spacing: 0.01em; }
+.d3-flat-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 12px; }
+.d3-flat-kpis span { display: block; padding: 8px 10px; border-radius: 9px; background: rgba(255, 255, 255, 0.06); }
+.d3-flat-kpis small { display: block; font-size: 9px; color: rgba(255, 255, 255, 0.55); margin-bottom: 3px; }
+.d3-flat-kpis b { font-size: 14px; color: #fff; font-weight: 700; }
+.d3-flat-chart { display: block; width: calc(100% - 24px); height: 72px; margin: 0 12px; }
+.d3-flat-chart path { fill: rgba(52, 196, 143, 0.18); }
+.d3-flat-chart polyline { fill: none; stroke: var(--d-emerald-lit); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+
+.d3-flat-tile {
+  position: absolute;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 9px;
+  align-items: center;
+  padding: 9px 13px 9px 10px;
+  border-radius: 12px;
+  --d-rise-px: 7px;
+  --d-float-ms: 8s;
+}
+.d3-flat-tile span { grid-row: 1 / 3; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: rgba(255, 255, 255, 0.1); color: var(--d-emerald-lit); }
+.d3-flat-tile b { font-size: 12px; color: #fff; font-weight: 600; line-height: 1.2; }
+.d3-flat-tile small { font-size: 9.5px; color: rgba(255, 255, 255, 0.6); line-height: 1.2; }
+.d3-flat-tile.f1 { left: 1%; top: 10%; transform: rotateY(16deg) translateZ(60px); }
+.d3-flat-tile.f2 { right: 0%; top: 30%; transform: rotateY(-18deg) translateZ(50px); }
+.d3-flat-tile.f3 { left: 4%; bottom: 20%; transform: rotateY(14deg) translateZ(40px); }
+.d3-flat-tile.f4 { right: 6%; bottom: 10%; transform: rotateY(-14deg) translateZ(30px); }
+.d3-flat-tile.f5 { left: 30%; bottom: 4%; transform: translateZ(70px); }
+
+.d3-flat-mark {
+  position: absolute;
+  left: 6%;
+  top: 30%;
+  width: 92px;
+  height: 92px;
+  display: grid;
+  place-items: center;
+  border-radius: 24px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.98), rgba(226, 238, 248, 0.9));
+  box-shadow: var(--d-ne5), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transform: rotateY(12deg) rotateX(-4deg) translateZ(90px);
+  --d-rise-px: 9px;
+  --d-float-ms: 9s;
+}
+
+@media (max-width: 720px) {
+  .d3-stage { aspect-ratio: 1.15 / 1; max-height: 420px; }
+  .d3-flat-tile.f3, .d3-flat-tile.f4 { display: none; }
+  .d3-flat-mark { width: 68px; height: 68px; }
+  .d3-flat-mark svg { width: 46px; height: 46px; }
+}
+
+/* ==========================================================================
+   Module art: nine different objects, one per module.
+
+   The brief was explicit that the modules must not all share one visual. Each of these is a small composition
+   built from the module's own shapes — stacked invoices, layered ledgers, boxes on a shelf, a till, a
+   scanner — in CSS 3D rather than nine images, so they weigh nothing, recolour with the tokens and stay sharp.
+   ========================================================================== */
+.d3-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3.2;
+  perspective: var(--d-persp-near);
+  perspective-origin: 50% 46%;
+  display: grid;
+  place-items: center;
+  --d-tilt-deg: 7deg;
+}
+.d3-art-in {
+  position: relative;
+  width: 88%;
+  height: 86%;
+  transform-style: preserve-3d;
+}
+.d3-art .d-glow { z-index: 0; }
+
+/* a sheet of paper or a screen, the shared building block */
+.d3-sheet {
+  position: absolute;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: var(--d-e4);
+  border: 1px solid rgba(22, 43, 77, 0.07);
+  overflow: hidden;
+}
+.d3-sheet.dark { background: linear-gradient(160deg, #1b3458, var(--d-navy-deep)); border-color: rgba(255, 255, 255, 0.1); box-shadow: var(--d-ne4); }
+.d3-sheet-h { height: 7px; margin: 10px 10px 8px; border-radius: 4px; background: var(--d-navy); opacity: 0.85; }
+.d3-sheet-l { height: 4px; margin: 0 10px 6px; border-radius: 3px; background: #e2e8f0; }
+.d3-sheet-l.w60 { width: 60%; } .d3-sheet-l.w75 { width: 75%; } .d3-sheet-l.w40 { width: 40%; }
+.d3-sheet-l.on { background: var(--d-emerald); opacity: 0.55; }
+.d3-sheet.dark .d3-sheet-h { background: var(--d-emerald-lit); }
+.d3-sheet.dark .d3-sheet-l { background: rgba(255, 255, 255, 0.14); }
+
+/* a solid object: a box, a till, a drawer */
+.d3-solid {
+  position: absolute;
+  border-radius: 8px;
+  box-shadow: var(--d-e3);
+}
+
+.d3-chip {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: #fff;
+  color: var(--d-slate);
+  box-shadow: var(--d-e3);
+  white-space: nowrap;
+}
+.d3-chip.good { background: var(--d-mint); color: #1e7b4f; }
+.d3-chip.warn { background: #fff7ed; color: #9a3412; }
+.d3-chip.lime { background: rgba(126, 217, 87, 0.18); color: #3f6212; }
+
+/* bars, for anything that charts */
+.d3-bars { position: absolute; display: flex; align-items: flex-end; gap: 6px; }
+.d3-bars i { flex: 1; border-radius: 4px 4px 2px 2px; background: linear-gradient(180deg, var(--d-emerald-lit), var(--d-emerald)); box-shadow: var(--d-e2); }
+.d3-bars i.hi { background: linear-gradient(180deg, var(--d-orange-lit), var(--d-orange)); }
+
+/* ==========================================================================
+   The product showcase: browser windows laid back in space.
+   ========================================================================== */
+.d3-show {
+  position: relative;
+  perspective: 1800px;
+  perspective-origin: 50% 40%;
+  padding: 20px 0 60px;
+}
+.d3-show-stack { position: relative; transform-style: preserve-3d; }
+.d3-win {
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: var(--d-e5);
+  border: 1px solid rgba(22, 43, 77, 0.08);
+}
+.d3-win-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, #fbfdff, #f1f5f9);
+  border-bottom: 1px solid #e8eef5;
+}
+.d3-win-bar i { width: 9px; height: 9px; border-radius: 50%; background: #d7e0ea; }
+.d3-win-bar b { margin-left: 10px; font-size: 11px; font-weight: 500; color: #64748b; }
+.d3-win-back {
+  position: absolute;
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.72), rgba(241, 245, 249, 0.55));
+  border: 1px solid rgba(22, 43, 77, 0.06);
+  box-shadow: var(--d-e4);
+  backdrop-filter: blur(6px);
+}
+
+/* ==========================================================================
+   The closing panel.
+   ========================================================================== */
+.d3-close {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.d3-close-mark {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  margin: 0 0 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 28px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-top-color: rgba(255, 255, 255, 0.4);
+  box-shadow: var(--d-ne5), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(12px);
+  --d-rise-px: 7px;
+  --d-float-ms: 8s;
+}
+.d3-close-mark > svg { position: relative; z-index: 1; }
+/* The rings live inside the mark, so they radiate from the brand symbol itself rather than from the middle
+   of a section whose copy is left-aligned. */
+.d3-close-rings { position: absolute; inset: 0; display: block; pointer-events: none; z-index: 0; }
+.d3-close-rings i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border: 1px solid rgba(126, 217, 87, 0.16);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .d3-canvas { transition: none; }
+}
+
+/* ==========================================================================
+   Where the dimensional pieces sit inside the existing page grid.
+   ========================================================================== */
+
+/* The hero's right-hand column. The stage sizes itself by the column, so it can never push the page wider. */
+.st-hero-stage { max-width: 100%; justify-self: stretch; }
+
+/* A module row's art. It shares the row with the copy and keeps its own 4:3, so nine rows do not each guess a
+   different height and make the page lurch as it loads. */
+.st-feature-art { position: relative; min-width: 0; }
+.st-feature.flip .st-feature-art { order: -1; }
+@media (max-width: 900px) {
+  .st-feature.flip .st-feature-art { order: 0; }
+}
+
+/* --- the product showcase --------------------------------------------- */
+.d3-showsec { overflow: hidden; }
+.d3-show-stack { position: relative; padding-top: 34px; }
+.d3-show-front {
+  position: relative;
+  z-index: 3;
+  transform: perspective(1800px) rotateX(calc(4deg - var(--d-p, 0.5) * 6deg));
+  transform-origin: 50% 100%;
+  transition: transform 120ms linear;
+}
+.d3-show-front .st-show { margin: 0; }
+.d3-win-back { left: 50%; transform-origin: 50% 100%; }
+/* They peek out above and to the sides of the live window, never below it, where they would read as stray
+   rectangles rather than the back of a stack. */
+.d3-win-back.b1 { top: -26px; width: 88%; height: 58%; transform: translateX(-50%) perspective(1800px) rotateX(5deg); z-index: 1; opacity: 0.5; }
+.d3-win-back.b2 { top: -13px; width: 94%; height: 58%; transform: translateX(-50%) perspective(1800px) rotateX(4deg); z-index: 2; opacity: 0.72; }
+
+/* --- the closing panel -------------------------------------------------- */
+.d3-close-in { position: relative; z-index: 2; text-align: center; padding-bottom: 4px; }
+.d3-close-rings i { animation: d3-ring 9s ease-in-out infinite; }
+.d3-close-rings i:nth-child(2) { animation-delay: 1.2s; }
+.d3-close-rings i:nth-child(3) { animation-delay: 2.4s; }
+.d3-close-rings i:nth-child(4) { animation-delay: 3.6s; }
+@keyframes d3-ring {
+  0%, 100% { opacity: 0.18; transform: translate(-50%, -50%) scale(1); }
+  50% { opacity: 0.4; transform: translate(-50%, -50%) scale(1.04); }
+}
+.d3-close .st-cta-in { position: relative; z-index: 2; }
+
+@media (prefers-reduced-motion: reduce) {
+  .d3-close-rings i { animation: none; }
+  .d3-show-front { transform: none; }
+}
+
+/* --- the mark in 3D on the sign-in pages ------------------------------- */
+/* Fills the white tile it sits in on the sign-in page, so swapping to the canvas moves nothing. */
+.d3-mark { position: absolute; inset: 0; display: grid; place-items: center; }
+.d3-mark-flat { position: absolute; inset: 0; display: grid; place-items: center; transition: opacity 500ms var(--d-exit); }
+.d3-mark-gl { position: absolute; inset: 0; opacity: 0; transition: opacity 700ms var(--d-enter); }
+.d3-mark.is-3d .d3-mark-gl { opacity: 1; }
+.d3-mark.is-3d .d3-mark-flat { opacity: 0; }
+
+/* ---------------------------------------------------------------------------
+   The authenticated app. Presentation surfaces get the same light and height as
+   the marketing pages; tables, ledgers, attendance registers and forms are left
+   exactly as they are, because depth behind business figures only makes them
+   harder to read.
+   --------------------------------------------------------------------------- */
+
+/* Dashboard welcome. Same gradient, same photo, same copy — it just sits in the
+   light now instead of flat on the page. */
+.welcome {
+  box-shadow: var(--d-e3), inset 0 1px 0 rgba(255, 255, 255, .85);
+  overflow: hidden;
+  isolation: isolate;
+}
+.welcome::before {
+  content: '';
+  position: absolute;
+  inset: -40% -10% auto -14%;
+  height: 150%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(42% 60% at 14% 0%, rgba(255, 255, 255, .9), transparent 70%),
+    radial-gradient(34% 54% at 86% 8%, color-mix(in srgb, var(--d-orange) 14%, transparent), transparent 72%),
+    radial-gradient(30% 48% at 62% 100%, color-mix(in srgb, var(--d-lime) 16%, transparent), transparent 74%);
+}
+.welcome-text { position: relative; z-index: 2; }
+.welcome h1 { letter-spacing: -0.015em; }
+.welcome-photo { filter: drop-shadow(0 18px 26px rgba(20, 45, 78, .26)); }
+.welcome-ai { box-shadow: var(--d-e2), var(--shadow-rose); }
+.welcome-ai:hover { transform: translateY(-2px); box-shadow: var(--d-e3), var(--shadow-rose); }
+
+/* Empty states across the app: lifted card, soft brand light, nothing moving. */
+.empty-state,
+.hrp-empty,
+.hr-empty,
+.ai-empty,
+.img-empty {
+  position: relative;
+  isolation: isolate;
+}
+.empty-state::before,
+.hrp-empty::before,
+.ai-empty::before,
+.img-empty::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 18%;
+  width: min(320px, 70%);
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--d-emerald) 13%, transparent), transparent 68%);
+  filter: blur(6px);
+}
+.empty-icon,
+.img-empty-icon {
+  filter: drop-shadow(0 10px 18px rgba(20, 45, 78, .16));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome { animation: none; }
+}

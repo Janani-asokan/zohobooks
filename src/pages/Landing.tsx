@@ -3,11 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight, BarChart3, Boxes, Briefcase, Building2, Check, ClipboardList, DatabaseBackup, Fingerprint, History, KeyRound, LayoutDashboard, Printer,
-  Award, Lock, Network, Receipt, Smartphone, Sparkles, TrendingUp, ScanLine, ShieldCheck, ShoppingBag, ShoppingCart, Store, Truck, Users, UtensilsCrossed, Zap, type LucideIcon,
+  Award, Landmark, Lock, Network, Receipt, Smartphone, Sparkles, TrendingUp, ScanLine, ShieldCheck, ShoppingBag, ShoppingCart, Store, Truck, Users, UtensilsCrossed, Zap, type LucideIcon,
 } from 'lucide-react';
 import { AppDownloads } from '@/components/AppDownloads';
+import { BrandMark } from '@/components/Logo';
 import { LxFooter, LxHeader } from './LandingChrome';
-import { Analytics, Attendance, EmployeesMock, InventoryMock, InvoiceMock, Restaurant, RetailPos, Supermarket } from '@/components/site/ShowcaseScenes';
+import { Analytics, Attendance, Restaurant, RetailPos, Supermarket } from '@/components/site/ShowcaseScenes';
+import { MODULE_ART } from '@/components/site/ModuleArt';
+import Stage3D from '@/components/site/Stage3D';
+import { trackTree } from '@/lib/scroll3d';
 import '@/styles/site.css';
 
 /*
@@ -42,13 +46,21 @@ const WHY: Array<{ icon: LucideIcon; title: string; text: string }> = [
   { icon: Award, title: 'Built for Indian GST', text: 'CGST, SGST, IGST, HSN and GSTR returns built in.' },
 ];
 
-const SHOWCASE: Array<{ id: string; eyebrow: string; icon: LucideIcon; title: string; text: string; points: string[]; mock: React.ReactNode; cta: string }> = [
-  { id: 'billing', eyebrow: 'Smart billing', icon: Receipt, title: 'Invoices that fill themselves in.', text: 'GST invoices, quotes, credit notes and challans with automatic CGST, SGST and IGST.', points: ['HSN, tax rate and place of supply handled for you', 'Share on WhatsApp with a UPI QR and payment link', 'Print A4, A5 or thermal, or send as PDF'], mock: <InvoiceMock />, cta: 'Explore billing' },
-  { id: 'pos', eyebrow: 'Point of sale', icon: ShoppingCart, title: 'A counter that keeps up with the rush.', text: 'Barcode scanner, camera or voice; split payments; hold a bill and serve the next customer.', points: ['Works when the internet drops; syncs later', 'Cash, UPI, card or split on one bill', 'Thermal receipts and weighing-scale support'], mock: <RetailPos step={4} />, cta: 'Explore POS' },
-  { id: 'attendance', eyebrow: 'Biometric attendance', icon: Fingerprint, title: 'Thumb in. Thumb out. Done.', text: 'A USB fingerprint scanner on a shop PC becomes an attendance kiosk; staff can also check in from their phone.', points: ['Punch in / out with the thumb scanner or phone fingerprint', 'Optional SMS alerts for every punch (charges may apply)', 'Daily register and monthly hours report'], mock: <Attendance />, cta: 'Explore attendance' },
-  { id: 'inventory', eyebrow: 'Inventory management', icon: Boxes, title: 'Know what you have. Everywhere.', text: 'Stock by shop and godown, batches and expiry, transfers and smart reorder.', points: ['Low-stock and expiry alerts', 'Suggested purchase orders from real sales', 'Barcode labels printed at their exact size'], mock: <InventoryMock />, cta: 'Explore inventory' },
-  { id: 'employees', eyebrow: 'Employee management', icon: Users, title: 'Your team, organised.', text: 'Staff logins with roles, attendance history and hours, field visits and targets.', points: ['Owner, manager, accountant and sales roles', 'Attendance history with method and location', 'Monthly report exported to Excel or PDF'], mock: <EmployeesMock />, cta: 'Explore employees' },
-  { id: 'analytics', eyebrow: 'Business analytics', icon: BarChart3, title: 'Decisions on today’s numbers.', text: 'Profit and loss, GST returns, sales by item and customer, and an AI morning plan.', points: ['GSTR-1, GSTR-3B, P&L and balance sheet', 'Bill-wise profit and dues ageing', 'Ask questions about your business in plain words'], mock: <Analytics />, cta: 'Explore analytics' },
+/*
+ * The nine modules, each with an object of its own (src/components/site/ModuleArt.tsx). The art is not
+ * decoration: invoices are paper on a stack, inventory is boxes with sides, the till is a till. A reader
+ * scrolling past should be able to tell which module a row is about before reading the heading.
+ */
+const SHOWCASE: Array<{ id: string; eyebrow: string; icon: LucideIcon; title: string; text: string; points: string[]; art: keyof typeof MODULE_ART; cta: string }> = [
+  { id: 'billing', eyebrow: 'Smart billing', icon: Receipt, title: 'Invoices that fill themselves in.', text: 'GST invoices, quotes, credit notes and challans with automatic CGST, SGST and IGST.', points: ['HSN, tax rate and place of supply handled for you', 'Share on WhatsApp with a UPI QR and payment link', 'Print A4, A5 or thermal, or send as PDF'], art: 'invoicing', cta: 'Explore billing' },
+  { id: 'accounting', eyebrow: 'Accounting', icon: Landmark, title: 'Books that keep themselves.', text: 'Every bill, receipt and payment posts itself, so the ledgers are written by the time you look.', points: ['Journal, ledgers and trial balance that ties', 'P&L and balance sheet on demand', 'Tally export when your accountant asks'], art: 'accounting', cta: 'Explore accounting' },
+  { id: 'sales', eyebrow: 'Sales', icon: TrendingUp, title: 'Quote, order, invoice — one thread.', text: 'A quote becomes an order and an order becomes an invoice, carrying its items and prices with it.', points: ['Quotes, sales orders and delivery challans', 'Price levels per customer', 'Dues, reminders and part payments'], art: 'sales', cta: 'Explore sales' },
+  { id: 'purchases', eyebrow: 'Purchases', icon: Truck, title: 'Know what is coming in.', text: 'Purchase orders, supplier bills and expenses, matched against what actually arrived.', points: ['Suggested orders from real sales', 'Supplier dues and ageing', 'Expenses against the right account'], art: 'purchases', cta: 'Explore purchases' },
+  { id: 'inventory', eyebrow: 'Inventory management', icon: Boxes, title: 'Know what you have. Everywhere.', text: 'Stock by shop and godown, batches and expiry, transfers and smart reorder.', points: ['Low-stock and expiry alerts', 'Suggested purchase orders from real sales', 'Barcode labels printed at their exact size'], art: 'inventory', cta: 'Explore inventory' },
+  { id: 'pos', eyebrow: 'Point of sale', icon: ShoppingCart, title: 'A counter that keeps up with the rush.', text: 'Barcode scanner, camera or voice; split payments; hold a bill and serve the next customer.', points: ['Works when the internet drops; syncs later', 'Cash, UPI, card or split on one bill', 'Thermal receipts and weighing-scale support'], art: 'pos', cta: 'Explore POS' },
+  { id: 'attendance', eyebrow: 'Biometric attendance', icon: Fingerprint, title: 'Thumb in. Thumb out. Done.', text: 'A USB fingerprint scanner on a shop PC becomes an attendance kiosk; staff can also check in from their phone.', points: ['Punch in / out with the thumb scanner or phone fingerprint', 'Optional SMS alerts for every punch (charges may apply)', 'Daily register and monthly hours report'], art: 'attendance', cta: 'Explore attendance' },
+  { id: 'employees', eyebrow: 'Staff & HR', icon: Users, title: 'Your team, organised.', text: 'Staff logins with roles, attendance history and hours, field visits and targets.', points: ['Owner, manager, accountant and sales roles', 'Attendance history with method and location', 'Monthly report exported to Excel or PDF'], art: 'hr', cta: 'Explore employees' },
+  { id: 'analytics', eyebrow: 'Reports & analytics', icon: BarChart3, title: 'Decisions on today\u2019s numbers.', text: 'Profit and loss, GST returns, sales by item and customer, and an AI morning plan.', points: ['GSTR-1, GSTR-3B, P&L and balance sheet', 'Bill-wise profit and dues ageing', 'Ask questions about your business in plain words'], art: 'reports', cta: 'Explore analytics' },
 ];
 
 const INDUSTRIES: Array<{ icon: LucideIcon; title: string; text: string; tags: string[] }> = [
@@ -113,42 +125,6 @@ function useReveal() {
   }, []);
 }
 
-/**
- * The feature mock-ups stand on their own plane. This leans each one towards the pointer, so moving across the
- * section turns the screens as a real object would. Only where there is a real pointer, and never when the reader
- * has asked for less movement; a touch screen and a keyboard get the fixed lean the stylesheet gives them.
- */
-function useTilt() {
-  const box = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const root = box.current;
-    if (!root) return;
-    if (!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const planes = Array.from(root.querySelectorAll<HTMLElement>('.st-feature-mock'));
-    let frame = 0;
-    const move = (e: PointerEvent) => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        for (const el of planes) {
-          const r = el.getBoundingClientRect();
-          // How far the pointer is from the middle of this screen, as -1 … 1 across and down.
-          const x = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (r.width || 1)));
-          const y = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / (r.height || 1)));
-          const flip = el.closest('.st-feature')?.classList.contains('flip') ? 1 : -1;
-          el.style.setProperty('--ry', `${flip * 9 + x * 7}deg`);
-          el.style.setProperty('--rx', `${3 - y * 5}deg`);
-        }
-      });
-    };
-    const leave = () => { for (const el of planes) { el.style.removeProperty('--ry'); el.style.removeProperty('--rx'); } };
-    root.addEventListener('pointermove', move);
-    root.addEventListener('pointerleave', leave);
-    return () => { cancelAnimationFrame(frame); root.removeEventListener('pointermove', move); root.removeEventListener('pointerleave', leave); };
-  }, []);
-  return box;
-}
 
 function HeroShowcase() {
   const [i, setI] = useState(0);
@@ -183,10 +159,13 @@ function HeroShowcase() {
 
 export default function Landing() {
   useReveal();
-  const features = useTilt();
+  const page = useRef<HTMLDivElement>(null);
+  // One observer drives every data-d-* element on the page, including the ones further down that React has
+  // not rendered yet (src/lib/scroll3d.ts).
+  useEffect(() => (page.current ? trackTree(page.current) : undefined), []);
   useEffect(() => { document.title = 'Corpus360 Lite — Bill Faster. Stock Smarter. Grow Bigger.'; }, []);
   return (
-    <div className="st">
+    <div className="st" ref={page}>
       <LxHeader />
       <main id="main">
         {/* 2. Hero */}
@@ -207,7 +186,7 @@ export default function Landing() {
               </ul>
               <div className="st-apps"><AppDownloads variant="hero" /></div>
             </div>
-            <HeroShowcase />
+            <Stage3D className="st-hero-stage" />
           </div>
         </section>
 
@@ -238,7 +217,7 @@ export default function Landing() {
         </section>
 
         {/* 4. Product showcase */}
-        <section className="st-sec st-3d" id="features" ref={features}>
+        <section className="st-sec st-3d" id="features">
           <div className="st-wrap">
             <div className="st-head reveal"><span className="st-eyebrow">Product</span><h2>Powerful tools. <span className="st-hl">One connected platform.</span></h2><p>Each module works on its own and better together.</p></div>
             {SHOWCASE.map((f, k) => (
@@ -250,7 +229,7 @@ export default function Landing() {
                   <ul className="st-checks">{f.points.map((p) => <li key={p}><Check size={15} /> {p}</li>)}</ul>
                   <Link to="/signup" className="st-link">{f.cta} <ArrowRight size={15} /></Link>
                 </div>
-                <div className="st-feature-mock reveal">{f.mock}</div>
+                <div className="st-feature-art" data-d-present style={{ ["--d-delay" as string]: "80ms" }}>{(() => { const Art = MODULE_ART[f.art]; return <Art />; })()}</div>
               </div>
             ))}
           </div>
@@ -268,6 +247,23 @@ export default function Landing() {
                   <ul>{g.items.map((i) => { const t = typeof i === 'string' ? i : i.t; return <li key={t}><Check size={14} /> <span>{t}{typeof i !== 'string' && !g.addon && <em className="st-addon">Add-on</em>}</span></li>; })}</ul>
                 </div>
               ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Product showcase: the app itself, laid back in space and running. */}
+        <section className="st-sec st-grey d3-showsec" id="showcase">
+          <div className="st-wrap">
+            <div className="st-head" data-d-rise><span className="st-eyebrow">See it running</span><h2>The same platform, <span className="st-hl">in your kind of shop</span>.</h2><p>Five real counters, each a screen the product actually draws. Pick one, or let it play.</p></div>
+            <div className="d3-show" data-d-lay>
+              <div className="d3-show-stack">
+                {/* two panels standing behind, so the live one reads as the front of a stack */}
+                <div className="d3-win-back b1" aria-hidden="true" />
+                <div className="d3-win-back b2" aria-hidden="true" />
+                <div className="d3-show-front" data-d-present>
+                  <HeroShowcase />
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -362,7 +358,13 @@ export default function Landing() {
         </section>
 
         {/* 9. CTA */}
-        <section className="st-cta">
+        <section className="st-cta d3-close">
+          <div className="st-wrap d3-close-in" data-d-rise>
+            <div className="d3-close-mark d-float">
+              <span className="d3-close-rings" aria-hidden="true">{[180, 300, 440, 620].map((d) => <i key={d} style={{ width: d, height: d }} />)}</span>
+              <BrandMark size={62} title="Corpus360 Lite" />
+            </div>
+          </div>
           <div className="st-wrap st-cta-in reveal">
             <div><h2>Ready to manage your business <span className="st-hl">smarter</span>?</h2><p>Bring billing, inventory, attendance and business operations together in one platform.</p></div>
             <div className="st-ctas">
