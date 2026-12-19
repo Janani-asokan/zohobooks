@@ -151,3 +151,8 @@ html.native-ios input, html.native-ios textarea, html.native-ios select { font-s
 .fp-x { display: inline-flex; border: 0; background: transparent; cursor: pointer; padding: 2px; border-radius: 50%; color: inherit; opacity: .6; }
 .fp-x:hover:not(:disabled) { opacity: 1; background: var(--ink-200, #e2e8f0); color: var(--danger, #b3261e); }
 .fp-x:disabled { cursor: default; opacity: .3; }
+/* Three presses, and which one we are on: without it, being asked again looks like having failed. */
+.fp-steps { display: flex; gap: 7px; align-items: center; }
+.fp-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-200, #e2e8f0); transition: background .2s ease, transform .2s ease; }
+.fp-dot.is-got { background: var(--green-600, #16a34a); }
+.fp-dot.is-now { background: var(--brand, #0f766e); transform: scale(1.35); }

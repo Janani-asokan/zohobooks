@@ -116,13 +116,13 @@ export const FEATURES: FeatureDef[] = [
   {
     key: 'attendance', name: 'Staff attendance', group: 'Staff',
     summary: 'Staff punch in and out on a fingerprint scanner at the shop, or with their own phone’s fingerprint and location.',
-    includes: ['Fingerprint scanner at the shop (Mantra MFS100)', 'Check in / out with location (and distance from the shop)', 'Fingerprint of their own phone or laptop', 'Who is in today, and a monthly report with hours', 'Shifts, late arrival and payable hours', 'Leave requests and approvals, holidays, regularization'],
+    includes: ['Fingerprint scanner at the shop (Mantra MFS100)', 'Check in / out with location (and distance from the shop)', 'Who is in today, and a monthly report with hours', 'Shifts, late arrival and payable hours', 'Leave requests and approvals, holidays, regularization'],
     levels: [
       { key: 'manual', name: 'Location check-in', description: 'Staff tap Check in; where they were is recorded. The owner can also mark by hand.' },
-      { key: 'biometric', name: 'Fingerprint check-in', description: 'Staff punch on the shop’s fingerprint scanner, or confirm with their own phone’s fingerprint.' },
+      { key: 'thumb', name: 'Fingerprint scanner', description: 'Staff punch on the shop’s fingerprint reader. Nothing to type and no password.' },
     ],
     available: true, api: [/^\/attendance(\/|$)/], pages: [/^\/app\/attendance(\/|$)/],
-    defaultMonthly: { manual: 99, biometric: 299 },
+    defaultMonthly: { manual: 99, thumb: 299 },
   },
   {
     key: 'hr', name: 'HR & people', group: 'Staff',

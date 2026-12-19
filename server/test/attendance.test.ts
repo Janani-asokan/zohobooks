@@ -1,40 +1,8 @@
-import crypto from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { freshDb, login } from './helpers';
 import { query } from '../src/db';
 import { attendanceSummary } from '../../shared/attendance';
 
-/**
- * A pretend phone: a WebAuthn authenticator with a P-256 key that "unlocks" with the fingerprint (user verified).
- * It answers exactly as a browser's navigator.credentials does, so the server's checks run for real.
- */
-const ORIGIN = 'http://localhost:5173';
-const b64 = (b: Buffer) => b.toString('base64url');
-function phone(opts: { uv?: boolean; counter?: boolean } = {}) {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const credentialId = b64(crypto.randomBytes(32));
-  let count = 0;
-  const authData = (origin = ORIGIN) => {
-    const flags = Buffer.from([opts.uv === false ? 0x01 : 0x05]);
-    const ctr = Buffer.alloc(4); if (opts.counter !== false) ctr.writeUInt32BE(++count);
-    return Buffer.concat([crypto.createHash('sha256').update(new URL(origin).hostname).digest(), flags, ctr]);
-  };
-  return {
-    credentialId,
-    register: (o: { challenge: string; token: string }, origin = ORIGIN) => ({
-      token: o.token, credentialId,
-      clientDataJSON: b64(Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge: o.challenge, origin }))),
-      authenticatorData: b64(authData(origin)), publicKey: b64(publicKey.export({ format: 'der', type: 'spki' }) as Buffer), algorithm: -7, label: 'Test phone',
-    }),
-    sign: (o: { challenge: string; token: string }, origin = ORIGIN, key = privateKey) => {
-      const cd = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: o.challenge, origin }));
-      const ad = authData(origin);
-      const signature = crypto.sign('sha256', Buffer.concat([ad, crypto.createHash('sha256').update(cd).digest()]), { key, dsaEncoding: 'der' });
-      return { token: o.token, credentialId, clientDataJSON: b64(cd), authenticatorData: b64(ad), signature: b64(signature) };
-    },
-  };
-}
-const SELFIE = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(3000)]).toString('base64');
 const SHOP = { lat: 13.0827, lng: 80.2707 }; // Chennai
 const FAR = { lat: 13.0827, lng: 80.2907 }; // ~2.2 km east
 
@@ -48,64 +16,49 @@ beforeAll(async () => {
   await freshDb();
   shopId = (await query("SELECT shop_id FROM users WHERE email = 'owner@shop.com'"))[0].shop_id;
   await query("DELETE FROM shop_features WHERE shop_id = $1 AND feature_key = 'attendance'", [shopId]);
-  await setLevel('biometric');
+  await setLevel('thumb');
 });
 
-describe('fingerprint check-in', () => {
-  const dev = phone();
+describe('what a check-in has to prove', () => {
   let sales: Awaited<ReturnType<typeof login>>;
   beforeAll(async () => { sales = await login('sales@shop.com', 'sales123'); });
 
-  it('asks for the fingerprint, and never for a selfie, at the top level', async () => {
-    const me = (await sales.get('/api/shop/attendance/me')).body;
-    expect(me).toMatchObject({ level: 'biometric', needs: { selfie: false, biometric: true }, state: 'out', canManage: false, devices: [] });
-    // No level asks for a photo any more: this is fingerprint attendance, so the only thing missing is the finger.
-    expect((await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP })).body.error).toMatch(/fingerprint/);
+  /*
+   * Nothing but the finger. A selfie and a device passkey were both asked for once and both are gone: staff
+   * walk through this door twice a day, and every extra step was somewhere to get stuck. These assertions are
+   * the guard against either creeping back.
+   */
+  it('asks for no selfie and no passkey, whatever the shop is set to', async () => {
+    for (const lvl of ['manual', 'thumb']) {
+      await setLevel(lvl);
+      const me = (await sales.get('/api/shop/attendance/me')).body;
+      expect(me, lvl).toMatchObject({ level: lvl, needs: { selfie: false, biometric: false }, canManage: false });
+    }
   });
 
-  it('sets up the phone: the key must be for our site and the person verified on the device', async () => {
-    const opts = async () => (await sales.post('/api/shop/attendance/devices/options')).body;
-    expect((await sales.post('/api/shop/attendance/devices').send(dev.register(await opts(), 'https://evil.example'))).status).toBe(400);
-    expect((await sales.post('/api/shop/attendance/devices').send(phone({ uv: false }).register(await opts()))).body.error).toMatch(/fingerprint or face/);
-    const o = await opts();
-    const r = await sales.post('/api/shop/attendance/devices').send(dev.register(o));
-    expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect((await sales.post('/api/shop/attendance/devices').send(dev.register(o))).status).toBe(400); // the same challenge twice
-    expect((await sales.get('/api/shop/attendance/me')).body.devices).toHaveLength(1);
-  });
-
-  it('checks in with a signed fingerprint check, a selfie and location; a replay or another key is refused', async () => {
-    const ch = (await sales.post('/api/shop/attendance/challenge')).body;
-    expect(ch.allow).toEqual([dev.credentialId]);
-    const forged = dev.sign(ch, ORIGIN, crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey);
-    expect((await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, selfie: SELFIE, assertion: forged })).body.error).toMatch(/didn’t verify/);
-    const good = dev.sign(ch);
-    const r = await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, accuracy: 12, selfie: SELFIE, assertion: good });
-    expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(r.body).toMatchObject({ kind: 'in', method: 'biometric', hasSelfie: true, deviceLabel: 'Test phone' });
-    // The same signed answer again (as if copied off the network): refused.
-    expect((await sales.post('/api/shop/attendance/mark').send({ kind: 'out', ...SHOP, selfie: SELFIE, assertion: good })).status).toBe(400);
-    expect((await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, selfie: SELFIE, assertion: dev.sign((await sales.post('/api/shop/attendance/challenge').send()).body) })).status).toBe(409); // already in
-    const out = await sales.post('/api/shop/attendance/mark').send({ kind: 'out', ...SHOP, selfie: SELFIE, assertion: dev.sign((await sales.post('/api/shop/attendance/challenge').send()).body) });
-    expect(out.status, JSON.stringify(out.body)).toBe(200);
+  it('checks in and out on a plain tap, and will not punch the same way twice', async () => {
+    await setLevel('thumb');
+    const i = await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, accuracy: 12 });
+    expect(i.status, JSON.stringify(i.body)).toBe(200);
+    expect(i.body).toMatchObject({ kind: 'in', method: 'location' });
+    expect((await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP })).status).toBe(409);
+    const o = await sales.post('/api/shop/attendance/mark').send({ kind: 'out', ...SHOP });
+    expect(o.status, JSON.stringify(o.body)).toBe(200);
     expect((await sales.get('/api/shop/attendance/me')).body).toMatchObject({ state: 'out', marks: [{ kind: 'in' }, { kind: 'out' }] });
   });
 
-  it('a device that can’t do fingerprint (the phone app) still checks in with a selfie, flagged for the owner', async () => {
-    const r = await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, selfie: SELFIE, noBiometric: 'unsupported' });
-    expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ method: 'selfie', note: expect.stringMatching(/^No fingerprint/) });
+  it('lets a punch through when the phone will not give a location, with the reason on the register', async () => {
+    await setLevel('manual');
+    const acct = await login('accounts@shop.com', 'accounts123');
+    const r = await acct.post('/api/shop/attendance/mark').send({ kind: 'in', noLocation: 'Location is blocked for this site' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.note).toMatch(/^No location: Location is blocked/);
+    await acct.post('/api/shop/attendance/mark').send({ kind: 'out', noLocation: 'Location is blocked for this site' });
   });
 
-  it('staff see only their own; they can’t open the register or someone else’s selfie', async () => {
+  it('staff see only their own and cannot open the register', async () => {
     expect((await sales.get('/api/shop/attendance/day')).status).toBe(403);
-    const owner = await login('owner@shop.com', 'owner123');
-    const mine = (await owner.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, selfie: SELFIE, noBiometric: 'unsupported' })).body;
-    expect((await sales.get(`/api/shop/attendance/marks/${mine.id}/selfie`)).status).toBe(403);
-    const own = (await sales.get('/api/shop/attendance/me')).body.marks[0];
-    const img = await sales.get(`/api/shop/attendance/marks/${own.id}/selfie`);
-    expect(img.status).toBe(200);
-    expect(img.headers['content-type']).toBe('image/jpeg');
+    expect((await sales.get('/api/shop/attendance/me')).status).toBe(200);
   });
 });
 
@@ -115,8 +68,11 @@ describe('the owner’s register', () => {
     const branches = (await owner.get('/api/shop/attendance/branches')).body;
     for (const b of branches) expect((await owner.put(`/api/shop/attendance/branches/${b.id}`).send({ ...SHOP, radiusM: 200 })).status).toBe(200);
     await setLevel('manual');
+    // Vignesh punches in here rather than relying on an earlier test having left him in.
+    const vignesh = await login('sales@shop.com', 'sales123');
+    expect((await vignesh.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, accuracy: 12 })).status).toBe(200);
     const mgr = await login('manager@shop.com', 'manager123');
-    const far = await mgr.post('/api/shop/attendance/mark').send({ kind: 'in', ...FAR, accuracy: 20, selfie: SELFIE });
+    const far = await mgr.post('/api/shop/attendance/mark').send({ kind: 'in', ...FAR, accuracy: 20 });
     expect(far.status, JSON.stringify(far.body)).toBe(200);
     expect(far.body.outside).toBe(true);
     expect(far.body.distanceM).toBeGreaterThan(2000);
@@ -138,7 +94,7 @@ describe('the owner’s register', () => {
     expect(who(/Murugan/).minutes).toBeGreaterThanOrEqual(expectMin);
     const month = (await owner.get('/api/shop/attendance/month')).body;
     const mp = month.people.find((p: any) => /Vignesh/.test(p.name));
-    expect(mp).toMatchObject({ daysPresent: 1, noBiometricMarks: 1 });
+    expect(mp).toMatchObject({ daysPresent: 1 });
   });
 
   it('at the location level nothing but the location is needed', async () => {

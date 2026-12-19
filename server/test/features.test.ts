@@ -209,9 +209,9 @@ describe('core features every shop gets', () => {
     // The check-in method is the owner's choice now, not a purchase; a new shop starts at location-only so that
     // staff on a phone with no fingerprint reader are never locked out.
     expect(me.body.level).toBe('manual');
-    const set = await basic.put('/api/shop/attendance/method').send({ method: 'biometric' });
+    const set = await basic.put('/api/shop/attendance/method').send({ method: 'thumb' });
     expect(set.status).toBe(200);
-    expect(set.body.needs).toEqual({ selfie: false, biometric: true }); // every method is reachable without paying
+    expect(set.body.needs).toEqual({ selfie: false, biometric: false }); // every method is reachable without paying
     await basic.put('/api/shop/attendance/method').send({ method: 'manual' });
   });
 
@@ -225,7 +225,7 @@ describe('core features every shop gets', () => {
   });
 
   it('refuses a request to turn attendance on, because it already is', async () => {
-    const r = await basic.post('/api/shop/features/attendance/request').send({ level: 'biometric' });
+    const r = await basic.post('/api/shop/features/attendance/request').send({ level: 'thumb' });
     expect(r.status).toBe(400);
     expect(r.body.error).toMatch(/included for every business/i);
   });

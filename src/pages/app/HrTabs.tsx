@@ -525,10 +525,9 @@ interface StaffRow { id: string; name: string; role: string; active: boolean; sh
  * How strict check-in is. Staff attendance comes with every business, so the owner picks the method here instead of
  * buying a level. Location-only is the default so nobody is shut out by a phone without a fingerprint reader.
  */
-const METHODS: Array<{ key: 'manual' | 'biometric' | 'thumb'; name: string; text: string }> = [
-  { key: 'thumb', name: 'Fingerprint scanner', text: 'Staff place a finger on the reader at the shop. The finger is the proof — nothing to type, nothing to confirm on a phone. Pick this if you have an MFS100.' },
-  { key: 'biometric', name: 'Fingerprint on their own phone', text: 'Staff confirm with their phone’s or laptop’s own fingerprint, and their location is recorded. For staff who work away from the shop.' },
-  { key: 'manual', name: 'Location only', text: 'Staff tap Check in; where they were is recorded. Nothing else is asked for.' },
+const METHODS: Array<{ key: 'manual' | 'thumb'; name: string; text: string }> = [
+  { key: 'thumb', name: 'Fingerprint scanner', text: 'Staff place a finger on the reader at the shop. The finger is the proof — nothing to type, nothing to tap, no password. Pick this if you have an MFS100.' },
+  { key: 'manual', name: 'Location only', text: 'Staff tap Check in on their own phone; where they were is recorded. For staff who work away from the shop.' },
 ];
 
 function CheckinMethod() {

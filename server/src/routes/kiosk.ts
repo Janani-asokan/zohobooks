@@ -162,6 +162,8 @@ kioskRouter.post('/enrol', rateLimit('kiosk-enrol', 20, 15 * 60_000), h(async (r
     // Sealed before it ever reaches Postgres. With no key configured sealTemplate throws, and the enrolment fails
     // loudly, rather than a fingerprint being written in the clear.
     const sealed = template ? sealTemplate(template) : null;
+    // enrol_group defaults to a fresh uuid: a finger enrolled at the kiosk is one impression, and groups the
+    // same way as one registered from the owner's screen.
     const row = await one(db, 'INSERT INTO attendance_thumbs (shop_id, user_id, scanner_id, finger, template, template_v) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
       [k.shop_id, u.id, scannerId, c.finger, sealed?.blob ?? null, sealed?.version ?? 0]);
     await audit(db, null, k.shop_id, 'create', 'attendance_thumb', row!.id, { for: u.name, kiosk: k.label });

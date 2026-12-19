@@ -4,14 +4,13 @@ import { Dashboard, Holidays, LeaveTracker, Reports, ShiftsSetup, Summary, TeamT
 import { useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, CloudOff, Fingerprint, Loader2, LocateFixed, LogIn, LogOut, MapPin, PenLine, RotateCcw, ScanLine, Smartphone, Trash2, UserRound } from 'lucide-react';
+import { CheckCircle2, CloudOff, Fingerprint, Loader2, LocateFixed, LogIn, LogOut, MapPin, PenLine, RotateCcw, ScanLine, Trash2, UserRound } from 'lucide-react';
 import { api, apiHeaders, type ApiError } from '@/api/client';
 import { useMut } from '@/api/hooks';
 import { useToast } from '@/context/ToastContext';
 import { Badge, EmptyState, Field, Modal, PageHeader } from '@/components/ui';
 import { getPosition, type Fix } from '@/lib/geo';
 import { API_BASE, IS_APP } from '@/lib/platform';
-import { biometricSupported, createDeviceKey, deviceLabel, signWithDevice } from '@/lib/webauthn';
 import { rdAvailable, rdCapture, type RdCapture, type RdDevice } from '@/lib/rdService';
 import { dropPunch, heldPunches, holdPunch, newPunchRef, onPunchQueueChange, type HeldPunch } from '@/lib/attendanceQueue';
 import { isNetworkError } from '@/lib/offlineQueue';
@@ -140,10 +139,7 @@ function WaitingPunches() {
 
 function MyAttendance({ me }: { me: Me }) {
   const [open, setOpen] = useState(false);
-  const [canBio, setCanBio] = useState<boolean | null>(null);
-  useEffect(() => { void biometricSupported().then(setCanBio); }, []);
   const lastIn = [...me.marks].reverse().find((m) => m.kind === 'in');
-  const thisDevice = me.devices.length > 0; // a key is per device; the browser picks the one it holds
   return (
     <div className="att-grid">
       <section className="card card-body att-hero">
@@ -156,7 +152,6 @@ function MyAttendance({ me }: { me: Me }) {
         </button>
         <ul className="att-needs small muted">
           <li><MapPin size={14} /> Your location{me.branch?.located ? ` (within ${me.branch.radiusM} m of ${me.branch.name})` : ''}</li>
-          {me.needs.biometric && <li><Fingerprint size={14} /> Your fingerprint{canBio === false ? ' (this device has none: the owner sees that it was skipped)' : ''}</li>}
         </ul>
         {me.marks.length > 0 && (
           <ul className="att-marks">
@@ -173,80 +168,28 @@ function MyAttendance({ me }: { me: Me }) {
         )}
       </section>
       <WaitingPunches />
-      {me.needs.biometric && <Devices me={me} canBio={canBio} hasKey={thisDevice} />}
-      {open && <CheckModal me={me} canBio={!!canBio} onClose={() => setOpen(false)} />}
+      {open && <CheckModal me={me} onClose={() => setOpen(false)} />}
     </div>
   );
 }
 
-function Devices({ me, canBio, hasKey }: { me: Me; canBio: boolean | null; hasKey: boolean }) {
-  const toast = useToast();
-  const qc = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const remove = useMut((id: string) => api.del(`/shop/attendance/devices/${id}`), [['attendance']], { success: 'Device removed' });
-  const setUp = async () => {
-    setBusy(true);
-    try {
-      const o = await api.post<Parameters<typeof createDeviceKey>[0]>('/shop/attendance/devices/options');
-      await api.post('/shop/attendance/devices', { ...(await createDeviceKey(o)), label: deviceLabel() });
-      toast('success', 'Fingerprint set up', 'Check in on this device with your fingerprint or face unlock.');
-      await qc.invalidateQueries({ queryKey: ['attendance'] });
-    } catch (e) { toast('error', (e as Error).message); } finally { setBusy(false); }
-  };
-  return (
-    <section className="card card-body">
-      <h3 style={{ margin: '0 0 6px' }}><Fingerprint size={17} style={{ verticalAlign: -3, marginRight: 6 }} />Fingerprint / face unlock</h3>
-      <p className="small muted" style={{ marginTop: 0 }}>Uses this phone’s or laptop’s own screen lock. Your fingerprint never leaves the device; we only get a signed “yes, it’s them”.</p>
-      {canBio === false ? (
-        <p className="small">{IS_APP ? 'The phone app can’t use this phone’s own fingerprint yet. Open corpus360lite.com in Chrome on this phone to set it up, or punch in at the shop’s fingerprint scanner.' : 'This device has no fingerprint reader of its own. Punch in at the shop’s fingerprint scanner instead.'}</p>
-      ) : (
-        <button className="btn btn-primary btn-sm" disabled={busy || canBio === null} onClick={setUp}>{busy ? <Loader2 size={14} className="spin" /> : <Fingerprint size={14} />} {hasKey ? 'Set up another device' : 'Set up on this device'}</button>
-      )}
-      <RdDeviceLine />
-      {me.devices.length > 0 && (
-        <ul className="att-devices">
-          {me.devices.map((d) => (
-            <li key={d.id}><Smartphone size={15} /> <span>{d.label}<span className="small muted"> · added {new Date(d.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}{d.lastUsedAt ? `, last used ${new Date(d.lastUsedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : ''}</span></span>
-              <button className="icon-btn" aria-label={`Remove ${d.label}`} onClick={() => window.confirm(`Remove ${d.label}? You can set it up again.`) && remove.mutate(d.id)}><Trash2 size={15} /></button></li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/** Says whether a fingerprint scanner (Mantra MFS100 / MFS110 and the like) is plugged into this computer. */
-function RdDeviceLine() {
-  const [dev, setDev] = useState<RdDevice | null | undefined>(undefined);
-  useEffect(() => { void rdAvailable().then(setDev); }, []);
-  if (!dev) return null;
-  return (
-    <p className="small" style={{ margin: '10px 0 0', display: 'flex', gap: 8, alignItems: 'center' }}>
-      <ScanLine size={15} /> <span><strong>{dev.model}</strong> fingerprint scanner is connected to this computer{dev.serial ? ` (${dev.serial})` : ''}. Use it at check-in instead of this device’s own fingerprint.</span>
-    </p>
-  );
-}
-
-/** Check in / out: location starts at once, then the fingerprint, as the shop's level needs. */
-function CheckModal({ me, canBio, onClose }: { me: Me; canBio: boolean; onClose: () => void }) {
+/** Check in / out: the location starts on its own, and the shop's fingerprint reader is offered if one is there. */
+function CheckModal({ me, onClose }: { me: Me; onClose: () => void }) {
   const toast = useToast();
   const qc = useQueryClient();
   const shopId = useShopUser().shop.id;
   const kind = me.state === 'in' ? 'out' : 'in';
   const [fix, setFix] = useState<Fix | null>(null);
   const [geoErr, setGeoErr] = useState('');
-  const [skipGeo, setSkipGeo] = useState(false);
   const [scan, setScan] = useState<RdCapture | null>(null);
   const [busy, setBusy] = useState(false);
   const locate = () => { setGeoErr(''); setFix(null); getPosition(20000, 0).then(setFix).catch((e: Error) => setGeoErr(e.message)); };
   useEffect(locate, []);
-  const useBio = me.needs.biometric && canBio && me.devices.length > 0;
-  // A fingerprint scanner on this computer stands in for the device's own fingerprint or face unlock.
-  const bioMissing = me.needs.biometric && canBio && me.devices.length === 0 && !scan;
-  // Location is wanted at every check-in, but a phone with it switched off must not be a dead end: the check-in goes
-  // through with the reason written on it, which the owner sees on the register.
-  const locationReady = !!fix || (skipGeo && !!geoErr);
-  const ready = locationReady && !bioMissing;
+  // Location is wanted at every check-in, but it must never be a dead end: a blocked or missing fix lets the
+  // punch through with the reason written on it, which the owner sees on the register. Nobody is kept standing
+  // at the door arguing with a browser permission.
+  const locationReady = !!fix || !!geoErr;
+  const ready = locationReady;
   const submit = async () => {
     setBusy(true);
     const madeAt = new Date();
@@ -257,12 +200,9 @@ function CheckModal({ me, canBio, onClose }: { me: Me; canBio: boolean; onClose:
       kind, lat: fix?.lat, lng: fix?.lng, accuracy: fix?.accuracy ?? 0,
       noLocation: fix ? undefined : (geoErr || 'This device couldn’t give a location'),
       rd: scan ?? undefined,
-      noBiometric: me.needs.biometric && !useBio && !scan ? 'unsupported' : undefined,
     };
     try {
-      let assertion;
-      if (useBio && !scan) assertion = await signWithDevice(await api.post('/shop/attendance/challenge'));
-      await api.post('/shop/attendance/mark', { ...body, assertion, clientRef: ref, madeAt: madeAt.toISOString() });
+      await api.post('/shop/attendance/mark', { ...body, clientRef: ref, madeAt: madeAt.toISOString() });
       toast('success', kind === 'in' ? 'Checked in' : 'Checked out', istTime(madeAt));
       await qc.invalidateQueries({ queryKey: ['attendance'] });
       onClose();
@@ -274,7 +214,7 @@ function CheckModal({ me, canBio, onClose }: { me: Me; canBio: boolean; onClose:
       if (isNetworkError(e)) {
         await holdPunch({
           ref, where: 'me', shopId, who: 'me', kind, madeAt: madeAt.toISOString(),
-          body: { ...body, noBiometric: me.needs.biometric ? 'unsupported' : undefined },
+          body: { ...body },
         });
         toast('info', kind === 'in' ? 'Checked in, waiting to send' : 'Checked out, waiting to send',
           `${istTime(madeAt)} · kept on this phone. It goes out by itself when the internet is back, and counts for this time.`);
@@ -290,29 +230,23 @@ function CheckModal({ me, canBio, onClose }: { me: Me; canBio: boolean; onClose:
       footer={<>
         <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" disabled={!ready || busy} onClick={submit}>
-          {busy ? <Loader2 size={15} className="spin" /> : useBio && !scan ? <Fingerprint size={15} /> : <CheckCircle2 size={15} />} {useBio && !scan ? 'Confirm with fingerprint' : kind === 'in' ? 'Check in' : 'Check out'}
+          {busy ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} />} {kind === 'in' ? 'Check in' : 'Check out'}
         </button>
       </>}>
-      <div className={`att-step${geoErr && !skipGeo ? ' warn' : ''}`}>
+      <div className={`att-step${geoErr ? ' warn' : ''}`}>
         <LocateFixed size={16} />
         {fix ? <span>Location found <span className="muted small">(±{fix.accuracy} m)</span></span>
           : geoErr ? (
             <span>
               <span style={{ color: 'var(--danger)' }}>{geoErr}</span>
-              {skipGeo
-                ? <span className="small muted" style={{ display: 'block', marginTop: 6 }}>Going ahead without a location. The owner sees why on the register.</span>
-                : (
-                  <span className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                    <button className="btn btn-secondary btn-sm" onClick={locate}><LocateFixed size={14} /> Try again</button>
-                    <button className="btn btn-ghost btn-sm" onClick={() => setSkipGeo(true)}>Carry on without it</button>
-                  </span>
-                )}
+              <span className="small muted" style={{ display: 'block', marginTop: 6 }}>You can still {kind === 'in' ? 'check in' : 'check out'} — the owner sees on the register that there was no location.</span>
+              <span className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                <button className="btn btn-secondary btn-sm" onClick={locate}><LocateFixed size={14} /> Try again</button>
+              </span>
             </span>
           ) : <span className="muted"><Loader2 size={14} className="spin" /> Finding your location…</span>}
       </div>
-      <RdStep scan={scan} onScan={setScan} needed={me.needs.biometric && (!canBio || me.devices.length === 0)} />
-      {bioMissing && <div className="att-step warn"><AlertTriangle size={16} /> Set up fingerprint on this device first (below the Check in button), or use a fingerprint scanner.</div>}
-      {me.needs.biometric && !canBio && !scan && <div className="att-step muted small"><Fingerprint size={16} /> This device has no fingerprint reader, so the check-in goes through without one. The owner sees that.</div>}
+      <RdStep scan={scan} onScan={setScan} needed={false} />
     </Modal>
   );
 }

@@ -300,3 +300,67 @@ export async function testScan(timeoutSec = 15): Promise<{ ok: boolean; quality?
     return { ok: false, message: 'Lost contact with the scanner. Check it is plugged in, then try again.' };
   }
 }
+
+/* ===================== Registering a finger, properly ===================== */
+
+/**
+ * Registering used to take one reading and keep it. One reading is one way a finger happened to land on the
+ * glass that morning -- a little to the left, pressed a little harder -- and every punch afterwards was matched
+ * against that single impression. Three readings of the same finger cover far more of the print, so the person
+ * is recognised whichever way they put their hand down.
+ *
+ * It also changes what a poor reading means. The reader is asked for a low floor here and the quality is judged
+ * on this side, so instead of refusing and saying it did not work, the screen can say what was wrong with that
+ * press and wait for the next one.
+ */
+export interface EnrolRead {
+  /** A template worth keeping. */
+  ok: boolean;
+  template?: string;
+  quality?: number;
+  nfiq?: number;
+  /** True when this is worth another try rather than a reason to stop: nothing placed, or placed poorly. */
+  retry: boolean;
+  message: string;
+}
+
+/** The lowest reading we will keep. Below this a print matches badly for years, so it is worth asking again. */
+export const ENROL_MIN_QUALITY = 60;
+
+export async function enrolRead(timeoutSec = 12): Promise<EnrolRead> {
+  let r: { ErrorCode: string; ErrorDescription?: string; IsoTemplate?: string; Quality?: number; Nfiq?: number };
+  try {
+    // A low floor on the reader's side so a weak press still comes back and can be talked about, instead of
+    // being refused with a message nobody can act on.
+    r = await mantra('capture', { Quality: 25, TimeOut: timeoutSec }, (timeoutSec + 5) * 1000);
+  } catch {
+    mantraBase = null;
+    return { ok: false, retry: false, message: 'Lost contact with the scanner. Check it is plugged in, then try again.' };
+  }
+  if (/time ?out|-1140/i.test(`${r.ErrorCode} ${r.ErrorDescription ?? ''}`)) {
+    return { ok: false, retry: true, message: '' };
+  }
+  if (r.ErrorCode !== '0' || !r.IsoTemplate) {
+    return { ok: false, retry: true, message: r.ErrorDescription || 'That press didn’t read. Place the finger flat on the glass and hold still.' };
+  }
+  const q = r.Quality ?? 0;
+  if (q < ENROL_MIN_QUALITY) {
+    return {
+      ok: false, retry: true, quality: q, nfiq: r.Nfiq,
+      message: `That press read ${q} out of 100 — not clear enough to keep. Wipe the finger and the glass, press flat over the middle of the window, and hold still for a second.`,
+    };
+  }
+  return { ok: true, retry: false, template: r.IsoTemplate, quality: q, nfiq: r.Nfiq, message: '' };
+}
+
+/**
+ * Is this the same finger as the one already taken? Registering a left thumb on top of a right one makes a
+ * person who is recognised half the time, which looks like the scanner being unreliable. Null means the reader
+ * could not say, and the caller should let it pass rather than block on a question it cannot answer.
+ */
+export async function sameFinger(a: string, b: string): Promise<boolean | null> {
+  try {
+    const r = await mantra<{ ErrorCode: string; Status?: boolean }>('verify', { ProbTemplate: a, GalleryTemplate: b, BioType: 'FMR' }, 10_000);
+    return r.ErrorCode === '0' ? !!r.Status : null;
+  } catch { return null; }
+}

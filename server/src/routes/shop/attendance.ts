@@ -4,7 +4,6 @@ import { rateLimit, type UserCtx } from '../../auth';
 import { audit } from '../../audit';
 import { many, one, type Db } from '../../db';
 import { badRequest, conflict, forbidden, notFound, parse } from '../../http';
-import { newChallenge, verifyAssertion, verifyRegistration } from '../../services/webauthn';
 import { istDate } from '../../../../shared/support';
 import { attendanceSummary, type Mark } from '../../../../shared/attendance';
 import { km } from './field';
@@ -12,7 +11,7 @@ import { T, allowed } from './ctx';
 import { notifyPunch, attendanceSmsSetting, punchSmsTo } from '../../services/punchSms';
 import { attendanceSmsTemplate } from '../../services/sms';
 import { randomToken, sha256 } from '../../auth';
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { newEnrolCode } from '../kiosk';
 import { biometricKeyMalformed, biometricKeyReady, sealTemplate } from '../../services/biometric';
 import { punchTime, lateNote } from '../../services/punchTime';
@@ -20,7 +19,7 @@ import { punchTime, lateNote } from '../../services/punchTime';
 /*
  * Staff attendance (add-on). Each person checks in and out from their own phone or laptop. What a check-in must
  * carry depends on the shop's level: location always; a selfie from "Selfie + location" up; and at the
- * "Fingerprint / face unlock" level, a signature from a device key the person set up (services/webauthn.ts).
+ * the finger read on the shop's own scanner when one is used.
  * People with attendance.manage see everyone, mark by hand (recorded as such) and set each branch's location.
  */
 export const attendanceRouter = Router();
@@ -37,11 +36,12 @@ const canManage = (c: UserCtx) => allowed(c, 'attendance.manage');
 const level = async (db: Db, shopId: string) =>
   String((await one(db, 'SELECT attendance_method FROM shops WHERE id = $1', [shopId]))?.attendance_method ?? 'manual');
 /**
- * No level asks for a selfie any more: this is fingerprint attendance, and a photo of someone's face proved
- * nothing a finger doesn't prove better. 'thumb' means the shop punches on a fingerprint reader, so the finger
- * is the proof. Location is still recorded when the device offers it, as it is at every level.
+ * Nothing is demanded at the gate but the finger. No level asks for a selfie, and none asks the person to
+ * confirm with their device's passkey either: both were steps people got stuck on, and neither proved anything
+ * the shop's own fingerprint reader doesn't prove better. 'thumb' means the shop punches on that reader.
+ * Location is recorded when the device offers it, as it is at every level.
  */
-const needs = (lvl: string) => ({ selfie: false, biometric: lvl === 'biometric' });
+const needs = (_lvl: string) => ({ selfie: false, biometric: false });
 /** The shop punches on a fingerprint reader, so the finger is the proof and nothing else is demanded. */
 const thumbOnly = (lvl: string) => lvl === 'thumb';
 
@@ -82,45 +82,7 @@ attendanceRouter.get('/attendance/me', T(async (db, req, c) => {
   };
 }));
 
-/* ---------- Device fingerprint / face unlock (WebAuthn) ---------- */
-
-attendanceRouter.post('/attendance/devices/options', T(async (db, _req, c) => {
-  const { challenge, token } = newChallenge(c.id, 'register');
-  const existing = await devicesOf(db, c.shopId, c.id);
-  return { challenge, token, user: { id: Buffer.from(c.id).toString('base64url'), name: c.email, displayName: c.name }, exclude: existing.map((d) => d.credential_id) };
-}));
-
-attendanceRouter.post('/attendance/devices', rateLimit('att-device', 10, 60 * 60_000), T(async (db, req, c) => {
-  const b = parse(z.object({
-    token: z.string().max(500), credentialId: z.string().max(1400), clientDataJSON: z.string().max(4000), authenticatorData: z.string().max(4000),
-    publicKey: z.string().max(2000), algorithm: z.number().int(), label: z.string().trim().max(60).default(''),
-  }), req.body);
-  const reg = verifyRegistration(c.id, b);
-  if (await one(db, 'SELECT 1 FROM attendance_devices WHERE shop_id = $1 AND credential_id = $2', [c.shopId, reg.credentialId])) throw conflict('This device is already set up.');
-  const n = (await devicesOf(db, c.shopId, c.id)).length;
-  if (n >= 5) throw badRequest('You already have 5 devices set up. Remove one first.');
-  const row = await one(db, `INSERT INTO attendance_devices (shop_id, user_id, credential_id, public_key, algorithm, sign_count, label)
-      VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [c.shopId, c.id, reg.credentialId, reg.publicKey, reg.algorithm, reg.signCount, b.label || 'This device']);
-  await audit(db, req, c.shopId, 'create', 'attendance_device', row!.id, { label: b.label });
-  return { id: row!.id };
-}));
-
-attendanceRouter.delete('/attendance/devices/:id', T(async (db, req, c) => {
-  const d = await one(db, 'SELECT id, user_id FROM attendance_devices WHERE shop_id = $1 AND id = $2 AND removed_at IS NULL', [c.shopId, req.params.id]);
-  if (!d) throw notFound('Device');
-  if (d.user_id !== c.id && !canManage(c)) throw forbidden('This is someone else’s device');
-  await db.query('UPDATE attendance_devices SET removed_at = now() WHERE id = $1', [d.id]);
-  await audit(db, req, c.shopId, 'delete', 'attendance_device', d.id, {});
-  return { ok: true };
-}));
-
 /* ---------- Check in / out ---------- */
-
-/** A challenge for the next check-in, with the device keys that may sign it. */
-attendanceRouter.post('/attendance/challenge', T(async (db, _req, c) => {
-  const { challenge, token } = newChallenge(c.id, 'mark');
-  return { challenge, token, allow: (await devicesOf(db, c.shopId, c.id)).map((d) => d.credential_id) };
-}));
 
 const selfieBytes = (s: string) => {
   const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(s);
@@ -173,30 +135,17 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
   }
 
   let method: 'biometric' | 'selfie' | 'location' | 'rd' = selfie ? 'selfie' : 'location';
-  let deviceId: string | null = null;
+  const deviceId: string | null = null;
   let note = [b.note, lateNote(when)].filter(Boolean).join(' · ');
   if (b.lat === undefined) note = [`No location: ${b.noLocation}`, note].filter(Boolean).join(' · ');
-  // A registered-device scan proves a live finger on that scanner, so it stands in for the device's own fingerprint
-  // or face unlock -- the shop PCs that have the scanner are exactly the ones with no fingerprint reader of their own.
+  // A reading from the shop's own scanner proves a live finger was on the glass, which is the whole proof this
+  // product rests on. Nothing else is demanded at the gate.
   if (b.rd) {
     if (await one(db, 'SELECT 1 FROM attendance_marks WHERE shop_id = $1 AND rd_hash = $2', [c.shopId, b.rd.hash])) {
       throw conflict('That fingerprint reading has already been used. Please scan again.');
     }
     method = 'rd';
     note = [`Scanner ${b.rd.model}${b.rd.serial ? ` (${b.rd.serial})` : ''}`, note].filter(Boolean).join(' · ');
-  }
-  if (need.biometric && !b.rd) {
-    if (b.assertion) {
-      const dev = await one(db, 'SELECT * FROM attendance_devices WHERE shop_id = $1 AND user_id = $2 AND credential_id = $3 AND removed_at IS NULL', [c.shopId, c.id, b.assertion.credentialId]);
-      if (!dev) throw badRequest('This device isn’t set up for your fingerprint. Set it up first.');
-      const count = verifyAssertion(c.id, b.assertion, dev);
-      await db.query('UPDATE attendance_devices SET sign_count = $2, last_used_at = now() WHERE id = $1', [dev.id, count]);
-      method = 'biometric'; deviceId = dev.id;
-    } else if (b.noBiometric === 'unsupported') {
-      note = ['No fingerprint: this device can’t do it', note].filter(Boolean).join(' · ');
-    } else {
-      throw badRequest('Confirm with your fingerprint or face unlock to check in.');
-    }
   }
 
   const br = await homeBranch(db, c.shopId, c.id);
@@ -339,7 +288,7 @@ attendanceRouter.put('/attendance/all-staff', T(async (db, req, c) => {
 
 attendanceRouter.put('/attendance/method', T(async (db, req, c) => {
   if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
-  const b = parse(z.object({ method: z.enum(['manual', 'biometric', 'thumb']) }), req.body);
+  const b = parse(z.object({ method: z.enum(['manual', 'thumb']) }), req.body);
   await db.query('UPDATE shops SET attendance_method = $2 WHERE id = $1', [c.shopId, b.method]);
   await audit(db, req, c.shopId, 'update', 'attendance_method', c.shopId, { method: b.method });
   return { level: b.method, needs: needs(b.method) };
@@ -390,10 +339,14 @@ const selfOnly = (c: UserCtx, userId: string) => {
 
 attendanceRouter.get('/attendance/thumbs', T(async (db, _req, c) => {
   const mine = !canManage(c);
-  return (await many(db, `SELECT t.id, t.user_id, u.name, t.scanner_id, t.finger, t.template IS NOT NULL AS has_template, t.created_at
+  // One row per finger, not per impression: a finger registered from three reads is three rows that share an
+  // enrol_group, and the shop should see "Right thumb", not "Right thumb, Right thumb, Right thumb".
+  return (await many(db, `SELECT min(t.id::text) AS id, t.enrol_group, t.user_id, u.name, min(t.scanner_id) AS scanner_id, min(t.finger) AS finger,
+        bool_or(t.template IS NOT NULL) AS has_template, count(*)::int AS samples, min(t.created_at) AS created_at
       FROM attendance_thumbs t JOIN users u ON u.id = t.user_id
-      WHERE t.shop_id = $1 AND t.removed_at IS NULL AND ($2::uuid IS NULL OR t.user_id = $2) ORDER BY u.name, t.created_at`, [c.shopId, mine ? c.id : null]))
-    .map((t) => ({ id: t.id, userId: t.user_id, name: t.name, scannerId: t.scanner_id, finger: t.finger, hasTemplate: t.has_template, createdAt: t.created_at }));
+      WHERE t.shop_id = $1 AND t.removed_at IS NULL AND ($2::uuid IS NULL OR t.user_id = $2)
+      GROUP BY t.enrol_group, t.user_id, u.name ORDER BY u.name, min(t.created_at)`, [c.shopId, mine ? c.id : null]))
+    .map((t) => ({ id: t.id, userId: t.user_id, name: t.name, scannerId: t.scanner_id, finger: t.finger, hasTemplate: t.has_template, samples: t.samples, createdAt: t.created_at }));
 }));
 
 /** Links a staff member to the ID their finger has in the scanner (scanners that recognise the finger themselves). */
@@ -410,8 +363,11 @@ attendanceRouter.post('/attendance/thumbs', T(async (db, req, c) => {
 }));
 
 attendanceRouter.delete('/attendance/thumbs/:id', T(async (db, req, c) => {
+  // Removing a finger removes every impression of it, or the leftovers would still match at the door.
   const r = await db.query(`UPDATE attendance_thumbs SET removed_at = now(), template = NULL
-      WHERE shop_id = $1 AND id = $2 AND removed_at IS NULL AND ($3::uuid IS NULL OR user_id = $3)`, [c.shopId, req.params.id, canManage(c) ? null : c.id]);
+      WHERE shop_id = $1 AND removed_at IS NULL AND ($3::uuid IS NULL OR user_id = $3)
+        AND enrol_group = (SELECT enrol_group FROM attendance_thumbs WHERE shop_id = $1 AND id = $2)`,
+  [c.shopId, req.params.id, canManage(c) ? null : c.id]);
   if (!r.rowCount) throw notFound('Thumb');
   await audit(db, req, c.shopId, 'delete', 'attendance_thumb', req.params.id, {});
   return { ok: true };
@@ -431,15 +387,19 @@ attendanceRouter.post('/attendance/thumbs/scan', T(async (db, req, c) => {
     userId: z.string().uuid(),
     finger: z.string().trim().max(30).default(''),
     /** The ISO template the reader produced, base64. Sealed before it is written, never stored in the clear. */
-    template: z.string().min(40).max(40_000),
+    template: z.string().min(40).max(40_000).optional(),
+    /** Several impressions of the same finger, which is what registering does now. */
+    templates: z.array(z.string().min(40).max(40_000)).min(1).max(6).optional(),
     quality: z.number().min(0).max(100).optional(),
   }), req.body);
   selfOnly(c, b.userId);
   const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [c.shopId, b.userId]);
   if (!u) throw notFound('Staff member');
-  let raw: Buffer;
-  try { raw = Buffer.from(b.template, 'base64'); } catch { throw badRequest('That fingerprint didn’t come through. Scan again.'); }
-  if (raw.length < 20) throw badRequest('That fingerprint didn’t come through. Scan again.');
+  const given = b.templates ?? (b.template ? [b.template] : []);
+  if (!given.length) throw badRequest('That fingerprint didn’t come through. Scan again.');
+  let raws: Buffer[];
+  try { raws = given.map((t) => Buffer.from(t, 'base64')); } catch { throw badRequest('That fingerprint didn’t come through. Scan again.'); }
+  if (raws.some((r) => r.length < 20)) throw badRequest('That fingerprint didn’t come through. Scan again.');
   // Without the key a fingerprint cannot be stored safely, so say that plainly rather than failing as "something
   // went wrong": the owner is standing at the scanner and needs to know it is a setting, not their finger.
   if (!biometricKeyReady()) {
@@ -447,14 +407,21 @@ attendanceRouter.post('/attendance/thumbs/scan', T(async (db, req, c) => {
       ? 'This shop’s fingerprint key is not a valid key, so fingerprints cannot be saved. Ask support to check BIOMETRIC_KEY on the server.'
       : 'Fingerprints cannot be saved until the fingerprint key is set up on the server. Ask support to set BIOMETRIC_KEY, then register again.');
   }
-  const sealed = sealTemplate(raw);
-  // A reader that hands over a template has no ID of its own for the finger, so the row gets one of ours, the same
-  // way the kiosk's enrolment does. Nothing reads it; it only keeps each registered finger a row apart.
-  const scannerId = `T${randomInt(100000, 999999)}`;
-  const row = await one(db, `INSERT INTO attendance_thumbs (shop_id, user_id, scanner_id, finger, template, template_v)
-      VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [c.shopId, u.id, scannerId, b.finger, sealed.blob, sealed.version]);
-  await audit(db, req, c.shopId, 'create', 'attendance_thumb', row!.id, { for: u.name, how: 'scanner', quality: b.quality ?? null });
-  return { id: row!.id, name: u.name };
+  // Every impression is its own row so that matching at the door runs against all of them; they share a group
+  // so the shop sees, and removes, one finger.
+  const group = randomUUID();
+  let first = '';
+  for (const raw of raws) {
+    const sealed = sealTemplate(raw);
+    // A reader that hands over a template has no ID of its own for the finger, so the row gets one of ours, the
+    // same way the kiosk's enrolment does. Nothing reads it; it only keeps each row apart.
+    const scannerId = `T${randomInt(100000, 999999)}`;
+    const row = await one(db, `INSERT INTO attendance_thumbs (shop_id, user_id, scanner_id, finger, template, template_v, enrol_group)
+        VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [c.shopId, u.id, scannerId, b.finger, sealed.blob, sealed.version, group]);
+    first ||= row!.id as string;
+  }
+  await audit(db, req, c.shopId, 'create', 'attendance_thumb', first, { for: u.name, how: 'scanner', quality: b.quality ?? null, samples: raws.length });
+  return { id: first, name: u.name, samples: raws.length };
 }));
 
 attendanceRouter.post('/attendance/thumbs/enrol-code', T(async (db, req, c) => {

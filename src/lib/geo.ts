@@ -10,7 +10,9 @@ export function getPosition(timeout = 20000, maxAge = 0): Promise<Fix> {
     if (!('geolocation' in navigator)) return reject(new Error('This device can’t share its location.'));
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) }),
-      (e) => reject(new Error(e.code === e.PERMISSION_DENIED ? 'Location is blocked. Allow location for this site in your browser settings, then try again.'
+      // "Blocked" means the browser has already been told no and will not ask again, so the way back has to be
+      // spelled out: a shopkeeper does not know that the icon left of the address bar is where permissions live.
+      (e) => reject(new Error(e.code === e.PERMISSION_DENIED ? 'Location is blocked for this site. Click the icon just left of the web address (a slider or a lock), set Location to Allow, then reload the page.'
         : e.code === e.TIMEOUT ? 'Couldn’t get your location in time. Step outside or turn on GPS, then try again.' : 'Couldn’t get your location. Turn on GPS and try again.')),
       // Check-ins need a fresh fix (maxAge 0); background tracking can reuse one up to a minute old.
       { enableHighAccuracy: true, timeout, maximumAge: maxAge },

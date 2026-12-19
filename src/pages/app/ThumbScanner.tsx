@@ -6,7 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { Badge, EmptyState, Field, Modal, Toggle } from '@/components/ui';
 import { PUBLIC_ORIGIN } from '@/lib/platform';
-import { mantraDriver, type ScanHit, type ScannerProbe } from '@/lib/thumbScanner';
+import { enrolRead, sameFinger, type ScannerProbe } from '@/lib/thumbScanner';
 import ScannerSetup from '@/components/ScannerSetup';
 
 type Kiosk = { id: string; label: string; branch: string | null; createdAt: string; lastSeenAt: string | null };
@@ -16,6 +16,8 @@ type SmsSet = { on: boolean; to: string; available: boolean; sendsTo: string };
 const ago = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Never');
 
 const FINGERS = ['Right thumb', 'Left thumb', 'Right index', 'Left index'];
+/** How many impressions of one finger we keep. Three is the usual number, and it is what makes matching hold up. */
+const NEEDED = 3;
 
 /**
  * Attendance → Thumb scanner.
@@ -53,71 +55,115 @@ function ScanModal({ who, userId, mine, onClose }: { who: string; userId: string
   const qc = useQueryClient();
   const toast = useToast();
   const [finger, setFinger] = useState(FINGERS[0]!);
-  const [phase, setPhase] = useState<'waiting' | 'saving' | 'done' | 'error'>('waiting');
+  const [phase, setPhase] = useState<'reading' | 'saving' | 'done' | 'error'>('reading');
+  const [taken, setTaken] = useState<string[]>([]);
+  const [hint, setHint] = useState('');
   const [note, setNote] = useState('');
-  const [quality, setQuality] = useState<number | null>(null);
+  const [best, setBest] = useState<number | null>(null);
+  const [round, setRound] = useState(0);
 
+  /*
+   * One run of this effect is one whole registration: collect the presses, then save them. It is keyed on the
+   * round rather than on the phase, because the phase changes partway through -- and an effect that restarts on
+   * its own phase tears its loop down between sending the templates and hearing back, leaving the screen saying
+   * "Saving" for ever. The stop flag, not a guard ref, is what keeps two loops off one reader: React runs an
+   * effect twice on mount in development, and a ref would block the run that counts.
+   */
   useEffect(() => {
-    if (phase !== 'waiting') return;
-    let used = false;
-    const stop = mantraDriver.listen((hit: ScanHit) => {
-      if (used || !hit.template) return;
-      used = true;
-      setPhase('saving');
-      setQuality(hit.quality ?? null);
-      void (async () => {
-        try {
-          await api.post('/shop/attendance/thumbs/scan', { userId, finger, template: hit.template, quality: hit.quality });
-          setPhase('done');
-          // A weak read still registers, but it is the reason punching in feels slow later, so it is said now.
-          const weak = (hit.quality !== undefined && hit.quality < 60) || (hit.nfiq !== undefined && hit.nfiq >= 4);
-          setNote(weak ? 'That read was on the weak side. If punching in feels slow, scan the same finger again.' : '');
-          await qc.invalidateQueries({ queryKey: ['attendance'] });
-        } catch (e) {
-          setPhase('error');
-          setNote(e instanceof ApiError ? e.message : (e as Error).message);
+    if (phase !== 'reading') return;
+    let stop = false;
+    void (async () => {
+      const got: string[] = [];
+      let top = 0;
+      while (!stop && got.length < NEEDED) {
+        const r = await enrolRead();
+        if (stop) return;
+        if (!r.ok) {
+          if (!r.retry) { setPhase('error'); setNote(r.message); return; }
+          if (r.message) setHint(r.message);
+          continue;
         }
-      })();
-    }, (m) => { setPhase('error'); setNote(m); });
-    return () => { used = true; stop(); };
-  }, [phase, finger, userId, qc]);
+        // Two impressions of two different fingers make someone the scanner knows half the time, which reads
+        // as a faulty reader rather than a mixed-up registration.
+        if (got.length) {
+          const same = await sameFinger(r.template!, got[0]!);
+          if (stop) return;
+          if (same === false) {
+            setHint(`That looks like a different finger. Use the same ${finger.toLowerCase()} for all ${NEEDED} presses.`);
+            continue;
+          }
+        }
+        got.push(r.template!);
+        top = Math.max(top, r.quality ?? 0);
+        setTaken([...got]);
+        setBest(top);
+        setHint(got.length < NEEDED ? 'Good. Lift the finger right off, then place it again — slightly differently each time.' : '');
+      }
+      if (stop) return;
+      setPhase('saving');
+      try {
+        await api.post('/shop/attendance/thumbs/scan', { userId, finger, templates: got, quality: top });
+        if (stop) return;
+        setPhase('done');
+        await qc.invalidateQueries({ queryKey: ['attendance'] });
+      } catch (e) {
+        if (stop) return;
+        setPhase('error');
+        setNote(e instanceof ApiError ? e.message : (e as Error).message);
+      }
+    })();
+    return () => { stop = true; };
+    // phase is read, not watched, for the reason above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [round, finger, userId, qc]);
 
-  const again = () => { setPhase('waiting'); setNote(''); setQuality(null); };
+  const again = () => { setTaken([]); setHint(''); setNote(''); setBest(null); setPhase('reading'); setRound((n) => n + 1); };
 
   return (
     <Modal
       open
       onClose={onClose}
-      title={mine ? 'Register my fingerprint' : `Register ${who}’s fingerprint`}
+      title={mine ? 'Register my fingerprint' : `Register ${who}\u2019s fingerprint`}
       footer={phase === 'done' || phase === 'error'
-        ? <><button className="btn btn-secondary" onClick={again}>Scan again</button><button className="btn btn-primary" onClick={() => { onClose(); if (phase === 'done') toast('success', `${mine ? 'Your' : `${who}’s`} fingerprint is registered`); }}>Done</button></>
+        ? <><button className="btn btn-secondary" onClick={again}>Start again</button><button className="btn btn-primary" onClick={() => { onClose(); if (phase === 'done') toast('success', `${mine ? 'Your' : `${who}\u2019s`} fingerprint is registered`); }}>Done</button></>
         : <button className="btn btn-secondary" onClick={onClose}>Cancel</button>}
     >
       <div className="fp-scan">
         <div className={`fp-art is-${phase}`} aria-hidden>
           <Fingerprint size={92} strokeWidth={1.1} />
-          {phase === 'waiting' && <span className="fp-sweep" />}
+          {phase === 'reading' && <span className="fp-sweep" />}
           {phase === 'saving' && <Loader2 className="fp-badge spin" size={26} />}
           {phase === 'done' && <CheckCircle2 className="fp-badge ok" size={28} />}
           {phase === 'error' && <XCircle className="fp-badge bad" size={28} />}
         </div>
 
+        {/* Three presses, and which one we are on. Without this the second request to place the same finger
+            looks like the first one having failed. */}
+        {(phase === 'reading' || phase === 'saving') && (
+          <div className="fp-steps" aria-label={`Press ${Math.min(taken.length + 1, NEEDED)} of ${NEEDED}`}>
+            {Array.from({ length: NEEDED }, (_, i) => (
+              <span key={i} className={`fp-dot ${i < taken.length ? 'is-got' : i === taken.length ? 'is-now' : ''}`} />
+            ))}
+          </div>
+        )}
+
         <p className="fp-say" role="status">
-          {phase === 'waiting' && `Place the ${finger.toLowerCase()} on the scanner`}
-          {phase === 'saving' && 'Reading…'}
+          {phase === 'reading' && (taken.length === 0
+            ? `Place the ${finger.toLowerCase()} on the scanner`
+            : `Place the same finger again \u2014 press ${taken.length + 1} of ${NEEDED}`)}
+          {phase === 'saving' && 'Saving\u2026'}
           {phase === 'done' && 'Fingerprint saved'}
-          {phase === 'error' && 'That didn’t work'}
+          {phase === 'error' && 'That didn\u2019t work'}
         </p>
 
         <p className="small muted fp-sub">
-          {phase === 'waiting' && 'Press flat and hold still for a second. It saves by itself — nothing to press.'}
-          {phase === 'saving' && 'Keep the finger on the glass.'}
-          {phase === 'done' && <>{mine ? 'You' : who} can punch in at the scanner now.{quality !== null ? ` Read quality ${quality} out of 100.` : ''}</>}
+          {phase === 'reading' && (hint || `We take ${NEEDED} presses so the finger is recognised however it lands on the glass. Press flat and hold still for a second.`)}
+          {phase === 'saving' && 'Keeping all three presses.'}
+          {phase === 'done' && <>{mine ? 'You' : who} can punch in at the scanner now. {NEEDED} presses kept{best !== null ? `, best read ${best} out of 100` : ''}.</>}
           {phase === 'error' && note}
         </p>
-        {phase === 'done' && note && <p className="small fp-weak">{note}</p>}
 
-        {phase === 'waiting' && (
+        {phase === 'reading' && taken.length === 0 && (
           <label className="fp-finger small muted">
             Finger
             <select className="select" value={finger} onChange={(e) => setFinger(e.target.value)}>
@@ -241,6 +287,7 @@ function ScannerAdmin({ ready }: { ready: boolean }) {
   const [noReader, setNoReader] = useState<{ id: string; name: string } | null>(null);
   const [smsTo, setSmsTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState(false);
   const people = (staff.data ?? []).filter((s) => s.active);
   const byUser = new Map<string, Thumb[]>();
   for (const t of thumbs.data ?? []) byUser.set(t.userId, [...(byUser.get(t.userId) ?? []), t]);
@@ -251,17 +298,36 @@ function ScannerAdmin({ ready }: { ready: boolean }) {
     toast('success', on ? 'Punch SMS on' : 'Punch SMS off');
   });
   const open = (p: Staff) => (ready ? setScan({ id: p.id, name: p.name }) : setNoReader({ id: p.id, name: p.name }));
+  /**
+   * Turns this computer into the punch screen in one press. Creating a kiosk, naming it and carrying its link to
+   * another tab was the step shops gave up on, and none of it is needed when the reader is on this desk.
+   */
+  const openPunchHere = async () => {
+    setOpening(true);
+    try {
+      const made = await api.post<{ key: string }>('/shop/attendance/kiosks', { label: `This computer · ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` });
+      await qc.invalidateQueries({ queryKey: ['attendance'] });
+      window.open(`${PUBLIC_ORIGIN}/kiosk#k=${made.key}`, '_blank', 'noopener');
+    } catch (e) { toast('error', e instanceof ApiError ? e.message : (e as Error).message); } finally { setOpening(false); }
+  };
 
   return (
     <div className="stack" style={{ gap: 16 }}>
       <section className="card card-body">
-        <div>
+        <div className="row between" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'flex-start' }}>
+          <div style={{ minWidth: 240, flex: 1 }}>
           <h3 style={{ margin: 0 }}><Fingerprint size={18} /> Staff fingerprints</h3>
           <p className="small muted" style={{ margin: '4px 0 0' }}>
             {ready
               ? 'Press Register next to a name and have that person put a finger on the scanner. That is the whole thing — nothing to type, nothing to save.'
               : 'Connect the scanner to this computer (see above) and registering becomes one tap per person.'}
           </p>
+          </div>
+          {/* The punch screen on this very computer. Staff queue at the reader that is already plugged in here;
+              there is nothing to name, no link to carry and no second device to set up. */}
+          <button className="btn btn-secondary" disabled={!ready || opening} onClick={() => void openPunchHere()}>
+            {opening ? <Loader2 size={15} className="spin" /> : <MonitorSmartphone size={15} />} Open the punch screen here
+          </button>
         </div>
         {people.length ? (
           <ul className="fp-list" style={{ marginTop: 12 }}>

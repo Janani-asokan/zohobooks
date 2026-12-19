@@ -22,7 +22,7 @@ beforeAll(async () => {
   await freshDb();
   shopId = (await query("SELECT shop_id FROM users WHERE email = 'owner@shop.com'"))[0].shop_id;
   await query("DELETE FROM shop_features WHERE shop_id = $1 AND feature_key = 'attendance'", [shopId]);
-  await setLevel('biometric');
+  await setLevel('manual');
 });
 
 describe('check-in when the device can’t do everything', () => {
@@ -41,10 +41,7 @@ describe('check-in when the device can’t do everything', () => {
     await sales.post('/api/shop/attendance/mark').send({ kind: 'out', ...SHOP, selfie: SELFIE, rd: scan() });
   });
 
-  it('takes a registered-scanner reading in place of the device’s own fingerprint, and never the same reading twice', async () => {
-    // Without the scanner and without a device key, the top level still asks for a fingerprint.
-    expect((await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, selfie: SELFIE })).body.error).toMatch(/fingerprint/i);
-
+  it('records a reading from the shop’s scanner, and never the same reading twice', async () => {
     const one = scan();
     const r = await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, accuracy: 9, selfie: SELFIE, rd: one });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
