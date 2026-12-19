@@ -324,3 +324,86 @@ For the record, since the brief was explicit about them:
 - No duplicate payments or attendance punches are possible — both are protected by an idempotency key, with tests.
 - The authentication architecture was not changed to achieve the visual design.
 - No model identifier appears in any commit message, code comment or anything else pushed to the repository.
+
+---
+
+## 7. The website review (Dr. Amal M R, 17 December 2026) — re-checked
+
+Every item in the PDF, checked again against the code on 19 December.
+
+### Must fix: wrong or misleading content
+
+| # | Item | State |
+|---|---|---|
+| 1 | "MADE IN LONDON" | **Fixed** — now "Made in India. Built for quality and growth." |
+| 2 | "Every module, on every plan" | **Fixed** — heading is now "Every module, in one place", the "nothing is a mock-up" claim is gone, and every paid line is tagged *Add-on* with a link to pricing |
+| 3 | Sample invoice arithmetic | **Fixed, and fixed properly** — the tax and total are now *computed* from the line items rather than typed in, so they cannot drift again. Recent transactions shows ₹9,019.50 for INV-0214, matching |
+| 4 | About Us "monthly or annual" vs annual-only pricing | **Fixed** — About Us now says "an annual subscription" |
+| 5 | iOS vs Windows, and the missing Android button | **Fixed** — iOS is gone everywhere (web, Android and Windows throughout), and the Android download button sits beside the Windows one on a computer, with a QR code to scan |
+
+### Broken or empty links
+
+| Link | State |
+|---|---|
+| Book a Demo | **Fixed** — opens the help desk |
+| Contact Support | **Fixed** — opens the help desk |
+| WhatsApp us | **Fixed** — `wa.me/917736172733` |
+| Contact Us in the footer | **Fixed** — added under Company |
+| About Us effective date | **Fixed** — 7 December 2026, like the rest |
+
+### Consistency and branding
+
+| Item | State |
+|---|---|
+| Copyright line | **Fixed** — "© 2026 Aleta Software Labs Private Limited. All rights reserved." |
+| **Brand spelling** | **Fixed in this round** — see below |
+| Footer tagline | **Fixed** — reuses the homepage line |
+| Footer Product menu | **Fixed** — "WhatsApp Marketing" → "WhatsApp Bill Sharing", "Thermal Barcode Hub" → "Barcode Labels" |
+| Footer Solutions menu | **Fixed** — the same six as the Industries section |
+| Restaurant tables | **Fixed** — the animation now shows menu categories under the heading "Counter billing", matching the card |
+| Sample data: Anitha M | **Fixed** — "Absent" in both the attendance and the employees mock-ups |
+
+### Claims to soften
+
+All four are now worded as the review suggested: "The database is backed up every day", "each business's records are kept apart", "Optional SMS alerts for every punch (charges may apply)", and prices carry "+ GST". The trial no longer says "50 invoices **a month**".
+
+### Items to verify — **still open, and only you can close them**
+
+- CIN `U72500KL2019PTC058934`, GSTIN `32AASCA5385P1ZW` and the incorporation date 23 July 2019 against the MCA and GST certificates.
+- The remaining 14 policy documents, for the same three problems (monthly plans, iOS, add-on pricing).
+
+---
+
+## 8. One brand, one spelling
+
+The review found the product written three ways. The app was the worst of it: the sidebar and the licence card
+rendered **"corpus360"**, lowercase, from an outlined SVG wordmark that could not be edited without regenerating
+it from the font.
+
+The lockup now sets the name as **text** — "Corpus360 **Lite**", the same two-tone form the website header has
+always used. Text scales with whatever size the lockup is given, stays selectable, can be read aloud by a screen
+reader, and can be corrected in future without a font and a build script.
+
+Changed to **Corpus360 Lite** across 40 files, including the places a customer actually meets the name:
+
+- the **sidebar** and the **sign-in page**;
+- the **licence card** and the licence welcome, in the app and in print;
+- the **Cashfree checkout** — it said "Corpus360" on the payment page;
+- **emails**: welcome, confirm your email, reset your password, shop closed;
+- the **OTP notice**, the Google sign-in error, and "this number is already on a login";
+- **support chat** system lines and the pre-filled WhatsApp messages;
+- the scanner setup guide, the Android install steps, the Windows and Android download buttons, the print-helper
+  and voice-model messages, and the PDF footer.
+
+**Deliberately left alone**, because they are files on disk that existing links point at, not prose:
+`CorpusLite-Setup.exe`, `CorpusLite.apk` and `Corpus360PrintHelper.exe`. Renaming them would break every download
+link already in the wild. Say the word and they can be renamed with redirects from the old names.
+
+**Worth knowing:** the hint under Super admin → Configuration → SMS now shows the DLT template as
+"…to log in to Corpus360 Lite…". The server only sends MSG91 a template id and the variables — the wording that
+actually reaches a phone is whatever DLT approved, so if your registered template says "Corpus360Lite", that is
+what customers will see until you register new wording.
+
+Verified in a browser at 1440×900: the sidebar, the sign-in page, the licence card, the subscription page and the
+three plan cards all read "Corpus360 Lite", with no console errors and no overflow. The built bundle contains
+"Corpus360 Lite" 98 times and the old lowercase card wordmark zero times. 879 tests pass.
