@@ -15,7 +15,7 @@ import { CORE_FEATURES } from '../../../shared/features';
  * lists them.
  *
  * The Features page is a catalogue — every add-on, flat, with its price and its switch. That is the right screen
- * once you know what you want. It is the wrong screen for an owner wondering whether Corpus360 does the thing
+ * once you know what you want. It is the wrong screen for an owner wondering whether Corpus360 Lite does the thing
  * their business needs at all, because "quotes_orders" and "tally" mean nothing until you know what they are for.
  *
  * So this page sells solutions: Invoicing, Accounting, Microfinance and the rest, each saying what the business
@@ -114,7 +114,7 @@ export default function Solutions() {
       <PageHeader
         icon={LayoutGrid}
         title="Explore solutions"
-        subtitle="What Corpus360 can do for your business, and what each part costs."
+        subtitle="What Corpus360 Lite can do for your business, and what each part costs."
         actions={me.can('admin') ? <Link className="btn btn-secondary" to="/app/features">Full add-on list <ArrowRight size={15} /></Link> : undefined}
       />
 

@@ -215,7 +215,7 @@ function NewLoan({ onClose }: { onClose: () => void }) {
 
         <label className="row small" style={{ gap: 8, cursor: 'pointer' }}>
           <input type="checkbox" className="checkbox" checked={f.existingLoan} onChange={(e) => setF({ ...f, existingLoan: e.target.checked })} />
-          This loan was already running before we started using Corpus360
+          This loan was already running before we started using Corpus360 Lite
         </label>
         {f.existingLoan && (
           <Field label="Already repaid" required hint="Recorded as an opening receipt, not as money collected today" error={err.alreadyRepaid}>

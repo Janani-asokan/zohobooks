@@ -51,12 +51,12 @@ export function LicenseWelcome() {
   const bits = useMemo(() => Array.from({ length: 36 }, (_, i) => ({ left: `${(i * 97) % 100}%`, delay: `${(i % 9) * 0.12}s`, bg: COLORS[i % COLORS.length] })), []);
   if (!open) return null;
   return (
-    <Modal open onClose={close} title="Your licence is active" subtitle="Here is your Corpus360 licence card." size="lg"
+    <Modal open onClose={close} title="Your licence is active" subtitle="Here is your Corpus360 Lite licence card." size="lg"
       footer={<><button className="btn btn-secondary" onClick={() => window.print()}><Printer size={15} /> Print licence</button><button className="btn btn-primary" onClick={close}>Start using it</button></>}>
       <div className="lic-welcome">
         <div className="lic-confetti" aria-hidden="true">{bits.map((b, i) => <i key={i} style={{ left: b.left, animationDelay: b.delay, background: b.bg }} />)}</div>
         <LicenseCard l={l} />
-        <h2>Welcome to Corpus360 {l.planName}</h2>
+        <h2>Welcome to Corpus360 Lite {l.planName}</h2>
         <div className="muted">{l.shopName} is licensed till <strong>{fmtDate(l.licenseEnd)}</strong>. Thank you for choosing us.</div>
         <div style={{ textAlign: 'left', width: '100%', maxWidth: 520 }}><LicenseIncludes l={l} /></div>
       </div>

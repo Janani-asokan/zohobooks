@@ -153,7 +153,7 @@ const OTP_SENDS_PER_HOUR = 5;
 const OTP_TRIES = 5;
 const OTP_GAP_S = 30;
 const mobile10 = (v: string) => { const n = smsNumber(v); return n ? n.slice(2) : null; };
-const OTP_SENT = 'If this number is on a Corpus360 login, an OTP is on its way. It\u2019s valid for 10 minutes.';
+const OTP_SENT = 'If this number is on a Corpus360 Lite login, an OTP is on its way. It\u2019s valid for 10 minutes.';
 
 /**
  * Every channel is MSG91, in one of three ways:
@@ -204,7 +204,7 @@ authRouter.post(
     if (!m) throw badRequest('Enter your 10-digit mobile number.', { phone: 'Enter a 10-digit mobile number' });
     const users = await query("SELECT id FROM users WHERE phone = $1 AND active AND email NOT LIKE '%@deleted.invalid'", [m]);
     if (users.length > 1) throw new HttpError(409, 'This mobile number is on more than one login. Sign in with your email and password.', 'otp_ambiguous');
-    // Same answer whether or not the number is on a login, so the form can't be used to find out who uses Corpus360.
+    // Same answer whether or not the number is on a login, so the form can't be used to find out who uses Corpus360 Lite.
     if (users.length === 0) return res.json({ sent: true, message: OTP_SENT, wait: OTP_GAP_S });
     const [row] = await query(
       `INSERT INTO login_otps (mobile) VALUES ($1)
@@ -313,7 +313,7 @@ authRouter.post(
     const p = await findPrincipal(gu.email);
     if (p?.type === 'super') throw new HttpError(403, 'Super admins sign in with their email and password.', 'google_super');
     // No login with this email yet: the page offers to create a shop with it (name and email filled in).
-    if (!p) throw new HttpError(404, `There’s no Corpus360 login for ${gu.email} yet.`, 'google_no_account', { email: gu.email, name: gu.name });
+    if (!p) throw new HttpError(404, `There’s no Corpus360 Lite login for ${gu.email} yet.`, 'google_no_account', { email: gu.email, name: gu.name });
     const r = p.row;
     if (r.locked_until && new Date(r.locked_until) > new Date()) throw new HttpError(423, 'This login is locked after too many failed attempts. Try again later.', 'locked');
     await finishLogin(req, res, p, b.remember ?? true, 'google');
@@ -364,7 +364,7 @@ async function completeSignup(req: Request, res: import('express').Response, f: 
   sendMail({
     kind: 'welcome', shopId: shop.id,
     to: f.email,
-    subject: 'Welcome to Corpus360',
+    subject: 'Welcome to Corpus360 Lite',
     text: `Hi ${f.ownerName},\n\nYour workspace "${f.shopName}" is ready, with a free trial of every feature.\nSign in any time at ${config.appUrl}/login with ${f.email}.`,
   }).catch((e) => console.error(`[mail] Welcome email to ${f.email} failed: ${(e as Error).message}`));
   res.status(201).json({ ...(await mePayload(req)), ...(req.headers['x-client'] === 'corpuslite' ? { token } : {}) });
@@ -400,7 +400,7 @@ async function sendEmailCode(id: string, email: string, ownerName: string) {
     kind: 'signup_code',
     to: email,
     // The code is only in the body: subjects show on lock screens and in server logs.
-    subject: 'Confirm your email for Corpus360',
+    subject: 'Confirm your email for Corpus360 Lite',
     text: `Hi ${ownerName},\n\nEnter this code to finish creating your shop:\n\n    ${code}\n\n`
       + `It works for ${SIGNUP_CODE.ttlMinutes} minutes. If you didn't try to sign up, ignore this email: no account is created without the code.`,
   });
@@ -440,7 +440,7 @@ authRouter.post(
       `SELECT 1 FROM users u JOIN shops s ON s.id = u.shop_id
          WHERE u.phone = $1 AND u.active AND u.deleted_at IS NULL AND u.email NOT LIKE '%@deleted.invalid'
            AND s.active AND s.deletion_requested_at IS NULL`, [mobile])).length) {
-      throw new HttpError(409, 'This mobile number is already on a Corpus360 login. Sign in instead, or use another number.', 'phone_taken', { phone: 'Already on a login' });
+      throw new HttpError(409, 'This mobile number is already on a Corpus360 Lite login. Sign in instead, or use another number.', 'phone_taken', { phone: 'Already on a login' });
     }
     const form: SignupForm = { shopName: b.shopName, ownerName: b.ownerName, email, phone: b.phone, city: b.city, businessType: b.businessType,
       passwordHash: await hashPassword(b.password ?? randomToken()) };
@@ -501,7 +501,7 @@ authRouter.post(
       `SELECT 1 FROM users u JOIN shops s ON s.id = u.shop_id
          WHERE u.phone = $1 AND u.active AND u.deleted_at IS NULL AND u.email NOT LIKE '%@deleted.invalid'
            AND s.active AND s.deletion_requested_at IS NULL`, [r.phone])).length) {
-      throw new HttpError(409, 'This mobile number is already on a Corpus360 login. Sign in instead.', 'phone_taken');
+      throw new HttpError(409, 'This mobile number is already on a Corpus360 Lite login. Sign in instead.', 'phone_taken');
     }
     await completeSignup(req, res, r.form);
   }),
@@ -630,7 +630,7 @@ authRouter.post(
       await sendMail({
         kind: 'password_reset', shopId: p.type === 'user' ? p.row.shop_id : null,
         to: p.row.email,
-        subject: 'Reset your Corpus360 password',
+        subject: 'Reset your Corpus360 Lite password',
         text: `Hi ${p.row.name},\n\nUse this link to set a new password (valid for 30 minutes):\n${url}\n\nIf you didn't request this, you can ignore this email.`,
       }).catch((e) => console.error(`[mail] Password reset email to ${p.row.email} failed: ${(e as Error).message}`));
       if (config.exposeDevResetLinks) devResetUrl = url;
@@ -757,7 +757,7 @@ authRouter.post(
     void sendMail({
       kind: 'shop_closed', shopId: shop.id,
       to: shop.email,
-      subject: 'Your Corpus360 shop has been closed',
+      subject: 'Your Corpus360 Lite shop has been closed',
       text: `Hi ${shop.owner_name},\n\n"${shop.name}" was closed on ${todayISO()} and everyone has been signed out.\n\n`
         + `Changed your mind? Reply to this email or contact support within ${SHOP_RESTORE_DAYS} days and we can restore it. `
         + `After that, the names, emails and passwords of the shop's logins are erased. Bills and accounts are kept until `

@@ -15,7 +15,7 @@ export function FullPageSpinner() {
         <Loader2 size={28} className="spin" style={{ color: 'var(--brand-600)' }} />
         {slow && (
           <div role="status">
-            <div className="strong">Connecting to Corpus360…</div>
+            <div className="strong">Connecting to Corpus360 Lite…</div>
             <div className="small muted" style={{ marginTop: 4 }}>This is taking longer than usual. Check your internet connection; the app keeps trying.</div>
             <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 12 }} onClick={() => window.location.reload()}>Try again</button>
           </div>

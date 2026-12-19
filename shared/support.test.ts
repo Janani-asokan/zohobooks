@@ -44,7 +44,7 @@ describe('WhatsApp support', () => {
   it('writes a message that says who is asking and why, and links to it', async () => {
     const { waLink, whatsappSupportText } = await import('./support');
     const t = whatsappSupportText({ shopName: 'Aravind Computer Store', userName: 'Aravind', question: '  printer   not printing  ' });
-    expect(t).toBe('Hi Corpus360 support, I need help.\nShop: Aravind Computer Store\nName: Aravind\nAbout: printer not printing');
+    expect(t).toBe('Hi Corpus360 Lite support, I need help.\nShop: Aravind Computer Store\nName: Aravind\nAbout: printer not printing');
     expect(whatsappSupportText({ shopName: 'S', userName: 'U' })).not.toContain('About');
     expect(waLink('919840012345', 'a b&c')).toBe('https://wa.me/919840012345?text=a%20b%26c');
   });

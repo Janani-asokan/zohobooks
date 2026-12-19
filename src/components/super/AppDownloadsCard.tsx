@@ -70,7 +70,7 @@ export function AppDownloadsCard() {
         <div className="small"><MonitorDown size={14} style={{ verticalAlign: -2 }} /> <strong>Windows:</strong> built with every server update, nothing to do. <a href={WINDOWS_DOWNLOAD} download>Download to check</a></div>
         <div className="small">
           <Smartphone size={14} style={{ verticalAlign: -2 }} /> <strong>Android app file:</strong>{' '}
-          {a?.apk ? <>CorpusLite {a.apk.version} · {(a.apk.bytes / 1_048_576).toFixed(1)} MB · <a href={a.apk.url} download>download to check</a></> : <span className="muted">none yet. Upload the signed .apk so visitors can install it.</span>}
+          {a?.apk ? <>Corpus360 Lite {a.apk.version} · {(a.apk.bytes / 1_048_576).toFixed(1)} MB · <a href={a.apk.url} download>download to check</a></> : <span className="muted">none yet. Upload the signed .apk so visitors can install it.</span>}
         </div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
           <input ref={fileRef} type="file" accept=".apk,application/vnd.android.package-archive" hidden onChange={(e) => void upload(e.target.files?.[0])} />

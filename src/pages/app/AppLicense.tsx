@@ -18,7 +18,7 @@ export default function AppLicense() {
   const days = daysUntil(me.shop.licenseEnd);
   return (
     <div className="page">
-      <PageHeader title="Your licence" subtitle="Your Corpus360 software licence." />
+      <PageHeader title="Your licence" subtitle="Your Corpus360 Lite software licence." />
       <section className="card card-body stack" style={{ gap: 14 }}>
         <LicenseCard l={l} />
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>

@@ -200,3 +200,16 @@ tr.row-click { cursor: pointer; }
 .legal-body ul, .legal-body ol { padding-left: 1.2rem; }
 .legal-body li { margin: 4px 0; }
 .legal-links { display: flex; gap: 16px; flex-wrap: wrap; border-top: 1px solid var(--line, var(--ink-100)); margin-top: 32px; padding-top: 14px; }
+
+/* Brand lockup: mark + "Corpus360 Lite" (src/components/Logo.tsx). The name is text, not an outline, so it reads
+   the same spelling as the website header and scales with whatever height the lockup is given. Both parts take
+   the inherited colour, so the lockup is legible on the navy sidebar and on a white card without a second rule. */
+.brand-lockup { display: inline-flex; align-items: center; gap: calc(var(--bl-h, 18px) * 0.42); color: inherit; }
+.brand-lockup-name {
+  font-size: calc(var(--bl-h, 18px) * 1.12);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.brand-lockup-name > span { font-weight: 500; opacity: 0.72; margin-left: 0.12em; }

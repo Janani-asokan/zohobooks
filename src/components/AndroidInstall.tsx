@@ -11,7 +11,7 @@ export default function AndroidInstall({ info, onClose }: { info: AppsInfo['andr
   const qr = useQr(onAndroid() ? null : target);
   const mb = info.apk ? `${(info.apk.bytes / 1_048_576).toFixed(1)} MB` : '';
   return (
-    <Modal open onClose={onClose} title="Get the Android app" subtitle={info.apk?.version ? `CorpusLite ${info.apk.version}${mb ? ` · ${mb}` : ''} · free` : 'CorpusLite · free'}
+    <Modal open onClose={onClose} title="Get the Android app" subtitle={info.apk?.version ? `Corpus360 Lite ${info.apk.version}${mb ? ` · ${mb}` : ''} · free` : 'Corpus360 Lite · free'}
       footer={<button className="btn btn-secondary" onClick={onClose}>Close</button>}>
       <div className="app-install">
         {qr && <figure><img src={qr} width={200} height={200} alt="QR code to get the Android app" /><figcaption className="small muted">Scan with your phone’s camera</figcaption></figure>}
@@ -24,7 +24,7 @@ export default function AndroidInstall({ info, onClose }: { info: AppsInfo['andr
               <ol className="small app-install-steps">
                 <li>Open the downloaded file <strong>CorpusLite-{info.apk.version || 'app'}.apk</strong> (from the notification or the Downloads folder).</li>
                 <li>If Android asks, tap <strong>Settings</strong> and turn on <strong>Allow from this source</strong> for your browser, then go back.</li>
-                <li>Tap <strong>Install</strong>, then <strong>Open</strong>, and sign in with your Corpus360 email.</li>
+                <li>Tap <strong>Install</strong>, then <strong>Open</strong>, and sign in with your Corpus360 Lite email.</li>
               </ol>
               <p className="small muted">Already have the app? Installing the new file updates it and keeps your data.</p>
             </>

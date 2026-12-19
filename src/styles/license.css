@@ -13,6 +13,7 @@
 .lic-top { display: flex; align-items: center; justify-content: space-between; }
 .lic-brand { font-size: 17px; letter-spacing: .2px; font-weight: 500; }
 .lic-brand b { font-weight: 800; }
+.lic-brand i { font-style: normal; font-weight: 400; opacity: .72; }
 .lic-edition { font-size: 12px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .25); }
 .lic-premium .lic-edition { background: linear-gradient(135deg, #f7e3a1, #c9a24b); color: #241a03; border: 0; }
 .lic-trial .lic-edition { background: rgba(31, 42, 55, .1); border-color: rgba(31, 42, 55, .2); }

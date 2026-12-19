@@ -112,7 +112,7 @@ export async function htmlPdf(html: string, landscape = false): Promise<Buffer> 
       return await page.pdf({
         format: 'A4', landscape, printBackground: true, margin: { top: '14mm', bottom: '16mm', left: '12mm', right: '12mm' },
         displayHeaderFooter: true, headerTemplate: '<span></span>',
-        footerTemplate: '<div style="width:100%;font:8px sans-serif;color:#666;padding:0 12mm;display:flex;justify-content:space-between"><span>Corpus360</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>',
+        footerTemplate: '<div style="width:100%;font:8px sans-serif;color:#666;padding:0 12mm;display:flex;justify-content:space-between"><span>Corpus360 Lite</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>',
       });
     } finally {
       await ctx.close().catch(() => {});

@@ -56,7 +56,7 @@ export const config = {
     resendKey: env.RESEND_API_KEY ?? '',
     smtp: env.SMTP_HOST ? { host: env.SMTP_HOST, port: Number(env.SMTP_PORT ?? 587), user: env.SMTP_USER ?? '', pass: env.SMTP_PASS ?? '' } : null,
     /** Must be a sender address the provider has verified. */
-    from: env.MAIL_FROM ?? env.SMTP_FROM ?? 'Corpus360 <no-reply@corpus360.app>',
+    from: env.MAIL_FROM ?? env.SMTP_FROM ?? 'Corpus360 Lite <no-reply@corpus360.app>',
   },
   /*
    * Cashfree Payments, for shops paying their licence. Both keys are needed or online payment stays off and the

@@ -61,10 +61,10 @@ const STEPS: Step[] = [
     ),
   },
   {
-    title: 'Download the Corpus360 setup',
+    title: 'Download the Corpus360 Lite setup',
     body: <>On this same page, click <strong>Download the setup</strong>. It is a small file and takes a few seconds. This is what lets the website talk to the scanner — a website cannot reach a USB device on its own.</>,
     art: (
-      <Screen label="The download button on the Corpus360 page">
+      <Screen label="The download button on the Corpus360 Lite page">
         <Line x={34} y={48} w={150} dark />
         <Line x={34} y={66} w={300} /><Line x={34} y={80} w={240} />
         <Btn x={34} y={102} w={190} label="Download the setup (2 MB)" primary />
@@ -124,7 +124,7 @@ const STEPS: Step[] = [
     title: 'Come back here — the page knows',
     body: <>Nothing else to press. This page keeps looking for the scanner while you install, so when it is done the panel turns green and says <strong>Scanner ready</strong>, with the scanner’s own serial number. If it does not, click <strong>Check again</strong>.</>,
     art: (
-      <Screen label="The Corpus360 panel showing Scanner ready">
+      <Screen label="The Corpus360 Lite panel showing Scanner ready">
         <rect x="34" y="56" width="352" height="88" rx="10" fill="#fff" stroke="var(--brand-600, #11705f)" strokeWidth="2" />
         <circle cx="64" cy="86" r="12" fill="var(--brand-600, #11705f)" />
         <path d="M58 86l5 5 9-10" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />

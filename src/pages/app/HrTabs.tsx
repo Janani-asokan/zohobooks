@@ -550,7 +550,7 @@ function CheckinMethod() {
 }
 
 /**
- * "Everyone here runs attendance." Corpus360 is sold to shop owners, and in most shops the whole team is trusted
+ * "Everyone here runs attendance." Corpus360 Lite is sold to shop owners, and in most shops the whole team is trusted
  * with the register and the scanner, so this is one switch rather than a trip through the roles matrix. It adds
  * attendance.manage to every role in this business and nothing else. Only the owner sees it enabled, because it
  * widens what the shop's own staff can see about each other.

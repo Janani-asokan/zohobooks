@@ -413,7 +413,7 @@ platformSupportRouter.post('/live/:id/pick', h(async (req, res) => {
     if (r.status === 'active' && r.agent_id !== me.id && !b.takeOver) throw new HttpError(409, `${r.agent_name} is already in this chat`, 'chat_taken');
     if (r.agent_id === me.id) return r;
     await db.query("UPDATE support_chats SET status = 'active', agent_id = $2, agent_name = $3, picked_at = coalesce(picked_at, now()), agent_seen_at = now() WHERE id = $1", [r.id, me.id, me.name]);
-    await db.query(`INSERT INTO support_chat_messages (shop_id, chat_id, sender, sender_name, body) VALUES ($1,$2,'system','',$3)`, [r.shop_id, r.id, `${me.name} from Corpus360 support joined the chat.`]);
+    await db.query(`INSERT INTO support_chat_messages (shop_id, chat_id, sender, sender_name, body) VALUES ($1,$2,'system','',$3)`, [r.shop_id, r.id, `${me.name} from Corpus360 Lite support joined the chat.`]);
     await audit(db, req, r.shop_id, 'pick', 'support_chat', r.id);
     return one(db, 'SELECT * FROM support_chats WHERE id = $1', [r.id]);
   });
@@ -442,7 +442,7 @@ platformSupportRouter.post('/live/:id/close', h(async (req, res) => {
     if (!r) throw notFound('Chat');
     if (r.status === 'waiting' || r.status === 'active') {
       await db.query("UPDATE support_chats SET status = 'closed', closed_at = now(), closed_by = 'agent' WHERE id = $1", [r.id]);
-      await db.query(`INSERT INTO support_chat_messages (shop_id, chat_id, sender, sender_name, body) VALUES ($1,$2,'system','',$3)`, [r.shop_id, r.id, `${me.name} ended the chat. Thanks for contacting Corpus360 support.`]);
+      await db.query(`INSERT INTO support_chat_messages (shop_id, chat_id, sender, sender_name, body) VALUES ($1,$2,'system','',$3)`, [r.shop_id, r.id, `${me.name} ended the chat. Thanks for contacting Corpus360 Lite support.`]);
       await audit(db, req, r.shop_id, 'close', 'support_chat', r.id);
     }
     return one(db, 'SELECT * FROM support_chats WHERE id = $1', [r.id]);

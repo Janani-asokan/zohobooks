@@ -47,7 +47,7 @@ export function pageSizeMm(doc: Document): { widthMm: number; heightMm: number }
 
 let printing: Promise<void> | null = null;
 /** Prints this page through the phone's print screen. beforeprint/afterprint fire as in a browser. */
-export function nativePrint(name = document.title || 'Corpus360'): Promise<void> {
+export function nativePrint(name = document.title || 'Corpus360 Lite'): Promise<void> {
   if (printing) return printing;
   window.dispatchEvent(new Event('beforeprint'));
   const size = pageSizeMm(document);

@@ -36,10 +36,10 @@ export function LicenseCard({ l, compact }: { l: LicenseInfo; compact?: boolean 
   const mmYY = Number.isNaN(thru.getTime()) ? '' : `${String(thru.getMonth() + 1).padStart(2, '0')}/${String(thru.getFullYear()).slice(-2)}`;
   return (
     <div className={`lic-card lic-${tier} ${l.expired ? 'expired' : ''} ${compact ? 'compact' : ''}`} role="img"
-      aria-label={`Corpus360 ${l.planName} licence for ${l.shopName}, number ${licenseNumber(l.shopId, l.planId)}, valid till ${fmtDate(l.licenseEnd)}${l.expired ? ', expired' : ''}`}>
+      aria-label={`Corpus360 Lite ${l.planName} licence for ${l.shopName}, number ${licenseNumber(l.shopId, l.planId)}, valid till ${fmtDate(l.licenseEnd)}${l.expired ? ', expired' : ''}`}>
       <div className="lic-shine" aria-hidden="true" />
       <div className="lic-top">
-        <span className="lic-brand">corpus<b>360</b></span>
+        <span className="lic-brand">Corpus<b>360</b> <i>Lite</i></span>
         <span className="lic-edition">{l.planName}{addOns.length ? ' +' : ''}</span>
       </div>
       <div className="lic-mid">
@@ -88,7 +88,7 @@ export function PlanLicenseCard({ plan, shopId, shopName, selected, current, dis
       <div className={`lic-card lic-${tier} mini`}>
         <div className="lic-shine" aria-hidden="true" />
         <div className="lic-top">
-          <span className="lic-brand">corpus<b>360</b></span>
+          <span className="lic-brand">Corpus<b>360</b> <i>Lite</i></span>
           <span className="lic-edition">{plan.name}</span>
         </div>
         <div className="lic-mid">

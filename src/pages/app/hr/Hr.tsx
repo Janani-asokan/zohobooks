@@ -28,7 +28,7 @@ const SECTION: Record<string, string> = {
 };
 
 /**
- * HR & people (add-on "hr"): a Zoho-People-style module inside Corpus360. Leave and attendance stay on the
+ * HR & people (add-on "hr"): a Zoho-People-style module inside Corpus360 Lite. Leave and attendance stay on the
  * attendance add-on's own page; everything else lives under /app/hr. What each person may see and do is checked
  * by the server; the screens only hide what would be refused.
  */

@@ -1,5 +1,5 @@
 /**
- * Every outside service Corpus360 talks to, what each one is used for, and the settings that switch it on.
+ * Every outside service Corpus360 Lite talks to, what each one is used for, and the settings that switch it on.
  * The super admin's Logs → Integrations page is built from this list, so keep it up to date when a feature starts
  * calling a new API. The `feature` keys are what the email log (kind) and the API-call log (feature) record.
  */
@@ -34,8 +34,8 @@ export const FEATURE_LABELS: Record<string, string> = {
   invoice: 'Invoice email with PDF',
   payment_reminder: 'Payment reminder to customer',
   transfer_code: 'Stock transfer receipt code',
-  licence_expiry: 'Corpus360 licence expiry reminder',
-  license_invoice: 'GST tax invoice for a Corpus360 subscription',
+  licence_expiry: 'Corpus360 Lite licence expiry reminder',
+  license_invoice: 'GST tax invoice for a Corpus360 Lite subscription',
   warehouse_licence_alert: 'Warehouse licence due alert',
   ai_credits_alert: 'AI credits used up / 80% alert',
   test_email: 'Test email (super admin)',
@@ -51,7 +51,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   field_summary: 'Field staff day summary',
   briefing: 'Morning business briefing',
   // Payments
-  plan_payment: 'Pay for a Corpus360 plan online',
+  plan_payment: 'Pay for a Corpus360 Lite plan online',
   // WhatsApp Business API (support inbox)
   support_reply: 'WhatsApp reply from Customer care',
   support_template: 'WhatsApp template (after 24 hours)',
@@ -116,7 +116,7 @@ export const INTEGRATIONS: Integration[] = [
     docs: 'https://docs.anthropic.com/en/api/messages', note: 'Each call is also counted against the shop’s AI credits (ai_usage).',
   },
   {
-    key: 'cashfree', name: 'Cashfree Payments', what: 'Online payment for Corpus360 plans', side: 'server', host: 'api.cashfree.com',
+    key: 'cashfree', name: 'Cashfree Payments', what: 'Online payment for Corpus360 Lite plans', side: 'server', host: 'api.cashfree.com',
     settings: ['CASHFREE_APP_ID', 'CASHFREE_SECRET_KEY', 'CASHFREE_MODE'], features: ['plan_payment'], docs: 'https://docs.cashfree.com/reference/pg-new-apis-endpoint',
     note: 'The card/UPI payment itself happens in Cashfree’s own checkout window in the browser. A successful payment is also confirmed on the webhook /api/webhooks/cashfree (signed with the secret key), so a licence is extended even when the shop closes the tab. Set CASHFREE_MODE=production for live keys; it stays on the sandbox otherwise.',
   },

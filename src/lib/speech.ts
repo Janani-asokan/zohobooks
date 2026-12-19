@@ -72,7 +72,7 @@ let modelP: Promise<import('vosk-browser').Model> | null = null;
 async function loadModel() {
   return (modelP ??= (async () => {
     const bytes = await desktopVoice()!();
-    if (!bytes) throw new Error('The voice model is missing. Reinstall CorpusLite for Windows.');
+    if (!bytes) throw new Error('The voice model is missing. Reinstall Corpus360 Lite for Windows.');
     const url = URL.createObjectURL(new Blob([bytes], { type: 'application/gzip' }));
     const { createModel } = await import('vosk-browser');
     return createModel(url, -1);

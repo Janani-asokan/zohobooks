@@ -192,7 +192,7 @@ describe('live chat with an agent', () => {
     const last = r.body.messages.at(-1).id;
     const poll = (await owner.get(`/api/shop/support/live/${id}?after=${last}`)).body;
     expect(poll.chat).toMatchObject({ status: 'active', agentName: 'Platform Admin' });
-    expect(poll.messages.map((m: any) => [m.sender, m.body])).toEqual([['system', 'Platform Admin from Corpus360 support joined the chat.'], ['agent', 'Set the label size to 50 x 25 in Print settings']]);
+    expect(poll.messages.map((m: any) => [m.sender, m.body])).toEqual([['system', 'Platform Admin from Corpus360 Lite support joined the chat.'], ['agent', 'Set the label size to 50 x 25 in Print settings']]);
     expect((await owner.post(`/api/shop/support/live/${id}/messages`).send({ body: 'That fixed it, thanks!' })).status).toBe(201);
   });
 

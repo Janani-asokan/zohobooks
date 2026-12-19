@@ -106,7 +106,7 @@ export const mantraDriver: ThumbDriver = {
   key: 'mantra',
   name: 'Mantra MFS100 / MFS110 (Windows)',
   hint: 'Place your thumb on the scanner',
-  setup: 'Start the Corpus360 fingerprint bridge on this PC (or Mantra’s own “MFS100 Client Service”), plug the scanner in, then reload this page.',
+  setup: 'Start the Corpus360 Lite fingerprint bridge on this PC (or Mantra’s own “MFS100 Client Service”), plug the scanner in, then reload this page.',
   listen(onHit, onError) {
     let stopped = false;
     let failures = 0;
@@ -242,7 +242,7 @@ export async function probeScanner(): Promise<ScannerProbe> {
     }
     return {
       state: 'no-bridge',
-      message: 'The Corpus360 fingerprint service isn’t running on this computer yet. Install it once and this page will find the scanner by itself.',
+      message: 'The Corpus360 Lite fingerprint service isn’t running on this computer yet. Install it once and this page will find the scanner by itself.',
     };
   }
 

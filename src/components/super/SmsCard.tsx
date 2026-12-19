@@ -76,7 +76,7 @@ export function SmsCard() {
         <Toggle checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="Shops can send bills by SMS" />
         <div className="divider" />
         <div className="small strong">Sign in with mobile OTP</div>
-        <div className="small muted">The DLT-approved OTP template from MSG91 → OTP → Templates (“##OTP## is your OTP to log in to Corpus360Lite…”). Shop logins with a mobile number (owners start with their sign-up number; staff numbers are added in Settings → Team) can then sign in with a 6-digit code instead of their password. Super admins always use their password.</div>
+        <div className="small muted">The DLT-approved OTP template from MSG91 → OTP → Templates (“##OTP## is your OTP to log in to Corpus360 Lite…”). Shop logins with a mobile number (owners start with their sign-up number; staff numbers are added in Settings → Team) can then sign in with a 6-digit code instead of their password. Super admins always use their password.</div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="OTP template ID (MSG91 → OTP → Templates)"><input className="input mono" style={{ width: 300, maxWidth: '100%' }} value={f.otpTemplateId} onChange={(e) => setF({ ...f, otpTemplateId: e.target.value.trim() })} placeholder="e.g. 6b08fb…" /></Field>
         </div>

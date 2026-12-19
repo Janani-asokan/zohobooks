@@ -51,7 +51,7 @@ describe('webhook', () => {
   });
 
   it('links an unknown number by the "Shop:" line of the WhatsApp us message', async () => {
-    await hook(inbound('919999900002', 'wamid.B1', 'Hi Corpus360 support, I need help.\nShop: Aravind Computer Store\nName: Meena\nAbout: GST'));
+    await hook(inbound('919999900002', 'wamid.B1', 'Hi Corpus360 Lite support, I need help.\nShop: Aravind Computer Store\nName: Meena\nAbout: GST'));
     const [c] = await query("SELECT c.shop_id, s.name FROM wa_conversations c JOIN shops s ON s.id = c.shop_id WHERE c.wa_id = '919999900002'");
     expect(c.name).toBe('Aravind Computer Store');
   });

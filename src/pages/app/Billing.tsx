@@ -101,7 +101,7 @@ export default function Billing() {
 
   return (
     <div className="page" style={{ maxWidth: 1080 }}>
-      <PageHeader title="Subscription & billing" subtitle="Your Corpus360 software license." />
+      <PageHeader title="Subscription & billing" subtitle="Your Corpus360 Lite software license." />
       {me.shop.licenseExpired && (
         <div className="row" style={{ gap: 10, padding: '14px 16px', borderRadius: 8, background: 'var(--red-50)', color: 'var(--red-600)', marginBottom: 16, fontWeight: 600 }}>
           <AlertTriangle size={18} /> Your license expired on {fmtDate(me.shop.licenseEnd)}. Renew to unlock your workspace — your data is safe.
@@ -116,7 +116,7 @@ export default function Billing() {
               {days < 0 ? <Badge tone="red">Expired on {fmtDate(me.shop.licenseEnd)}</Badge> : days <= 30 ? <Badge tone="amber">{days} days left</Badge> : <Badge tone="green"><CheckCircle2 size={12} /> Active · {days} days left</Badge>}
             </div>
             <div className="lic-facts">
-              <div><small>Edition</small><strong>Corpus360 {me.shop.planName}</strong></div>
+              <div><small>Edition</small><strong>Corpus360 Lite {me.shop.planName}</strong></div>
               <div><small>Licensed to</small><strong>{me.shop.name}</strong></div>
               <div><small>Valid</small><strong>{fmtDate(me.shop.licenseStart)} – {fmtDate(me.shop.licenseEnd)}</strong></div>
               <div><small>Seats</small><strong>{me.shop.limits.users} staff logins · {me.shop.limits.branches} {me.shop.limits.branches === 1 ? 'branch' : 'branches'}</strong></div>

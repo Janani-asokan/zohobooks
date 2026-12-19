@@ -31,7 +31,7 @@ export function GoogleSignInCard() {
       </div>
       <div className="card-body stack" style={{ gap: 12 }}>
         <ol className="small muted" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>
-          <li>In <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noreferrer">Google Cloud → OAuth consent screen</a>: user type <b>External</b>, app name <b>Corpus360Lite</b>, your support email, then <b>Publish app</b>.</li>
+          <li>In <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noreferrer">Google Cloud → OAuth consent screen</a>: user type <b>External</b>, app name <b>Corpus360 Lite</b>, your support email, then <b>Publish app</b>.</li>
           <li>In <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">Credentials</a> → <b>Create credentials → OAuth client ID</b> → <b>Web application</b>. Under <b>Authorised JavaScript origins</b> add <code>{origin}</code>. No redirect URI is needed.</li>
           <li>Copy the <b>Client ID</b> (ends in .apps.googleusercontent.com), paste it here, switch it on and Save. No client secret is needed.</li>
         </ol>

@@ -1,6 +1,6 @@
 import { markAiKeyRefused } from './extract';
 import { sendMail } from '../mailer';
-/* AI helpers (only when an Anthropic API key is configured): the "Ask Corpus360" business assistant,
+/* AI helpers (only when an Anthropic API key is configured): the "Ask Corpus360 Lite" business assistant,
    which answers questions from the shop's own data through read-only tools, and item detail suggestions. */
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
@@ -163,7 +163,7 @@ function shopTools(c: UserCtx) {
   ];
 }
 
-const ASSISTANT_SYSTEM = `You are the assistant inside Corpus360, a billing, GST and inventory app used by small Indian businesses.
+const ASSISTANT_SYSTEM = `You are the assistant inside Corpus360 Lite, a billing, GST and inventory app used by small Indian businesses.
 You answer the shop team's questions about their own business using the tools, which read the shop's live data. Look the numbers up; never guess or invent figures.
 - Money is in rupees: write ₹1,25,000 (Indian digit grouping). Dates like 5 Apr 2026. The Indian financial year runs April to March.
 - Keep answers short and practical: a one-line answer first, then at most a few bullet points or a small table. Plain words, no accounting jargon unless asked.

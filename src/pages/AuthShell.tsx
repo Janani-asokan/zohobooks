@@ -9,12 +9,12 @@ export function AuthShell({ children }: { children: ReactNode }) {
   return (
     <div className="login">
       <div className="login-left">
-        <Link to="/" aria-label="Corpus360 home" style={{ color: 'var(--brand-600)', alignSelf: 'flex-start' }}>
+        <Link to="/" aria-label="Corpus360 Lite home" style={{ color: 'var(--brand-600)', alignSelf: 'flex-start' }}>
           <BrandLogo height={18} />
         </Link>
         <div className="login-form-wrap">{children}</div>
         <div className="login-foot">
-          <span>© {new Date().getFullYear()} Corpus360 · <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link></span>
+          <span>© {new Date().getFullYear()} Corpus360 Lite · <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link></span>
           <span className="row" style={{ gap: 6 }}><ShieldCheck size={14} /> Encrypted sessions. Each business sees only its own data.</span>
         </div>
       </div>

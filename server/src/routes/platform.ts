@@ -108,7 +108,7 @@ platformRouter.post(
     await sendMail({
       kind: 'workspace_ready', shopId: shop.id,
       to: b.email,
-      subject: 'Your Corpus360 workspace is ready',
+      subject: 'Your Corpus360 Lite workspace is ready',
       text: `Hi ${b.ownerName},\n\nYour workspace "${b.shopName}" is ready.\nSign in at ${config.appUrl}/login with ${b.email} and the temporary password shared with you. You'll be asked to set a new password on first sign-in.`,
     }).catch((e) => console.error(`[mail] Welcome email to ${b.email} failed: ${(e as Error).message}`));
     const [row] = await query(`${SHOPS_SQL} WHERE s.id = $1`, [shop.id]);
@@ -173,7 +173,7 @@ platformRouter.post(
     await query("INSERT INTO password_resets (token_hash, principal_type, principal_id, expires_at) VALUES ($1,'user',$2, now() + interval '24 hours')", [sha256(token), owner.id]);
     const url = `${config.appUrl}/reset-password?token=${token}`;
     let emailed = false; let emailError: string | undefined;
-    try { emailed = await sendMail({ kind: 'password_reset_admin', shopId: req.params.id, to: owner.email, subject: 'Reset your Corpus360 password', text: `Hi ${owner.name},\n\nYour service provider sent you a password reset link (valid 24 hours):\n${url}` }); }
+    try { emailed = await sendMail({ kind: 'password_reset_admin', shopId: req.params.id, to: owner.email, subject: 'Reset your Corpus360 Lite password', text: `Hi ${owner.name},\n\nYour service provider sent you a password reset link (valid 24 hours):\n${url}` }); }
     catch (e) { emailError = (e as Error).message; }
     await tx((db) => audit(db, req, null, 'send_owner_reset', 'shop', req.params.id, { emailed }));
     // When email can't go out, the super admin gets the link to pass on by phone or WhatsApp.
@@ -286,7 +286,7 @@ platformRouter.post('/sms/test', h(async (req, res) => {
   const s = await smsSettings();
   if (!s) throw badRequest('Save the MSG91 settings first');
   try {
-    const r = await sendBillSms({ phone, customer: 'Ravi Kumar', shop: 'Corpus360 test', bill: 'TEST-0001', amount: 707, linkToken: '0'.repeat(36) }, s, { test: true });
+    const r = await sendBillSms({ phone, customer: 'Ravi Kumar', shop: 'Corpus360 Lite test', bill: 'TEST-0001', amount: 707, linkToken: '0'.repeat(36) }, s, { test: true });
     res.json({ ok: true, to: r.to, requestId: r.requestId });
   } catch (e) { res.json({ ok: false, error: (e as Error).message }); }
 }));
@@ -363,7 +363,7 @@ platformRouter.post('/whatsapp/test', h(async (req, res) => {
   const b = parse(z.object({ phone: z.string().trim().max(20), name: z.string().trim().max(512), lang: z.string().trim().max(10), vars: z.array(z.enum(PAY_VALUES)).max(10), number: z.string().trim().max(20).default('') }), req.body);
   const to = waDigits(b.phone);
   if (!to) throw badRequest('Enter the mobile number to send the test to');
-  const sample: Record<string, string> = { customer: 'Ravi Kumar', shop: 'Corpus360 test', invoice: 'TEST-0001', amount: '\u20b92,398.00', balance: '\u20b90.00', date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) };
+  const sample: Record<string, string> = { customer: 'Ravi Kumar', shop: 'Corpus360 Lite test', invoice: 'TEST-0001', amount: '\u20b92,398.00', balance: '\u20b90.00', date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) };
   // MSG91 only queues the message here; WhatsApp can still refuse to deliver it afterwards (a template in the
   // wrong category, a number that has never messaged the business, a variable count that does not match). So the
   // reply says what MSG91 answered rather than claiming the customer received anything.
@@ -454,7 +454,7 @@ platformRouter.post('/sms/attendance-test', h(async (req, res) => {
   if (!t) throw badRequest('Save the attendance template ID and switch it on first');
   const to = smsNumber(phone);
   if (!to) throw badRequest('Enter a 10-digit Indian mobile number.');
-  try { await sendAttendanceSms(to.slice(2), { staff: 'Ravi Kumar', kind, at: new Date(), shop: 'Corpus360 test', location: 'Main branch' }, t, 'sms_attendance_test'); res.json({ ok: true, to }); }
+  try { await sendAttendanceSms(to.slice(2), { staff: 'Ravi Kumar', kind, at: new Date(), shop: 'Corpus360 Lite test', location: 'Main branch' }, t, 'sms_attendance_test'); res.json({ ok: true, to }); }
   catch (e) { res.json({ ok: false, error: (e as Error).message }); }
 }));
 
@@ -515,7 +515,7 @@ platformRouter.post(
     const status = mailStatus();
     if (!status.configured) return res.json({ ...status, sent: false, error: 'No email provider is set on the server. Add BREVO_API_KEY (or RESEND_API_KEY, or SMTP_HOST) and MAIL_FROM in the hosting environment, then redeploy.' });
     try {
-      await sendMail({ kind: 'test_email', to: b.to, subject: 'Corpus360 test email', text: `This is a test email from Corpus360 (${config.appUrl}).\n\nIf you can read this, password-reset and invoice emails will be delivered.` });
+      await sendMail({ kind: 'test_email', to: b.to, subject: 'Corpus360 Lite test email', text: `This is a test email from Corpus360 Lite (${config.appUrl}).\n\nIf you can read this, password-reset and invoice emails will be delivered.` });
       res.json({ ...status, sent: true });
     } catch (e) {
       res.json({ ...status, sent: false, error: (e as Error).message });

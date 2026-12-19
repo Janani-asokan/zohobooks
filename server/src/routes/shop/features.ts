@@ -112,7 +112,7 @@ featuresRouter.post(
       orderId,
       amountRupees: tax.total,
       customerId: c.shopId,
-      customerName: String(shop?.name ?? 'Corpus360 customer'),
+      customerName: String(shop?.name ?? 'Corpus360 Lite customer'),
       customerEmail: c.email,
       customerPhone: String(shop?.phone ?? ''),
       returnUrl: `${config.appUrl.replace(/\/$/, '')}/app/features?order={order_id}`,

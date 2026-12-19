@@ -56,7 +56,7 @@ export function OtpSignIn({ remember, onSignedIn, onUseEmail, channels }: { reme
   if (!sentTo) {
     return (
       <form className="login-form" onSubmit={(e) => void send(sms ? 'sms' : 'whatsapp', e)} noValidate>
-        <Field label="Mobile number" required hint="The number on your Corpus360 login">
+        <Field label="Mobile number" required hint="The number on your Corpus360 Lite login">
           <div className="input-group">
             <span className="lead"><Smartphone size={16} /></span>
             <input className="input" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} style={{ height: 40 }} autoFocus />
@@ -127,7 +127,7 @@ export function ResetBySms({ onDone }: { onDone: (maskedEmail: string) => void }
   if (!sentTo) {
     return (
       <form className="stack" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); void send(); }} noValidate>
-        <Field label="Mobile number" required hint="The number on your Corpus360 login">
+        <Field label="Mobile number" required hint="The number on your Corpus360 Lite login">
           <input className="input" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} autoFocus />
         </Field>
         {alert}

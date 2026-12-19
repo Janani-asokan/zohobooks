@@ -135,7 +135,7 @@ export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: Scann
                   </>
                 ) : (
                   <p className="muted small" style={{ margin: 0 }}>
-                    The setup file hasn’t been published yet. Please contact Corpus360 support.
+                    The setup file hasn’t been published yet. Please contact Corpus360 Lite support.
                   </p>
                 )}
               </div>

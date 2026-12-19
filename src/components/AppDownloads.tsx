@@ -34,7 +34,7 @@ export function AppDownloads({ variant, onClick }: { variant: 'hero' | 'footer' 
   const android = apps?.android;
   const hasAndroid = !!(android?.playUrl || android?.apk);
   const phone = onPhone();
-  const winTitle = 'CorpusLite for Windows 10 and 11 · free · about 85 MB. Keeps billing when the internet drops.';
+  const winTitle = 'Corpus360 Lite for Windows 10 and 11 · free · about 85 MB. Keeps billing when the internet drops.';
   const openAndroid = (e: React.MouseEvent) => {
     // On an Android phone with the Play Store link: just go there. Otherwise show the steps (and a QR code on a
     // computer); the menu stays open under it, so the steps aren't closed with it.
@@ -51,7 +51,7 @@ export function AppDownloads({ variant, onClick }: { variant: 'hero' | 'footer' 
     return (
       <>
         <a className="lp-pill lp-pill-win" href={WINDOWS_DOWNLOAD} download title={winTitle}><MonitorDown size={18} /> <span>Download for Windows</span></a>
-        {hasAndroid && <a className="lp-pill lp-pill-win" href={androidHref} onClick={openAndroid} title="CorpusLite for Android. Scan the QR code with your phone."><Smartphone size={18} /> <span>Get the Android app</span></a>}
+        {hasAndroid && <a className="lp-pill lp-pill-win" href={androidHref} onClick={openAndroid} title="Corpus360 Lite for Android. Scan the QR code with your phone."><Smartphone size={18} /> <span>Get the Android app</span></a>}
         {modal}
       </>
     );

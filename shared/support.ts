@@ -115,7 +115,7 @@ export function waDigits(raw: string): string {
 /** The message WhatsApp opens with, so the team knows who is writing and why without asking. */
 export function whatsappSupportText(x: { shopName: string; userName: string; question?: string }) {
   const q = (x.question ?? '').trim().replace(/\s+/g, ' ').slice(0, 300);
-  return [`Hi Corpus360 support, I need help.`, `Shop: ${x.shopName}`, `Name: ${x.userName}`, q ? `About: ${q}` : ''].filter(Boolean).join('\n');
+  return [`Hi Corpus360 Lite support, I need help.`, `Shop: ${x.shopName}`, `Name: ${x.userName}`, q ? `About: ${q}` : ''].filter(Boolean).join('\n');
 }
 
 export const waLink = (digits: string, text: string) => `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
@@ -140,7 +140,7 @@ export type LeadSource = (typeof LEAD_SOURCES)[number];
 
 /** The message WhatsApp opens with when someone taps "WhatsApp sales". */
 export function whatsappSalesText(x: { shopName?: string; name?: string; renew?: boolean }) {
-  const lines = [x.renew ? 'Hi Corpus360, I’d like to choose a plan for my shop.' : 'Hi Corpus360, I’d like to know more about Corpus360 Lite for my business.'];
+  const lines = [x.renew ? 'Hi Corpus360 Lite, I’d like to choose a plan for my shop.' : 'Hi Corpus360 Lite, I’d like to know more about it for my business.'];
   if (x.shopName) lines.push(`Shop: ${x.shopName}`);
   if (x.name) lines.push(`Name: ${x.name}`);
   return lines.join('\n');

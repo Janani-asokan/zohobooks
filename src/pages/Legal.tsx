@@ -35,7 +35,7 @@ function LegalShell({ title, children }: { title: string; children: ReactNode })
   return (
     <div className="legal">
       <header className="legal-head">
-        <Link to="/" aria-label="Corpus360 home" style={{ color: 'var(--brand-600)' }}><BrandLogo height={18} /></Link>
+        <Link to="/" aria-label="Corpus360 Lite home" style={{ color: 'var(--brand-600)' }}><BrandLogo height={18} /></Link>
         <Link to={me ? '/app' : '/login'} className="btn btn-ghost btn-sm"><ArrowLeft size={15} /> {me ? 'Back to the app' : 'Sign in'}</Link>
       </header>
       <article className="legal-body">
@@ -55,7 +55,7 @@ function LegalShell({ title, children }: { title: string; children: ReactNode })
 export function Privacy() {
   return (
     <LegalShell title="Privacy policy">
-      <p>Corpus360 and its phone app CorpusLite help shops make GST bills and keep stock. This page explains what we keep, why, and the choices you have. We don’t show ads and we never sell your data.</p>
+      <p>Corpus360 Lite and its phone app help shops make GST bills and keep stock. This page explains what we keep, why, and the choices you have. We don’t show ads and we never sell your data.</p>
 
       <h2>What we keep</h2>
       <ul>
@@ -101,7 +101,7 @@ export function Privacy() {
       <p>You can see and correct your details in the app, download your shop’s records (Settings → Data import/export on the website), and delete your account at any time. To ask what we hold about you, or to complain, contact us <ContactLine />. We reply within 7 working days.</p>
 
       <h2>Children</h2>
-      <p>Corpus360 is a business tool for shop owners and their staff. It is not meant for children under 18.</p>
+      <p>Corpus360 Lite is a business tool for shop owners and their staff. It is not meant for children under 18.</p>
 
       <h2>Changes</h2>
       <p>If we change this policy in a way that matters, we’ll tell shop owners by email or in the app before it takes effect.</p>
@@ -112,11 +112,11 @@ export function Privacy() {
 export function Terms() {
   return (
     <LegalShell title="Terms of use">
-      <p>By creating a shop or signing in to Corpus360 or CorpusLite you agree to these terms.</p>
+      <p>By creating a shop or signing in to Corpus360 Lite, on the website or in the app, you agree to these terms.</p>
       <h2>Your account</h2>
       <p>Keep your password to yourself. The shop owner decides who on the team can sign in and what each person can do, and is responsible for what their staff do in the shop’s account.</p>
       <h2>Your records</h2>
-      <p>The bills, customers, stock and accounts you enter belong to your shop. You are responsible for their correctness and for filing your own GST returns; Corpus360 helps you prepare them but is not a tax adviser.</p>
+      <p>The bills, customers, stock and accounts you enter belong to your shop. You are responsible for their correctness and for filing your own GST returns; Corpus360 Lite helps you prepare them but is not a tax adviser.</p>
       <h2>Fair use</h2>
       <p>Don’t use the service for anything illegal, to send spam, or to try to reach another shop’s data or slow the service for others. We may suspend an account that does.</p>
       <h2 id="payments">Plans and payment</h2>
@@ -133,12 +133,12 @@ export function Terms() {
 
 export function DeleteAccountHelp() {
   return (
-    <LegalShell title="Delete your Corpus360 account">
-      <p>This applies to the Corpus360 website and the CorpusLite app. You can delete your account yourself, in the app or on the website.</p>
+    <LegalShell title="Delete your Corpus360 Lite account">
+      <p>This applies to the Corpus360 Lite website and the Corpus360 Lite app. You can delete your account yourself, in the app or on the website.</p>
 
       <h2>Steps</h2>
       <ol>
-        <li>Sign in (in the CorpusLite app or at this website).</li>
+        <li>Sign in (in the Corpus360 Lite app or at this website).</li>
         <li>Tap your name at the top right, then <strong>My account</strong>.</li>
         <li>Choose <strong>Delete my login</strong> (staff) or <strong>Close this shop</strong> (shop owner), enter your password and confirm.</li>
       </ol>

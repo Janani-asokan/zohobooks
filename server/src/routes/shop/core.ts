@@ -477,13 +477,13 @@ billingRouter.post(
       orderId,
       amountRupees: tax.total,
       customerId: c.shopId,
-      customerName: String(shop?.name ?? 'Corpus360 customer'),
+      customerName: String(shop?.name ?? 'Corpus360 Lite customer'),
       customerEmail: c.email,
       customerPhone: String(shop?.phone ?? ''),
       returnUrl: `${config.appUrl.replace(/\/$/, '')}/app/billing?order={order_id}`,
       note: `${plan.name} · ${b.years} year${b.years > 1 ? 's' : ''}`,
     });
-    return { ...order, tax, name: 'Corpus360', description: `${plan.name} · ${b.years} year${b.years > 1 ? 's' : ''}` };
+    return { ...order, tax, name: 'Corpus360 Lite', description: `${plan.name} · ${b.years} year${b.years > 1 ? 's' : ''}` };
   }),
 );
 
