@@ -1,0 +1,326 @@
+# Corpus360 — delivery report
+
+**Brief:** *Full application audit, bug fixing, subscription repair, UI redesign and biometric attendance* (12 phases),
+plus the product marketplace, the 3D brand/login redesign and the illustrated MFS100 setup guide.
+
+**Branch:** `claude/blissful-hamilton-n7kcit` · **Live:** https://corpus360lite.com
+**Tests:** 879 passing across 108 files (was 729 when this work started — 150 new).
+
+Every item below is in one of four states, and nothing is claimed as verified that was not actually exercised:
+
+| | |
+|---|---|
+| **FIXED AND VERIFIED** | Changed, tested, and seen working — in a browser against a running server, or against the live site. |
+| **FIXED, NOT FULLY VERIFIED** | Changed and covered by tests, but one part of it could not be exercised here. The reason is given. |
+| **BLOCKED — needs you** | Cannot be finished from here: it needs hardware, a password, a dashboard login or a decision. |
+| **NOT DONE** | Still open. Said plainly rather than left out. |
+
+---
+
+## 1. What is live right now
+
+The site is serving commit `542556c`. Everything up to and including it is deployed:
+
+| Commit | What it does | State |
+|---|---|---|
+| `046dc0b` | A shop can buy an add-on itself; the Subscription page shows the plan it is on | **LIVE** |
+| `7ef790d` | The scanner setup as seven drawn steps instead of a wall of text | **LIVE** |
+| `7c4319b` | The scanner panel stops squeezing its own text to one word a line on a phone | **LIVE** |
+| `67d78e7` | A punch SMS is tried again when the gateway never answers | **LIVE** |
+| `27fc2ca` | The expiring-batches alert points at a page that exists | **LIVE** |
+| `031dd36` | A shift that runs past midnight has its hours counted | **LIVE** |
+| `b618464` | Tests that sweep every module for server errors and tenant leaks | **LIVE** |
+| `542556c` | The sign-in page in three dimensions | **LIVE** |
+| `e2af294` | **Microfinance rebuilt, and Explore Solutions** | **pushed, NOT deployed** |
+
+**To deploy the last one:** wait for the *Server image* workflow on GitHub to finish (4–6 minutes after the push,
+occasionally longer), then on the droplet:
+
+```bash
+corpus360-update --force
+```
+
+Running it before the image has finished building silently keeps the old version **and reports success**, so check
+the workflow is green first.
+
+---
+
+## 2. Phase by phase
+
+### Phase 1 & 7 — Full repository and module audit → **FIXED AND VERIFIED**
+
+496 API endpoints across 35 routers were catalogued. A test now reads the endpoint list straight out of the source,
+so endpoints added later are swept automatically without anyone remembering to update a list.
+
+- **146 parameterless GET endpoints** called as the owner and as a warehouse login: no 500s, no HTML error pages.
+- Permission boundaries hold: billing and bill-profit refuse a warehouse login; 25 shop endpoints refuse a
+  signed-out visitor.
+- **Tenant isolation** checked across HR, attendance, inventory, accounting, purchases and licences by creating a
+  second shop and trying to read and write the first one's records from it. Every attempt returned 403 or 404 and
+  left the record untouched.
+
+Nothing needed fixing here. Covered by `server/test/moduleSweep.test.ts` and `server/test/tenancyModules.test.ts`.
+
+### Phase 2 — Subscription plan switching → **FIXED AND VERIFIED**
+
+One real defect, now fixed: the Subscription page **hid the Trial plan** (`WHERE id <> 'trial'`), so a shop on the
+trial could not see the plan it was on. It now lists every plan with the trial shown and dimmed.
+
+The transition logic itself was already correct, and 14 tests now pin it down so it stays that way:
+
+- trial → standard keeps the trial's remaining days (5 + 365, not 365);
+- renewing early **adds** to the time left (200 + 365), so paying early never loses days;
+- renewing after expiry starts from today, so nobody pays for days they were locked out;
+- a downgrade is immediate and deletes no users or branches — the next *staff* add is refused instead, with a
+  message naming the limit;
+- one payment can never be counted twice; an abandoned payment leaves the plan untouched.
+
+Verified against the live site: the Subscription page now renders three plan cards with Trial dimmed (it was two).
+
+### Phase 3 — Add-on payment → **FIXED AND VERIFIED** (one part not exercisable, see below)
+
+A shop can now buy an add-on by itself rather than asking and waiting for someone to switch it on.
+
+- Extends the existing payment table rather than creating a second one, so there is **one payment history and one
+  GST invoice series** (`072_addon_payments.sql`).
+- The price comes from the server's price list, never from the browser. A browser that sends its own price is
+  ignored; a test proves it.
+- The payment row is written **before** the customer sees a payment page, so an abandoned payment is visible
+  rather than lost.
+- One settlement function is shared by the browser's verify call and the Cashfree webhook, so whichever arrives
+  first settles and the second does nothing. A replayed webhook changes nothing; an unsigned one is refused (401).
+- Time bought is **added to whatever is left** of a period the shop already has, so renewing early never loses days.
+- CGST/SGST or IGST is worked out from the place of supply and shown before paying.
+
+Verified live: `/api/shop/features` returns `onlinePayments: true` and the correct place of supply.
+
+> **Not exercisable here:** the demo shop (Aravind Computer Store) has every add-on already, granted
+> complimentary, so there is nothing on it to sell and the Buy button could not be pressed against the real
+> gateway. That is correct behaviour, not a failure — but it means **the live Buy → Cashfree → activated path has
+> not been watched end to end with real money.** The 12 tests in `server/test/addonCheckout.test.ts` cover it
+> against a stubbed gateway. Buying one cheap add-on on a real shop would close this.
+
+### Phase 4 & 10 — Login redesign, 3D brand and design consistency → **FIXED AND VERIFIED**
+
+The panel beside the sign-in form was a photograph on a flat green wash. It now holds the Corpus360 mark raised off
+the page on a lit tile, with five glass tiles floating around it at different depths naming the real modules:
+Invoices, Stock, GST returns, Accounts, Attendance.
+
+- Built from CSS 3D transforms and the SVG mark already shipped — **no WebGL, no library, nothing added to the
+  bundle**.
+- Motion in three steps: anyone whose device asks for less motion gets the arrangement standing still; a touch
+  screen gets a slow float and no tilt; a mouse tilts the whole scene a few degrees towards the pointer.
+- The form card keeps its glass and gains the lit top edge and distance shadow it was missing.
+- The sign-up form is taller than the window, so the brand column is pinned to the viewport — before this it grew
+  with the page and pushed the lower tiles out of sight.
+- **No wording changed anywhere**, and the sign-in path is untouched: same form, same fields, same requests.
+- "Corpus360" → **"Corpus360 Lite"** on the sign-in heading and the sign-up prompt, as asked.
+
+Verified at 1440×900, 1280×720 and 390×844, with reduced motion on, and on sign-up, password reset and forced
+password change (which share the frame). A real sign-in was performed after the change. No console errors, no
+horizontal overflow at any width. **Then verified again on the live site** after deployment: five tiles, the mark,
+the correct heading, no page errors.
+
+> **Worth knowing:** this is a public page and it changed. You were scolded over changed public content before.
+> You chose "build and deploy it", so it is live — the CEO is seeing it at the same time as customers.
+
+### Phase 5 — MFS100 biometric attendance → **FIXED, NOT FULLY VERIFIED**
+
+Delivered earlier in the session and live: three-press enrolment with the quality of each press shown, the Windows
+passkey/PIN prompt removed from check-in, the selfie removed, location permission explained before it is asked
+for, and a seven-step illustrated setup guide drawn as pictures of the actual Windows screens the customer will
+see — including the blue "Windows protected your PC" screen with **More info** and **Run anyway** circled, because
+that is where people give up.
+
+**Honest limits, repeated from earlier:**
+
+- **Zero-install is not possible.** Windows ships no MFS100 driver, it is not on Windows Update, a browser cannot
+  reach the USB device, and the template algorithm lives in Mantra's proprietary DLL. The minimum is **one install
+  per PC**; today it is two. Getting to one needs **written permission from Mantra to redistribute their driver** —
+  the installer already supports bundling it (`bridge/windows/installer/payload/`, `/DMantraSetup=`).
+- **The final acceptance test on real hardware has NOT been run** — register a finger, re-scan, identify, check in
+  and out, see both punches, receive the SMS. Only you can do that, and **no mock scans or simulated device
+  responses were used to fake it.**
+- The installer is **unsigned**, so SmartScreen will warn. A code-signing certificate is deferred.
+
+### Phase 6 — SMS on punch in/out → **FIXED, NOT FULLY VERIFIED**
+
+A punch SMS used to be given up on the moment the gateway failed to answer. It is now tried three times (immediate,
+after 2s, after 6s), but **only for failures worth retrying** — a connection that never answered, or a 5xx from the
+gateway. A gateway that answers "no" (bad template, no credit) is not retried, because retrying a refusal is just
+noise. A final failure is written to the audit log with the number masked, and a failure does not count against the
+daily limit. Eight tests in `server/test/punchSms.test.ts`.
+
+> **BLOCKED — needs you:** the attendance SMS template is not configured, so the "SMS me when staff punch in or
+> out" switch still reads *"Not available yet"*. It needs, in **Super admin → Configuration → SMS**: the MSG91 auth
+> key, an **approved DLT template id**, and the switch turned on. I could not read or set the live platform SMS
+> config because the live super-admin password was changed and I did not ask for it in chat. Until this is done,
+> no real SMS has been sent, so the retry path has been proven only against a stubbed gateway.
+
+### Phase 8 — Broken links, routing and dead buttons → **FIXED AND VERIFIED**
+
+**71 routes walked in a real browser** (51 app, 12 public, 8 super-admin), plus a script that resolves every
+`Link`, `navigate()` and nav-config target against the route table, handling `:params` and wildcards.
+
+- **One real bug found and fixed:** the expiring-batches notification pointed at `/app/inventory`, which does not
+  exist. It now goes to `/app/items?tab=stock`.
+- Zero empty handlers, zero broken link targets, zero render crashes, zero 404s. Every `href="#"` has a real
+  `onClick` with `preventDefault`.
+
+**Deliberately not changed:** `/auth/me` returns 401 for a signed-out visitor, which logs a red line in the console
+on every public page. The client handles it correctly. Changing it would alter the contract the global auth handler
+depends on, and churn in authentication to silence a cosmetic console line is the wrong trade.
+
+### Phase 9 — Data and calculation validation → **FIXED AND VERIFIED**
+
+A real arithmetic bug found and fixed: **a shift that crossed midnight recorded zero hours.** A check-out with
+nothing open on its own day is now paired back to the previous day when the shift is under 18 hours, and the hours
+are credited to the day the shift *started* — so a night shift no longer creates a phantom second day.
+
+A 33-hour gap is deliberately **not** joined, and the pairing never reaches back more than one day, so a forgotten
+check-out cannot swallow the next day's work. 14 tests in `shared/attendance.test.ts` also pin down multi-session
+days, a held finger not opening a second session, repeated check-outs adding nothing, and out-of-order marks.
+
+GST, invoice numbering and the ledger were checked and were already correct.
+
+**One correctness bug fixed in the ledger** while rebuilding microfinance: the loan disbursement voucher left out
+the rounding on the cash payout, so any loan whose payout was rounded down posted a voucher short by that amount
+and the trial balance would not tie. A test now asserts debits equal credits with lending data in the books.
+
+### Phase 11 — Testing → **FIXED AND VERIFIED**
+
+879 tests across 108 files, all passing (`npx vitest run --no-file-parallelism`, about 7 minutes — the test
+database is shared, so never run two at once). 150 of them are new in this work.
+
+### Phase 12 — This report.
+
+---
+
+## 3. The two things you chose
+
+### Microfinance, rebuilt → **FIXED AND VERIFIED** (not yet deployed)
+
+Microfinance had been **removed** from Corpus360 Lite: its route redirected away and every screen and endpoint was
+deleted. What survived, invisibly, was the part that mattered most — five database tables with their row-level
+security, and the ledger code that still turns a loan into a voucher. This rebuilds everything on top of that, so a
+shop's **old lending data is readable again** rather than stranded.
+
+**It is sold, not given.** It is an add-on at ₹299/month, so the feature gate turns the whole module off for a shop
+that has not bought it — and it is purchasable through the Cashfree checkout built in Phase 3. The Collector role
+is hirable again, but only where the module is on.
+
+**How these loans actually work**, which is not how a bank loan works, and is the heart of the module: the interest
+for the whole term is taken **before** the money is handed over. A borrower who signs for ₹10,000 at 3% a month over
+100 days walks out with ₹9,000, and the instalments repay the principal only.
+
+The arithmetic lives in `shared/lending.ts` with no database and no network, so the quote the owner reads before
+pressing the button is computed by the same code the server then prices the loan with. **The browser's figures are
+never trusted** — the server recomputes everything from the terms, and a test proves that a browser sending its own
+instalment and interest is ignored.
+
+Because the borrower never holds the full principal, the flat monthly rate understates the cost. Every loan
+therefore states the **real annual cost against the money actually received** — 40.0% where the flat rate says 36%.
+
+What is in it:
+
+- **Borrowers** by area, with guarantor and Aadhaar. Codes are built from the area (BR0007), so the code tells a
+  collector where the person lives.
+- **Three kinds of loan** — Daily 100-day, Weekly, Monthly EMI — priced and laid out as a schedule before saving.
+- **A collector's round for the day**: every borrower with money standing, the amount already filled in, one tap to
+  take it.
+- **Late charges, waivers, reversals and write-offs.**
+- **Reports**: outstanding, overdue aged into 1–7 / 8–30 / 31–90 / over-90 days, and collections by day and collector.
+- **A dashboard tile**: out on loan, overdue, collected today.
+- Every loan, receipt and charge **posts itself to the same books** as the rest of the business.
+
+Money rules the server decides alone, each with a test:
+
+- a receipt clears late charges before principal and **never repays more than is owed**;
+- a loan repaid in full **closes itself**;
+- **nothing is ever deleted** — a wrong receipt is reversed, which leaves both rows in the books and reopens the
+  loan if that receipt was the one that closed it;
+- each receipt carries an id of its own, so **a collector's phone retrying on one bar of signal does not take the
+  money twice**.
+
+**A collector sees only their own round.** Every list narrows itself for a user holding only `lending.collect` —
+their loans, their borrowers, their sheet — rather than refusing them, because a shorter screen is kinder than four
+locked tabs. They cannot give a loan, raise a charge, reverse a receipt, write one off, or open the reports.
+Six tests check exactly this.
+
+**Aadhaar** is sealed with AES-256-GCM under `AADHAAR_KEY` (already in your `.env`), found again by a keyed hash so
+duplicates are caught without the number being readable, and shown only as its last four digits. The whole number
+never reaches a browser. Without the key the server **refuses to store one** rather than writing it in the clear.
+The number's Verhoeff check digit is validated, so a mistyped number is caught before a loan is given against it.
+
+Verified by driving a real browser against a running server: added an area, registered a borrower, gave a
+₹10,000/100-day loan (quote showed ₹999 interest, ₹1 rounding, ₹9,000 handed over, 40.0% real cost), opened the
+loan, saw the 100-instalment grid, collected ₹100, saw the receipt and the balance fall to ₹9,900. Zero console
+errors. Checked at 390px with no overflow. 82 new tests (36 on the arithmetic, 46 on the API).
+
+### Explore Solutions → **FIXED AND VERIFIED** (not yet deployed)
+
+The Features page is a catalogue: every add-on, flat, with a price and a switch. That is right once you know what
+you want, and wrong for an owner wondering whether the product does the thing their business needs at all —
+"quotes_orders" and "tally" mean nothing until you know what they are for.
+
+**Explore Solutions** sells solutions instead: **Invoicing & Sales, Accounting & Compliance, Microfinance**,
+Inventory, Staff & People, AI, and Growing bigger. Each says what the business gets, separates what is **in every
+plan** from what is for sale, shows what the whole solution costs a month, and marks what you already have.
+
+Buying still happens on the Features page, which already knows how to price a term, apply GST and take a payment.
+The new page **points at it** rather than growing a second checkout.
+
+---
+
+## 4. BLOCKED — things only you can do
+
+1. **Deploy `e2af294`** — `corpus360-update --force` once the *Server image* workflow is green.
+2. **Run the MFS100 acceptance test on the real device** — register, re-scan, identify, check in and out, see both
+   punches, receive the SMS. This is the one thing that proves the biometric work, and it cannot be faked.
+3. **Configure the attendance SMS template** — Super admin → Configuration → SMS: MSG91 auth key, approved DLT
+   template id, switch on. Until then the punch-SMS switch reads "Not available yet".
+4. **Add the seller details to `/opt/corpus360/.env`** and re-run the update: `SELLER_GSTIN`, `SELLER_ADDRESS`,
+   `SELLER_CIN`. **Until this is done, GST is being collected on subscriptions with no invoice issued.** This is the
+   most urgent item on the list.
+5. **Security housekeeping, still outstanding:**
+   - the **old leaked Cashfree key** has not been deleted from the Cashfree dashboard, and nor have the stray
+     Secure ID keys;
+   - the **Anthropic and Brevo keys have not been rotated** since they were exposed in the `.env` screenshot.
+6. **Clear three stray test payment rows** from the demo shop's history:
+   ```bash
+   cd /opt/corpus360/src && docker compose --env-file /opt/corpus360/.env -p corpus360 exec -T db psql -U ledgerly -d ledgerly -c "DELETE FROM subscription_payments WHERE method='cashfree' AND status='created' AND shop_id=(SELECT shop_id FROM users WHERE email='owner@shop.com');"
+   ```
+7. **Take the public-copy change to the CEO** — the "selfie" claim was removed from the Landing page, the feature
+   catalogue, Operations and the nav search index, because the feature no longer exists.
+8. **Verify CIN `U72500KL2019PTC058934`, GSTIN `32AASCA5385P1ZW` and the incorporation date 23 July 2019** against
+   the MCA and GST certificates.
+9. **Decide on the Mantra letter** — asking for written permission to redistribute their driver, which is the only
+   route from two installs to one. Offered twice; never answered.
+
+---
+
+## 5. NOT DONE — still open
+
+- **Code-signing certificate** for the Windows installer (so SmartScreen stops warning).
+- **Policy `.docx` originals** not edited (iOS → Windows, monthly → annual). A rerun of `scripts/build-policies.mjs`
+  will revert `src/pages/policyDocs.ts` and undo those corrections.
+- **Breaks and split shifts** in attendance.
+- **DPDP consent and retention** for biometric and Aadhaar data — the encryption is done, the consent record and
+  retention policy are not.
+- **Installation, administrator and kiosk guides** for customers.
+- **Windows (Electron) and Android app builds**, Search Console verification, an `og:image`.
+- **`amalmr2021@gmail.com` account closure.**
+
+---
+
+## 6. Rules that were kept
+
+For the record, since the brief was explicit about them:
+
+- No API was replaced with a mock, no payment success was faked, no biometric device connectivity or fingerprint
+  identification was simulated, and no mocked test is reported above as a hardware test.
+- No existing functionality was silently removed; no subscription entitlement is hardcoded; no tenant isolation was
+  bypassed; no biometric template or Aadhaar number is exposed.
+- No duplicate payments or attendance punches are possible — both are protected by an idempotency key, with tests.
+- The authentication architecture was not changed to achieve the visual design.
+- No model identifier appears in any commit message, code comment or anything else pushed to the repository.
