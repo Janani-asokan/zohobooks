@@ -145,16 +145,30 @@ export function punchValues(p: Punch): Record<AttendanceValue, string> {
   return { staff: cut(p.staff), action: p.kind === 'in' ? 'IN' : 'OUT', time, date, shop: cut(p.shop), location: cut(p.location || p.shop) };
 }
 
+/**
+ * Thrown when the attempt never got an answer out of MSG91 -- the network failed, it timed out, or MSG91 itself
+ * returned a 5xx. Only these are worth trying again: if MSG91 answered and refused, trying again just refuses again,
+ * and if it answered and accepted, the message is already on its way.
+ */
+export class SmsRetryable extends Error {}
+
 export async function sendAttendanceSms(to10: string, p: Punch, t: AttendanceSmsTemplate & { authKey: string }, feature = 'sms_attendance') {
   const recipient: Record<string, string> = { mobiles: `91${to10}` };
   const v = punchValues(p);
   const out = p.kind === 'out' && !!t.outTemplateId;
   const vars = out ? { ...DEFAULT_ATTENDANCE_VARS, ...t.outVars } : t.vars;
   for (const k of ATTENDANCE_VALUES) if (vars[k]) recipient[vars[k]] = v[k];
-  const res = await trackedFetch('msg91', feature, 'https://control.msg91.com/api/v5/flow', {
-    method: 'POST', headers: { authkey: t.authKey, 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ template_id: out ? t.outTemplateId : t.templateId, short_url: '0', recipients: [recipient] }), signal: AbortSignal.timeout(15_000),
-  });
+  let res: Response;
+  try {
+    res = await trackedFetch('msg91', feature, 'https://control.msg91.com/api/v5/flow', {
+      method: 'POST', headers: { authkey: t.authKey, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ template_id: out ? t.outTemplateId : t.templateId, short_url: '0', recipients: [recipient] }), signal: AbortSignal.timeout(15_000),
+    });
+  } catch (e) {
+    // Never reached MSG91 at all, so nothing can have been sent: worth another go.
+    throw new SmsRetryable((e as Error).message);
+  }
   const body = await res.json().catch(() => null) as { type?: string; message?: string } | null;
+  if (res.status >= 500) throw new SmsRetryable(body?.message || `HTTP ${res.status}`);
   if (!res.ok || body?.type === 'error') throw smsFailed(502, body?.message || `HTTP ${res.status}`, feature === 'sms_attendance_test', 'The attendance SMS couldn’t be sent.');
 }
