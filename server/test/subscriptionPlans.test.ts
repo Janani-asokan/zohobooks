@@ -41,7 +41,11 @@ const setShop = (planId: string, endsInDays: number) =>
   query('UPDATE shops SET plan_id = $2, license_end = current_date + $3::int WHERE id = $1', [shopId, planId, endsInDays]);
 const daysLeft = async () => {
   const s = await shop();
-  return Math.round((new Date(s.license_end).getTime() - new Date(new Date().toISOString().slice(0, 10)).getTime()) / 86400000);
+  // "Today" has to be read the way the server reads it -- the business timezone, not UTC -- or every assertion
+  // here is a day out for the hours when the two disagree.
+  const now = new Date();
+  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  return Math.round((new Date(s.license_end).getTime() - new Date(today).getTime()) / 86400000);
 };
 
 /** Buys `planId` the way a shop really does: order, then Cashfree says PAID, then we ask Cashfree ourselves. */

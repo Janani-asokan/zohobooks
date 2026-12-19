@@ -197,8 +197,12 @@
 .lx-skel { min-height: 420px; background: linear-gradient(90deg, #fff, #f3f5f9, #fff); }
 .lx-addons { margin-top: 64px; text-align: center; } .lx-addons h2 { font-size: clamp(26px, 3vw, 34px); margin: 0 0 8px; } .lx-addons > p { color: var(--lx-sub); margin: 0 0 26px; }
 .lx-addon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; text-align: left; }
-.lx-addon { background: #fff; border: 1px solid var(--lx-line); border-radius: 6px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
+/* Each add-on card is the way into buying it, so it behaves like the link it is. */
+.lx-addon { background: #fff; border: 1px solid var(--lx-line); border-radius: 6px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.lx-addon:hover, .lx-addon:focus-visible { border-color: var(--lx-blue); box-shadow: 0 6px 18px rgba(20, 45, 78, .1); transform: translateY(-2px); }
 .lx-addon p { color: var(--lx-sub); margin: 0; font-size: 14px; line-height: 1.5; flex: 1; } .lx-addon span { color: var(--lx-blue); font-weight: 700; }
+.lx-addon-go { display: inline-flex; align-items: center; gap: 5px; margin-top: 2px; font-style: normal; font-size: 13px; font-weight: 600; color: var(--lx-blue); }
+.lx-addon:hover .lx-addon-go svg { transform: translateX(2px); } .lx-addon-go svg { transition: transform .15s; }
 .lx-cta-band { margin-top: 56px; display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; background: var(--lx-blue); color: #fff; border-radius: 10px; padding: 28px 30px; }
 .lx-cta-band h3 { color: #fff; margin: 0 0 6px; font-size: 22px; } .lx-cta-band p { margin: 0; color: rgba(255, 255, 255, .9); }
 

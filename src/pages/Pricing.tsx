@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Check, Crown, Headset, Sparkles } from 'lucide-react';
 import { api } from '@/api/client';
+import { useAuth } from '@/context/AuthContext';
 import { openHelpDesk } from '@/components/PublicHelp';
 import { LxFooter, LxHeader } from './LandingChrome';
 import '@/styles/landing-lx.css';
@@ -14,6 +15,12 @@ const CORE = ['GST invoices, credit notes and bill of supply', 'Counter billing 
 
 /** Pricing: the plans and add-on prices the platform really charges (Super admin → Plans and Features). */
 export default function Pricing() {
+  const { me } = useAuth();
+  // A shop already signed in is sent to the page that can actually take the money, carrying its choice with it;
+  // everyone else signs up first and the choice is carried through the sign-up.
+  const inApp = me?.kind === 'user';
+  const planHref = (id: string) => (inApp ? `/app/billing?plan=${id}` : `/signup?plan=${id}`);
+  const addonHref = (key: string) => (inApp ? `/app/features?f=${key}` : `/signup?f=${key}`);
   const q = useQuery({ queryKey: ['public-pricing'], queryFn: () => api.get<{ plans: Plan[]; addons: Addon[] }>('/public/pricing'), staleTime: 5 * 60_000 });
   const [yearly, setYearly] = useState(true);
   useEffect(() => { document.title = 'Pricing — Corpus360 Lite'; if (window.location.hash === '#addons') setTimeout(() => document.getElementById('addons')?.scrollIntoView(), 300); }, []);
@@ -37,7 +44,7 @@ export default function Pricing() {
                 <div className="lx-plan">
                   <h3>{trial.name}</h3><p className="lx-plan-sub">Try everything, free.</p>
                   <div className="lx-price"><b>₹0</b><span>for {trial.trialDays} days</span></div>
-                  <Link to="/signup" className="lx-btn lx-btn-blue lx-block">Sign up for free</Link>
+                  <Link to={inApp ? '/app/billing' : '/signup'} className="lx-btn lx-btn-blue lx-block">{inApp ? 'Manage your plan' : 'Sign up for free'}</Link>
                   <ul className="lx-checks">
                     <li><Check size={14} /> Every feature and add-on</li>
                     <li><Check size={14} /> {trial.maxUsers} users · {trial.maxBranches} branch{trial.maxBranches > 1 ? 'es' : ''}</li>
@@ -53,7 +60,7 @@ export default function Pricing() {
                     {p.id === popular && <span className="lx-pop">Most popular</span>}
                     <h3><Crown size={18} /> {p.name}</h3><p className="lx-plan-sub">{p.id === popular ? 'For a growing shop.' : 'For bigger businesses and chains.'}</p>
                     <div className="lx-price">{yearly ? <><b>₹{inr(p.pricePerYear)}</b><span>/year + GST</span></> : <><b>₹{inr(monthly)}</b><span>/month, billed yearly + GST</span></>}</div>
-                    <Link to="/signup" className={`lx-btn ${p.id === popular ? 'lx-btn-orange' : 'lx-btn-blue'} lx-block`}>Start free trial</Link>
+                    <Link to={planHref(p.id)} className={`lx-btn ${p.id === popular ? 'lx-btn-orange' : 'lx-btn-blue'} lx-block`}>{inApp ? `Switch to ${p.name}` : 'Start free trial'}</Link>
                     <ul className="lx-checks">
                       <li><Check size={14} /> {p.maxUsers} users · {p.maxBranches} branch{p.maxBranches > 1 ? 'es' : ''}</li>
                       <li><Check size={14} /> {p.maxInvoicesPerMonth ? `Up to ${p.maxInvoicesPerMonth} invoices a month` : 'Unlimited invoices'}</li>
@@ -71,7 +78,11 @@ export default function Pricing() {
                   const prices = a.levels.map((l) => l.monthly).filter((m): m is number => m != null && m > 0);
                   const from = prices.length ? Math.min(...prices) : null;
                   return (
-                    <div key={a.key} className="lx-addon"><b>{a.name}</b><p>{a.summary}</p><span>{from != null ? `${a.levels.length > 1 ? 'from ' : ''}₹${inr(from)}/month` : 'Included'}</span></div>
+                    <Link key={a.key} to={addonHref(a.key)} className="lx-addon">
+                      <b>{a.name}</b><p>{a.summary}</p>
+                      <span>{from != null ? `${a.levels.length > 1 ? 'from ' : ''}₹${inr(from)}/month` : 'Included'}</span>
+                      <em className="lx-addon-go">{inApp ? 'Add it' : 'Start free, add it later'} <ArrowRight size={14} /></em>
+                    </Link>
                   );
                 })}
               </div>

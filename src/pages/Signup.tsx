@@ -25,6 +25,17 @@ type GoogleSignup = { credential: string; email: string; name: string };
 const GOOGLE_FRESH_MS = 50 * 60_000;
 const blank = { shopName: '', ownerName: '', email: '', phone: '', city: '', businessType: 'general', password: '', website: '' };
 
+/** Where a new shop lands: whatever it picked on the pricing page, or its own dashboard. */
+function nextAfterSignup(search: string, home: string) {
+  const p = new URLSearchParams(search);
+  const plan = p.get('plan');
+  const feature = p.get('f');
+  if (home !== '/app') return home;
+  if (feature && /^[a-z0-9_]{1,40}$/.test(feature)) return `/app/features?f=${feature}`;
+  if (plan && /^[a-z0-9_]{1,40}$/.test(plan)) return `/app/billing?plan=${plan}`;
+  return home;
+}
+
 /**
  * Self-service signup from the landing page: a new shop on the free trial plan, signed in straight away.
  * The server can switch it off (PUBLIC_SIGNUP=0); the page then says so and points to the login.
@@ -97,7 +108,9 @@ export default function Signup() {
     if (IS_APP) { setAppToken(token ?? null); await cacheClear(); }
     await refresh(); // load who we are
     toast('success', 'Your shop is ready', 'Free trial of every feature. Add your first item or invoice.');
-    navigate(homeFor(m as Me), { replace: true });
+    // A shop that came from the pricing page chose a plan or an add-on before it had an account. Land it where
+    // it can act on that choice rather than on a dashboard that has forgotten it.
+    navigate(nextAfterSignup(location.search, homeFor(m as Me)), { replace: true });
   };
 
   const verify = async (value = code) => {

@@ -2,6 +2,7 @@ import { SalesPanel } from '@/components/SalesPanel';
 import { isPaidShop } from '../../../shared/support';
 import '@/styles/sales.css';
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CreditCard, ShieldCheck, Loader2, AlertTriangle, CheckCircle2, Phone, Download } from 'lucide-react';
 import { api, ApiError, download } from '@/api/client';
@@ -29,7 +30,10 @@ export default function Billing() {
   const toast = useToast();
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['billing'], queryFn: () => api.get<BillingInfo>('/billing'), enabled: me.can('admin') });
-  const [planId, setPlanId] = useState('');
+  // A shop that picked a plan on the public pricing page arrives with it in the address bar, so the picker opens
+  // on that plan instead of making them find it again.
+  const [params] = useSearchParams();
+  const [planId, setPlanId] = useState(params.get('plan') ?? '');
   const [years, setYears] = useState(1);
   const [busy, setBusy] = useState(false);
   const days = daysUntil(me.shop.licenseEnd);

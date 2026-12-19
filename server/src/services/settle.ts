@@ -24,6 +24,12 @@ export interface PendingPayment {
  * Gives the shop what it paid for and marks the row paid, inside the caller's transaction.
  * Returns the payment id when this call is the one that settled it, or null when it was already settled.
  */
+/** Today in the business timezone (the process runs on it; see src/tz.ts), as YYYY-MM-DD. */
+const today = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+
 export async function settlePaidOrder(db: Db, sp: PendingPayment, reference: string): Promise<string | null> {
   if (sp.status === 'paid') return null;
 
@@ -40,8 +46,11 @@ export async function settlePaidOrder(db: Db, sp: PendingPayment, reference: str
        ORDER BY ends_on DESC NULLS FIRST LIMIT 1`,
       [sp.shop_id, key],
     );
-    const from = cur?.ends_on && cur.ends_on > new Date().toISOString().slice(0, 10) ? new Date(cur.ends_on) : new Date();
-    const ends = new Date(from.getTime() + sp.years * 365 * 86400000).toISOString().slice(0, 10);
+    // Whole calendar days, anchored at UTC midnight so the arithmetic is exact, with "today" read in the
+    // business timezone the rest of the system uses. Reading it off toISOString() instead would hand a shop
+    // buying at 1am IST an expiry a day short, because UTC is still on yesterday's date.
+    const base = cur?.ends_on && cur.ends_on > today() ? cur.ends_on : today();
+    const ends = new Date(Date.parse(`${base}T00:00:00Z`) + sp.years * 365 * 86400000).toISOString().slice(0, 10);
     await activateFeature(db, sp.shop_id, key, { level, source: 'paid', endsOn: ends, note: 'Paid online' }, 'cashfree');
   } else {
     await extendLicense(db, sp.shop_id, sp.plan_id, sp.years);
