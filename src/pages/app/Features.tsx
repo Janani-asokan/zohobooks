@@ -140,14 +140,9 @@ export default function Features() {
                     <strong>{money(Math.min(...f.levels.map((l) => l.monthly)))}</strong><span className="small muted"> / month · {money(lvl.yearly)} / year</span>
                   </div>
                   {f.on && f.levels.length > 1 && <p className="small muted">Level: {lvl.name}</p>}
-                  {!f.on && !f.requested && (q.data?.onlinePayments
-                    ? <button className="btn btn-primary btn-block" onClick={() => setBuy({ f, level: f.levels[0]!.key, years: 1 })}><CreditCard size={15} /> Buy &amp; turn on</button>
-                    : <button className="btn btn-primary btn-block" onClick={() => setAsk({ f, level: f.levels[0]!.key, note: '' })}><Sparkles size={15} /> Ask to turn on</button>)}
-                  {f.requested && <button className="btn btn-secondary btn-block" disabled={withdraw.isPending} onClick={() => withdraw.mutate(f.key)}>Withdraw request</button>}
-                  {f.on && f.source === 'trial' && !f.requested && (q.data?.onlinePayments
-                    ? <button className="btn btn-secondary btn-block" onClick={() => setBuy({ f, level: f.level ?? f.levels[0]!.key, years: 1 })}><CreditCard size={15} /> Keep it after the trial</button>
-                    : <button className="btn btn-secondary btn-block" onClick={() => setAsk({ f, level: f.level ?? f.levels[0]!.key, note: '' })}>Keep it after the trial</button>)}
-                  {f.on && f.source === 'paid' && q.data?.onlinePayments && <button className="btn btn-secondary btn-block" onClick={() => setBuy({ f, level: f.level ?? f.levels[0]!.key, years: 1 })}>Renew or change level</button>}
+                  <CardAction f={f} pay={q.data?.onlinePayments ?? false} busy={withdraw.isPending}
+                    onBuy={(level) => setBuy({ f, level, years: 1 })} onAsk={(level) => setAsk({ f, level, note: '' })}
+                    onWithdraw={() => withdraw.mutate(f.key)} />
                 </article>
               );
             })}
@@ -199,6 +194,41 @@ export default function Features() {
   );
 }
 
+/**
+ * The one thing this card offers right now. Every add-on gets a way forward, whatever state it is in: an add-on
+ * with levels can always be paid up to a higher level, including one the platform granted for free, because a
+ * shop that has outgrown its two extra stores has to be able to buy the next two. The only card without a
+ * button is one that is on, free, single-level and has no end date -- there is genuinely nothing to pay for,
+ * and it says so instead of looking broken.
+ */
+function CardAction({ f, pay, busy, onBuy, onAsk, onWithdraw }: {
+  f: ShopFeature; pay: boolean; busy: boolean;
+  onBuy: (level: string) => void; onAsk: (level: string) => void; onWithdraw: () => void;
+}) {
+  if (f.requested) return <button className="btn btn-secondary btn-block" disabled={busy} onClick={onWithdraw}>Withdraw request</button>;
+  const here = f.level ?? f.levels[0]!.key;
+  const start = () => (pay ? onBuy(here) : onAsk(here));
+  const Icon = pay ? CreditCard : Sparkles;
+
+  if (!f.on) {
+    return <button className="btn btn-primary btn-block" onClick={() => (pay ? onBuy(f.levels[0]!.key) : onAsk(f.levels[0]!.key))}>
+      <Icon size={15} /> {pay ? 'Buy & turn on' : 'Ask to turn on'}</button>;
+  }
+  if (f.source === 'trial') {
+    return <button className="btn btn-secondary btn-block" onClick={start}><Icon size={15} /> {pay ? 'Keep it after the trial' : 'Ask to keep it after the trial'}</button>;
+  }
+  if (f.levels.length > 1) {
+    return <button className="btn btn-secondary btn-block" onClick={start}><Icon size={15} /> {pay ? 'Add more or change level' : 'Ask to change level'}</button>;
+  }
+  if (f.endsOn) {
+    return <button className="btn btn-secondary btn-block" onClick={start}><Icon size={15} /> {pay ? `Keep it after ${fmtDate(f.endsOn)}` : 'Ask to keep it'}</button>;
+  }
+  if (f.source === 'paid') {
+    return <button className="btn btn-secondary btn-block" onClick={start}><Icon size={15} /> {pay ? 'Renew for another year' : 'Ask to renew'}</button>;
+  }
+  return <p className="small muted" style={{ margin: '10px 0 0' }}>On your account at no extra cost. Nothing to pay.</p>;
+}
+
 /** What the shop is about to pay for one add-on, with the GST our prices exclude spelled out before the gateway. */
 function BuyModal({ buy, place, paying, onLevel, onYears, onClose, onPay }: {
   buy: { f: ShopFeature; level: string; years: number } | null; place: string; paying: boolean;
@@ -207,8 +237,11 @@ function BuyModal({ buy, place, paying, onLevel, onYears, onClose, onPay }: {
   const lvl = buy?.f.levels.find((l) => l.key === buy.level);
   const quote = buy && lvl ? licenseTax(lvl.yearly * buy.years, place) : null;
   return (
-    <Modal open={!!buy} onClose={onClose} title={buy ? `Turn on ${buy.f.name}` : ''}
-      subtitle="Pay once for the year. It switches on the moment the payment is confirmed."
+    <Modal open={!!buy} onClose={onClose}
+      title={buy ? `${buy.f.on ? (buy.f.levels.length > 1 ? 'Change level' : 'Renew') : 'Turn on'} \u2014 ${buy.f.name}` : ''}
+      subtitle={buy?.f.on
+        ? 'Pay once for the year. The new level applies the moment the payment is confirmed, and any time left on the current one is added to it.'
+        : 'Pay once for the year. It switches on the moment the payment is confirmed.'}
       footer={<><button className="btn btn-secondary" onClick={onClose} disabled={paying}>Cancel</button>
         <button className="btn btn-primary" disabled={paying || !quote} onClick={onPay}>
           {paying ? <Loader2 size={15} className="spin" /> : <CreditCard size={15} />} Pay {quote ? money(quote.total) : ''}</button></>}>
