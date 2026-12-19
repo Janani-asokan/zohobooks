@@ -110,6 +110,12 @@ html.native-ios input, html.native-ios textarea, html.native-ios select { font-s
 }
 
 /* The scanner setup panel at the top of Attendance → Thumb scanner. */
+/* On a phone the two buttons beside the message squeezed it to one word a line. Below this width they go
+   under the message instead, side by side. */
+@media (max-width: 620px) {
+  .scanner-setup .ss-row { flex-wrap: wrap; }
+  .scanner-setup .ss-actions { flex-direction: row; flex-wrap: wrap; width: 100%; gap: 8px; }
+}
 .scanner-setup .ss-ok   { color: var(--green, #16a34a); }
 .scanner-setup .ss-warn { color: var(--amber, #d97706); }
 .scanner-setup .ss-bad  { color: var(--red, #dc2626); }

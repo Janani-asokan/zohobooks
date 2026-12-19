@@ -103,7 +103,7 @@ export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: Scann
   return (
     <div className="card scanner-setup" style={{ marginBottom: 18 }}>
       <div className="card-body">
-        <div className="row" style={{ gap: 12, alignItems: 'flex-start' }}>
+        <div className="row ss-row" style={{ gap: 12, alignItems: 'flex-start' }}>
           <Icon size={20} className={`ss-${tone}`} aria-hidden />
           <div style={{ flex: 1, minWidth: 0 }}>
             <h3 style={{ margin: '0 0 2px', fontSize: 15 }}>{title}</h3>
@@ -176,7 +176,7 @@ export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: Scann
             )}
           </div>
 
-          <div className="stack" style={{ gap: 6 }}>
+          <div className="stack ss-actions" style={{ gap: 6 }}>
             <button className="btn btn-ghost" onClick={() => { setTest(null); void look(); }} title="Look again">
               <RefreshCw size={14} /> Check again
             </button>
