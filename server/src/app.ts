@@ -38,6 +38,7 @@ import { gstinRouter } from './routes/shop/gstin';
 import { briefingRouter } from './routes/shop/briefing';
 import { inventoryRouter } from './routes/shop/inventory';
 import { accountingRouter } from './routes/shop/accounting';
+import { lendingRouter } from './routes/shop/lending';
 import { adminRouter } from './routes/shop/admin';
 import { featuresRouter } from './routes/shop/features';
 import { featureGate } from './services/features';
@@ -150,7 +151,7 @@ export function createApp() {
   app.use('/api/kiosk', kioskRouter);
   app.use('/api/platform', platformRouter);
   app.use('/api/billing', requireShopUser({ allowExpired: true }), billingRouter);
-  app.use('/api/shop', requireShopUser(), idempotency, featureGate, aiContext, shopOutboundCtx, auditWrites, featuresRouter, coreRouter, catalogRouter, labelsRouter, appDevicesRouter, supportRouter, licensesRouter, transfersRouter, salesRouter, moneyRouter, purchasingRouter, reportsRouter, filesRouter, challansRouter, offersRouter, dataRouter, fieldRouter, attendanceRouter, hrRouter, peopleRouter, gstinRouter, smsRouter, briefingRouter, inventoryRouter, accountingRouter, adminRouter);
+  app.use('/api/shop', requireShopUser(), idempotency, featureGate, aiContext, shopOutboundCtx, auditWrites, featuresRouter, coreRouter, catalogRouter, labelsRouter, appDevicesRouter, supportRouter, licensesRouter, transfersRouter, salesRouter, moneyRouter, purchasingRouter, reportsRouter, filesRouter, challansRouter, offersRouter, dataRouter, fieldRouter, attendanceRouter, hrRouter, peopleRouter, gstinRouter, smsRouter, briefingRouter, inventoryRouter, accountingRouter, lendingRouter, adminRouter);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found', 'not_found')));
   app.use('/api', errorHandler);
 

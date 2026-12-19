@@ -22,8 +22,8 @@ const SOURCE: Record<string, { label: string; link?: (id: string) => string }> =
   expense: { label: 'Expense', link: () => '/app/purchases/expenses' },
   bank: { label: 'Bank transaction', link: () => '/app/banking' },
   journal: { label: 'Journal', link: () => '/app/accounting/journals' },
-  // Entries from the microfinance module (now removed) stay in the books, without a screen to open.
-  loan: { label: 'Loan given' },
+  // Microfinance. A receipt and a charge both open the loan they belong to, which is where their story is.
+  loan: { label: 'Loan given', link: (id: string) => `/app/microfinance/loans/${id}` },
   loan_receipt: { label: 'Loan receipt' },
   loan_charge: { label: 'Late charge' },
   stock: { label: 'Stock' },

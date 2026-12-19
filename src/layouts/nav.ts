@@ -1,7 +1,7 @@
 import { IS_APP } from '@/lib/platform';
 import {
   LayoutDashboard, ShoppingCart, ShoppingBag, Boxes, Landmark, BarChart3, Settings, FileText, UserRound, ClipboardList, Receipt, Wallet,
-  Truck, Package, ScanLine, BookOpen, NotebookPen, History, Wallet as WalletIcon, Landmark as Bank, FileSignature, SlidersHorizontal, ArrowLeftRight, Warehouse, Repeat, IndianRupee, FileMinus, Building2, Printer, Users, Wrench, BrainCircuit, RefreshCw, MapPin, MapPinned, type LucideIcon, Puzzle, TrendingUp, Gift, Tag, Headset, ShieldCheck, Fingerprint, LayoutGrid, Contact } from 'lucide-react';
+  Truck, Package, ScanLine, BookOpen, NotebookPen, History, Wallet as WalletIcon, Landmark as Bank, FileSignature, SlidersHorizontal, ArrowLeftRight, Warehouse, Repeat, IndianRupee, FileMinus, Building2, Printer, Users, Wrench, BrainCircuit, RefreshCw, MapPin, MapPinned, type LucideIcon, Puzzle, TrendingUp, Gift, Tag, Headset, ShieldCheck, Fingerprint, LayoutGrid, Contact, HandCoins, Sparkles } from 'lucide-react';
 import type { NavItem } from './Sidebar';
 import { featureForPage } from '../../shared/features';
 import type { PaletteAction } from './CommandPalette';
@@ -93,8 +93,11 @@ export function buildNav(can: Can, flags: NavFlags = {}): NavItem[] {
   ];
   if (books && accounting.length) items.push({ label: 'Accounting', icon: Landmark, children: accounting });
   items.push({ label: 'Operations', icon: LayoutGrid, to: '/app/operations' }); // services hub: people, field, stock, help
+  items.push({ label: 'Explore Solutions', icon: Sparkles, to: '/app/solutions' }); // what the product can do, and what it costs
   items.push({ label: 'Attendance', icon: Fingerprint, to: '/app/attendance' }); // included for every business
   items.push({ label: 'HR', icon: Contact, to: '/app/hr' }); // HR & people add-on
+  // Microfinance add-on. A collector holds only lending.collect, and the page is their whole job, so they get it too.
+  if (can('lending.read') || can('lending.collect')) items.push({ label: 'Microfinance', icon: HandCoins, to: '/app/microfinance' });
   if (can('reports.read')) items.push({ label: 'Reports', icon: BarChart3, to: '/app/reports' });
   if (can('admin')) items.push({ label: 'Settings', icon: Settings, to: '/app/organization' });
   else if (can('audit.read')) items.push({ label: 'Audit Log', icon: History, to: '/app/audit' });
@@ -179,7 +182,13 @@ export function buildActions(can: Can, flags: NavFlags = {}): PaletteAction[] {
   add(true, 'Go to', 'HR: Objectives', Contact, '/app/hr/performance', 'hr okr objectives goals key results performance review');
   add(true, 'Go to', 'HR: Services', Contact, '/app/hr/operations', 'hr operations services letters files pay onboarding offboarding');
   add(true, 'Go to', 'HR: Reports', Contact, '/app/hr/reports', 'hr reports headcount');
+  add(can('lending.read') || can('lending.collect'), 'Go to', 'Microfinance', HandCoins, '/app/microfinance', 'loan lending borrower microfinance daily finance chit instalment emi collection collector interest moneylender');
+  add(can('lending.read'), 'Go to', 'Borrowers', HandCoins, '/app/microfinance?tab=borrowers', 'borrower lending customer loan party aadhaar area');
+  add(can('lending.read'), 'Go to', 'Loans given', HandCoins, '/app/microfinance?tab=loans', 'loan book principal outstanding instalment overdue write off');
+  add(can('lending.read') || can('lending.collect'), 'Go to', 'Today’s collection round', HandCoins, '/app/microfinance', 'collect round sheet daily collection receipt');
+  add(can('lending.read'), 'Reports', 'Overdue loans', BarChart3, '/app/microfinance?tab=reports', 'overdue ageing late lending arrears');
   add(true, 'Go to', 'Operations', LayoutGrid, '/app/operations', 'operations services hub hr people field stock');
+  add(true, 'Go to', 'Explore Solutions', Sparkles, '/app/solutions', 'solutions marketplace products modules store buy explore invoicing accounting microfinance what can it do pricing');
   add(true, 'Go to', 'My Day (field visits)', MapPin, '/app/field', 'salesman check in visit gps start day');
   add(can('field.view'), 'Go to', 'Field Team', MapPinned, '/app/field/team', 'salesman tracking map route gps team');
   add(true, 'Go to', 'Tally & Import', RefreshCw, '/app/accounting/tally', 'tally export import xml vyapar busy excel csv migrate');
@@ -228,6 +237,7 @@ const ROUTE_RULES: Array<[RegExp, (can: Can) => boolean]> = [
   [/^\/app\/items\/(new|rates|[^/]+\/edit)/, (can) => can('items.write')],
   [/^\/app\/(sales\/recurring|organization|team|print-settings|billing|features)/, (can) => can('admin')],
   [/^\/app\/licenses/, (can) => can('licenses.read')],
+  [/^\/app\/microfinance/, (can) => can('lending.read') || can('lending.collect')],
   [/^\/app\/inventory\/pricing/, (can) => can('items.write')],
   [/^\/app\/audit/, (can) => can('audit.read') || can('admin')],
 ];

@@ -1,7 +1,12 @@
 export const STAFF_ROLES = ['Manager', 'Accountant', 'Sales Staff', 'Warehouse', 'Collector', 'Compliance Manager', 'Viewer'] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
-/** Roles offered when adding or changing staff. Collector (for the removed microfinance module) stays valid for old users only. */
-export const HIRABLE_ROLES = STAFF_ROLES.filter((r) => r !== 'Collector');
+/**
+ * Roles offered when adding or changing staff. Collector walks a lending round and can do nothing but take money,
+ * so it is offered only to a shop that has the microfinance add-on; a shop without it would be hiring someone who
+ * could not open a single screen. Staff already on that role keep it either way.
+ */
+export const hirableRoles = (hasLending: boolean) => STAFF_ROLES.filter((r) => r !== 'Collector' || hasLending);
+export const HIRABLE_ROLES = hirableRoles(false);
 export type UserRole = 'Owner' | StaffRole;
 
 export const PERMISSIONS = {
@@ -53,6 +58,7 @@ export const PERMISSION_GROUPS: Array<{ module: string; permissions: Permission[
   { module: 'Reports', permissions: ['reports.read'] },
   { module: 'Warehouse licences', permissions: ['licenses.read', 'licenses.write', 'licenses.override'] },
   { module: 'Staff', permissions: ['field.view', 'attendance.manage', 'hr.manage'] },
+  { module: 'Microfinance', permissions: ['lending.read', 'lending.write', 'lending.collect'] },
   { module: 'Administration', permissions: ['audit.read', 'admin'] },
 ];
 

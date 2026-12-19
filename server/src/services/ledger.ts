@@ -137,7 +137,7 @@ export async function ledgerEntries(db: Db, shopId: string, to: string, from?: s
   // Microfinance: interest is taken upfront, so a loan books the full principal as receivable, the cash handed over,
   // and the interest and fee as income. Receipts reduce principal (and late charges, which are booked when applied).
   for (const l of await many(db, `SELECT l.id, l.number, l.borrow_date, l.entered_on, l.principal, l.upfront_interest, l.processing_fee, l.net_disbursed,
-      l.account_id, l.existing_loan, l.already_repaid, b.name FROM lending_loans l JOIN borrowers b ON b.id = l.borrower_id
+      l.cash_rounding, l.account_id, l.existing_loan, l.already_repaid, b.name FROM lending_loans l JOIN borrowers b ON b.id = l.borrower_id
       WHERE l.shop_id = $1 AND (CASE WHEN l.existing_loan THEN l.entered_on ELSE l.borrow_date END) BETWEEN $2::date AND $3::date`, args)) {
     if (l.existing_loan) {
       const owed = Number(l.principal) - Number(l.already_repaid);
@@ -145,6 +145,9 @@ export async function ledgerEntries(db: Db, shopId: string, to: string, from?: s
     } else {
       out.push({ date: l.borrow_date, source: 'loan', sourceId: l.id, number: l.number, description: `Loan given to ${l.name}`, lines: [
         DR('loan_recv', Number(l.principal)), CR(l.account_id ? `bank:${l.account_id}` : 'cash', Number(l.net_disbursed)), CR('lending_interest', Number(l.upfront_interest)), CR('lending_fees', Number(l.processing_fee)),
+        // The payout is rounded down to a countable note, so a few rupees of the principal are never handed over.
+        // Without this line the voucher is short by exactly that, and the trial balance would not tie.
+        CR('round_off', Number(l.cash_rounding ?? 0)),
       ] });
     }
   }

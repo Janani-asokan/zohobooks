@@ -1,0 +1,159 @@
+/*
+ * Microfinance.
+ *
+ * Two things here are not like the rest of the app, and both earn their place:
+ *
+ *   .mf-schedule  a hundred daily instalments shown as a hundred small squares. A table of a hundred rows tells a
+ *                 lender nothing at a glance; a block of green with a red gap in it tells them everything.
+ *   .mf-quote     the money a borrower actually receives, laid out as a subtraction, because the gap between what
+ *                 they sign for and what they are handed is the one number they most need to see before signing.
+ */
+
+.mf-bad { color: var(--red-600); }
+
+/* ---------- Figures: a label above a number, repeated ---------- */
+
+.mf-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px 18px;
+}
+.mf-figures > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mf-figures span { font-size: var(--fs-12); color: var(--ink-500); }
+.mf-figures strong { font-size: var(--fs-15); font-weight: 600; overflow-wrap: anywhere; }
+
+.mf-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 16px; }
+
+/* ---------- The quote, as a subtraction ---------- */
+
+.mf-quote {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  padding: 14px 16px;
+  display: grid;
+  gap: 7px;
+}
+.mf-quote > div { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-13); }
+.mf-quote span { color: var(--ink-600); }
+.mf-quote strong { font-weight: 600; white-space: nowrap; }
+.mf-quote-total {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  margin-top: 2px;
+  font-size: var(--fs-15) !important;
+}
+.mf-quote-total strong { color: var(--accent); font-size: var(--fs-16); }
+
+/* ---------- What is owed, inside the collect box ---------- */
+
+.mf-owed {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--canvas);
+  border: 1px solid var(--border);
+}
+.mf-owed > div { display: flex; flex-direction: column; gap: 1px; }
+.mf-owed strong { font-size: var(--fs-15); font-weight: 600; }
+
+/* ---------- The instalments, as squares ---------- */
+
+.mf-schedule { display: flex; flex-wrap: wrap; gap: 4px; }
+.mf-tick {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  color: var(--ink-500);
+  cursor: default;
+}
+.mf-tick.done { background: var(--green-50, #e7f6ef); border-color: var(--accent); color: var(--accent); }
+.mf-tick.late { background: var(--red-50); border-color: var(--red-600); color: var(--red-600); }
+
+/* ---------- Overdue ageing ---------- */
+
+.mf-buckets { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.mf-bucket {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--canvas);
+}
+.mf-bucket strong { font-size: var(--fs-18, 18px); font-weight: 600; }
+
+/* ---------- The round ---------- */
+
+/* A row in the day's round is a thing you press, so it lifts like one. */
+.mf-round-row { transition: box-shadow 160ms ease, transform 160ms ease; }
+@media (hover: hover) {
+  .mf-round-row:hover { transform: translateY(-1px); }
+}
+
+.mf-reversed td { opacity: 0.6; text-decoration: line-through; }
+.mf-reversed td:first-child, .mf-reversed td:last-child { text-decoration: none; }
+
+.mf-warn { border-color: var(--amber-300, #f0c674); background: var(--amber-50, #fdf6e7); margin-bottom: 16px; }
+
+@media (max-width: 560px) {
+  .mf-tick { width: 22px; height: 22px; font-size: 9px; }
+}
+
+/* ---------- Explore solutions ---------- */
+
+/*
+ * The storefront. Cards are allowed to be different heights: forcing them equal would pad the short ones with
+ * emptiness, and the list of what you get is the content here, not decoration round it.
+ */
+.sol-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; align-items: start; }
+
+.sol-card.on { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+
+.sol-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.sol-head h3 { margin: 0; font-size: var(--fs-16, 16px); font-weight: 600; }
+.sol-head .badge { margin-left: auto; flex-shrink: 0; }
+.sol-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.sol-about { font-size: var(--fs-13); color: var(--ink-600); line-height: 1.55; margin: 0 0 12px; }
+
+.sol-list { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.sol-list li { display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-13); color: var(--ink-700); }
+.sol-list li svg { color: var(--accent); flex-shrink: 0; margin-top: 3px; }
+.sol-list li > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.sol-list li strong { font-weight: 600; color: var(--ink-900); }
+.sol-list .sol-sum { font-size: var(--fs-12); color: var(--ink-500); line-height: 1.45; }
+.sol-list li em { font-style: normal; font-size: var(--fs-12); color: var(--ink-500); white-space: nowrap; margin-left: auto; flex-shrink: 0; }
+.sol-list li.has em { color: var(--accent); font-weight: 600; }
+
+/* What the plan already covers is listed quieter than what is for sale, so the two are never confused. */
+.sol-core li { color: var(--ink-500); }
+.sol-core li svg { color: var(--ink-400, #9aa4b2); }
+
+.sol-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}

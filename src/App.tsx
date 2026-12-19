@@ -79,6 +79,10 @@ const PrintSettings = lazy(() => import('./pages/app/PrintSettings'));
 const Support = lazy(() => import('./pages/app/Support'));
 const TransferNote = lazy(() => import('./pages/app/TransferNote'));
 const BranchPricing = lazy(() => import('./pages/app/BranchPricing'));
+const Solutions = lazy(() => import('./pages/app/Solutions'));
+const Microfinance = lazy(() => import('./pages/app/microfinance/Microfinance'));
+const MfLoanDetail = lazy(() => import('./pages/app/microfinance/LoanDetail'));
+const MfBorrowerDetail = lazy(() => import('./pages/app/microfinance/BorrowerDetail'));
 const Licenses = lazy(() => import('./pages/app/Licenses'));
 const LicenseDetail = lazy(() => import('./pages/app/LicenseDetail'));
 const SuperSupport = lazy(() => import('./pages/super/Support'));
@@ -184,7 +188,10 @@ export default function App() {
             <Route path="accounting/accounts" element={<Accounts />} />
             <Route path="accounting/journals" element={<Journals />} />
             <Route path="accounting/ledger" element={<Ledger />} />
-            <Route path="microfinance/*" element={<Navigate to="/app" replace />} />
+            <Route path="solutions" element={<Solutions />} />
+            <Route path="microfinance" element={<Microfinance />} />
+            <Route path="microfinance/loans/:id" element={<MfLoanDetail />} />
+            <Route path="microfinance/borrowers/:id" element={<MfBorrowerDetail />} />
             <Route path="licenses" element={<Licenses />} />
             <Route path="licenses/:id" element={<LicenseDetail />} />
             <Route path="reports" element={<ReportsHome />} />

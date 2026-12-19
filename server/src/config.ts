@@ -15,6 +15,12 @@ export const config = {
    * store a new fingerprint rather than quietly writing one in the clear.
    */
   biometricKey: env.BIOMETRIC_KEY ?? '',
+  /**
+   * Key that borrowers' Aadhaar numbers are sealed with at rest (services/aadhaar.ts). Same shape and the same
+   * reasoning as BIOMETRIC_KEY, and deliberately a separate key: a lender's identity records and a shop's
+   * fingerprints are different kinds of data and should not fall together.
+   */
+  aadhaarKey: env.AADHAAR_KEY ?? '',
   /** Public base URL used in emails, reset links and shared invoice links. */
   /** Render sets RENDER_EXTERNAL_URL automatically. */
   appUrl: (env.APP_URL ?? env.RENDER_EXTERNAL_URL ?? 'http://localhost:5173').replace(/\/$/, ''),

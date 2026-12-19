@@ -383,6 +383,31 @@ reportsRouter.get(
         FROM field_visits WHERE shop_id = $1 AND (checked_in_at AT TIME ZONE 'Asia/Kolkata')::date = $2`, [c.shopId, todayISO()]);
       add('field', '/app/field', [{ label: 'Visits today', value: Number(r.visits), kind: 'count' }, { label: 'Orders taken today', value: n(r.orders), kind: 'money' }, { label: 'Collected today', value: n(r.collected), kind: 'money' }], `${r.out_now} on the road now`);
     });
+    if (has('lending') && (can('lending.read') || can('lending.collect'))) await tile('lending', async () => {
+      // Overdue is worked out from the schedule in SQL: an instalment counts as due once its date has passed, and
+      // what has been repaid is taken off the total, so this is the same number the module's own screens show.
+      const r = await one(db, `SELECT
+          count(*) AS loans,
+          coalesce(sum(l.principal - coalesce(p.paid, 0)), 0) AS outstanding,
+          coalesce(sum(GREATEST(0, l.due_now - coalesce(p.paid, 0))), 0) AS overdue,
+          count(*) FILTER (WHERE l.due_now - coalesce(p.paid, 0) > 0.004) AS behind
+        FROM (
+          SELECT ll.id, ll.principal, ll.collector_id,
+            coalesce((SELECT sum((row->>'amount')::numeric) FROM jsonb_array_elements(ll.schedule) row
+                      WHERE (row->>'due')::date <= current_date), 0) AS due_now
+          FROM lending_loans ll WHERE ll.shop_id = $1 AND ll.status = 'Active'
+        ) l
+        LEFT JOIN (SELECT loan_id, sum(principal_part) AS paid FROM lending_payments WHERE status = 'Posted' GROUP BY loan_id) p ON p.loan_id = l.id
+        WHERE $2::uuid IS NULL OR l.collector_id = $2`, [c.shopId, can('lending.read') ? null : c.id]);
+      const collected = Number((await one(db, `SELECT coalesce(sum(amount), 0) AS t FROM lending_payments
+        WHERE shop_id = $1 AND status = 'Posted' AND kind <> 'Opening balance' AND date = current_date
+          AND ($2::uuid IS NULL OR collector_id = $2)`, [c.shopId, can('lending.read') ? null : c.id])).t);
+      add('lending', '/app/microfinance', [
+        { label: 'Out on loan', value: n(r.outstanding), kind: 'money' },
+        { label: 'Overdue', value: n(r.overdue), kind: 'money' },
+        { label: 'Collected today', value: n(collected), kind: 'money' },
+      ], Number(r.behind) ? `${r.behind} of ${r.loans} borrowers behind` : `${r.loans} loan${Number(r.loans) === 1 ? '' : 's'} running, none behind`);
+    });
     if (has('ai') && (can('reports.read') || can('admin'))) await tile('ai', async () => {
       const used = Number((await one(db, `SELECT coalesce(sum(credits), 0) AS used FROM ai_usage WHERE shop_id = $1 AND created_at >= date_trunc('month', current_date)`, [c.shopId])).used);
       const included = (await priceList()).find((p) => p.feature === 'ai' && p.level === ent.ai)?.includedCredits ?? 0;

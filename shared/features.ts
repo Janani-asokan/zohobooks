@@ -146,6 +146,22 @@ export const FEATURES: FeatureDef[] = [
     defaultMonthly: { standard: 299, plus: 999 },
     defaultCredits: { standard: 600, plus: 2500 },
   },
+  {
+    key: 'lending', name: 'Microfinance', group: 'Finance',
+    summary: 'Lend money and get it back: borrowers, loans, a collector’s daily sheet and what is overdue.',
+    includes: [
+      'Borrowers with areas, guarantor and Aadhaar (stored encrypted, only the last four digits shown)',
+      'Daily 100-day, weekly and monthly loans, priced before you give the money',
+      'Interest and fee taken upfront, with the real annual cost on every loan',
+      'A collector’s sheet for the day, with receipts that work on a bad signal',
+      'Late charges, waivers, reversals and write-offs',
+      'Outstanding, overdue ageing and collections reports',
+      'Every loan, receipt and charge posted to the books by itself',
+    ],
+    levels: one('The whole lending book'), available: true,
+    api: [/^\/lending(\/|$)/], pages: [/^\/app\/microfinance(\/|$)/],
+    defaultMonthly: { standard: 299 },
+  },
   /* ---- Capacity: grow beyond what the plan includes ---- */
   {
     key: 'extra_stores', name: 'More stores', group: 'Grow',
