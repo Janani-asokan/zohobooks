@@ -4,6 +4,8 @@ import { CheckCircle2, Download, Fingerprint, Loader2, RefreshCw, ShieldAlert, U
 import { api } from '@/api/client';
 import { probeScanner, testScan, type ScannerProbe, type ScannerState } from '@/lib/thumbScanner';
 import { isNativeApp } from '@/lib/native';
+import ScannerGuide from './ScannerGuide';
+import { BookOpen } from 'lucide-react';
 
 /**
  * Attendance → Thumb scanner → the setup panel at the top.
@@ -34,6 +36,7 @@ const TONE: Record<ScannerState, { icon: typeof Usb; tone: 'ok' | 'warn' | 'bad'
 export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: ScannerProbe) => void; onProbe?: (p: ScannerProbe) => void }) {
   const [probe, setProbe] = useState<ScannerProbe | null>(null);
   const [testing, setTesting] = useState(false);
+  const [guide, setGuide] = useState(false);
   const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
   const wasReady = useRef(false);
 
@@ -173,9 +176,15 @@ export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: Scann
             )}
           </div>
 
-          <button className="btn btn-ghost" onClick={() => { setTest(null); void look(); }} title="Look again">
-            <RefreshCw size={14} /> Check again
-          </button>
+          <div className="stack" style={{ gap: 6 }}>
+            <button className="btn btn-ghost" onClick={() => { setTest(null); void look(); }} title="Look again">
+              <RefreshCw size={14} /> Check again
+            </button>
+            {/* Every state, not only the broken ones: someone setting a second computer up wants the pictures too. */}
+            <button className="btn btn-ghost" onClick={() => setGuide(true)}>
+              <BookOpen size={14} /> Show me, step by step
+            </button>
+          </div>
         </div>
 
         {/* For support, not for the shop: the service's own words, which say more than the sentence above. */}
@@ -186,6 +195,7 @@ export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: Scann
           </details>
         )}
       </div>
+      <ScannerGuide open={guide} onClose={() => setGuide(false)} />
     </div>
   );
 }

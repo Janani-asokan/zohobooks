@@ -156,3 +156,18 @@ html.native-ios input, html.native-ios textarea, html.native-ios select { font-s
 .fp-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-200, #e2e8f0); transition: background .2s ease, transform .2s ease; }
 .fp-dot.is-got { background: var(--green-600, #16a34a); }
 .fp-dot.is-now { background: var(--brand, #0f766e); transform: scale(1.35); }
+
+/* Attendance → the illustrated "show me step by step" guide for setting up the fingerprint scanner. */
+.sg-backdrop { position: fixed; inset: 0; z-index: 90; background: rgba(8, 30, 34, .55); display: grid; place-items: center; padding: 16px; }
+.sg-sheet { background: var(--surface, #fff); border-radius: 16px; width: min(520px, 100%); max-height: 92vh; overflow: auto; padding: 16px 18px 18px; box-shadow: 0 24px 60px rgba(8, 30, 34, .3); }
+.sg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.sg-count { font-size: 12px; font-weight: 700; color: var(--muted, #607d8b); letter-spacing: .02em; }
+.sg-art { width: 100%; height: auto; display: block; border-radius: 12px; background: var(--surface-2, #f4f7f8); }
+.sg-title { margin: 14px 0 6px; font-size: 17px; }
+.sg-body { margin: 0; color: var(--muted, #607d8b); font-size: 14px; line-height: 1.55; }
+.sg-dots { display: flex; gap: 6px; justify-content: center; margin: 16px 0 12px; }
+.sg-dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: var(--border, #cfd8dc); cursor: pointer; }
+.sg-dots button.on { background: var(--brand-600, #11705f); width: 20px; border-radius: 4px; }
+.sg-foot { display: flex; gap: 10px; justify-content: space-between; }
+.sg-help { display: flex; gap: 6px; align-items: center; margin: 14px 0 0; font-size: 12px; color: var(--muted, #90a4ae); }
+@media (max-width: 520px) { .sg-sheet { padding: 14px; } .sg-title { font-size: 16px; } }
