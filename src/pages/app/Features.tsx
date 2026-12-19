@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Clock, Puzzle, Sparkles, Zap } from 'lucide-react';
-import { api } from '@/api/client';
+import { Check, Clock, CreditCard, Loader2, Puzzle, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import { api, ApiError } from '@/api/client';
+import { payWith } from '@/lib/cashfree';
+import { licenseTax } from '../../../shared/licenseTax';
+import { useToast } from '@/context/ToastContext';
 import { useMut, useOrg } from '@/api/hooks';
 import { templateByKey } from '../../../shared/templates';
 import { useAuth, useShopUser } from '@/context/AuthContext';
@@ -29,7 +32,10 @@ export default function Features() {
   const trade = orgType ? templateByKey(orgType) : undefined;
   const [params] = useSearchParams();
   const focus = params.get('f');
-  const q = useQuery({ queryKey: ['features'], queryFn: () => api.get<{ features: ShopFeature[]; history: HistoryRow[] }>('/shop/features') });
+  const toast = useToast();
+  const q = useQuery({ queryKey: ['features'], queryFn: () => api.get<{ features: ShopFeature[]; history: HistoryRow[]; onlinePayments: boolean; placeOfSupply: string }>('/shop/features') });
+  const [buy, setBuy] = useState<{ f: ShopFeature; level: string; years: number } | null>(null);
+  const [paying, setPaying] = useState(false);
   const [ask, setAsk] = useState<{ f: ShopFeature; level: string; note: string } | null>(null);
   const request = useMut((v: { key: string; level: string; note: string }) => api.post(`/shop/features/${v.key}/request`, { level: v.level, note: v.note }), [['features']],
     { success: 'Request sent. We will call you to confirm and turn it on.' });
@@ -39,6 +45,57 @@ export default function Features() {
   useEffect(() => {
     if (focus && q.data) document.getElementById(`feature-${focus}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [focus, q.data]);
+
+  /**
+   * Asks our server whether Cashfree says the order is paid. The browser is never believed about money: it only
+   * says which order to look up. Safe to call twice -- the server does nothing the second time.
+   */
+  const settle = async (orderId: string) => {
+    try {
+      const r = await api.post<{ ok: boolean }>('/shop/features/checkout/verify', { orderId });
+      if (r.ok) {
+        toast('success', 'Add-on turned on', 'It is ready to use now.');
+        await refresh();
+        void q.refetch();
+      } else {
+        toast('info', 'Payment not confirmed yet', 'If money has left your account it will be matched within a few minutes, and the add-on turns on by itself.');
+      }
+    } catch (e) {
+      toast('error', e instanceof ApiError ? e.message : 'Could not check the payment');
+    }
+  };
+
+  // A shop paying by UPI often leaves the app and comes back through Cashfree's return link, so the order id
+  // arrives in the address bar. Check it once, then clean the address so a reload doesn't re-check.
+  useEffect(() => {
+    const back = new URLSearchParams(window.location.search).get('order');
+    if (!back) return;
+    window.history.replaceState({}, '', window.location.pathname);
+    void settle(back);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const payNow = async () => {
+    if (!buy) return;
+    setPaying(true);
+    try {
+      const order = await api.post<{ orderId: string; paymentSessionId: string; mode: string }>(
+        `/shop/features/${buy.f.key}/order`, { level: buy.level, years: buy.years },
+      );
+      const r = await payWith(order.mode, order.paymentSessionId);
+      if (r?.error) {
+        // The shop closed the window or the payment was declined. Nothing was charged and nothing was turned on.
+        toast('info', 'Payment not completed', r.error.message || 'Nothing has been charged. You can try again.');
+      } else {
+        setBuy(null);
+        await settle(order.orderId);
+      }
+    } catch (e) {
+      toast('error', e instanceof ApiError ? e.message : (e as Error).message);
+    } finally {
+      setPaying(false);
+    }
+  };
 
   const groups = useMemo(() => {
     const m = new Map<string, ShopFeature[]>();
@@ -83,9 +140,14 @@ export default function Features() {
                     <strong>{money(Math.min(...f.levels.map((l) => l.monthly)))}</strong><span className="small muted"> / month · {money(lvl.yearly)} / year</span>
                   </div>
                   {f.on && f.levels.length > 1 && <p className="small muted">Level: {lvl.name}</p>}
-                  {!f.on && !f.requested && <button className="btn btn-primary btn-block" onClick={() => setAsk({ f, level: f.levels[0]!.key, note: '' })}><Sparkles size={15} /> Ask to turn on</button>}
+                  {!f.on && !f.requested && (q.data?.onlinePayments
+                    ? <button className="btn btn-primary btn-block" onClick={() => setBuy({ f, level: f.levels[0]!.key, years: 1 })}><CreditCard size={15} /> Buy &amp; turn on</button>
+                    : <button className="btn btn-primary btn-block" onClick={() => setAsk({ f, level: f.levels[0]!.key, note: '' })}><Sparkles size={15} /> Ask to turn on</button>)}
                   {f.requested && <button className="btn btn-secondary btn-block" disabled={withdraw.isPending} onClick={() => withdraw.mutate(f.key)}>Withdraw request</button>}
-                  {f.on && f.source === 'trial' && !f.requested && <button className="btn btn-secondary btn-block" onClick={() => setAsk({ f, level: f.level ?? f.levels[0]!.key, note: '' })}>Keep it after the trial</button>}
+                  {f.on && f.source === 'trial' && !f.requested && (q.data?.onlinePayments
+                    ? <button className="btn btn-secondary btn-block" onClick={() => setBuy({ f, level: f.level ?? f.levels[0]!.key, years: 1 })}><CreditCard size={15} /> Keep it after the trial</button>
+                    : <button className="btn btn-secondary btn-block" onClick={() => setAsk({ f, level: f.level ?? f.levels[0]!.key, note: '' })}>Keep it after the trial</button>)}
+                  {f.on && f.source === 'paid' && q.data?.onlinePayments && <button className="btn btn-secondary btn-block" onClick={() => setBuy({ f, level: f.level ?? f.levels[0]!.key, years: 1 })}>Renew or change level</button>}
                 </article>
               );
             })}
@@ -130,7 +192,54 @@ export default function Features() {
           <Field label="Anything we should know? (optional)"><textarea id="ft-note" className="textarea" rows={2} value={ask.note} onChange={(e) => setAsk({ ...ask, note: e.target.value })} placeholder="For example: we have 3 counters" /></Field>
         </div>}
       </Modal>
+
+      <BuyModal buy={buy} place={q.data?.placeOfSupply ?? ''} paying={paying} onLevel={(level) => buy && setBuy({ ...buy, level })}
+        onYears={(years) => buy && setBuy({ ...buy, years })} onClose={() => setBuy(null)} onPay={payNow} />
     </div>
+  );
+}
+
+/** What the shop is about to pay for one add-on, with the GST our prices exclude spelled out before the gateway. */
+function BuyModal({ buy, place, paying, onLevel, onYears, onClose, onPay }: {
+  buy: { f: ShopFeature; level: string; years: number } | null; place: string; paying: boolean;
+  onLevel: (level: string) => void; onYears: (years: number) => void; onClose: () => void; onPay: () => void;
+}) {
+  const lvl = buy?.f.levels.find((l) => l.key === buy.level);
+  const quote = buy && lvl ? licenseTax(lvl.yearly * buy.years, place) : null;
+  return (
+    <Modal open={!!buy} onClose={onClose} title={buy ? `Turn on ${buy.f.name}` : ''}
+      subtitle="Pay once for the year. It switches on the moment the payment is confirmed."
+      footer={<><button className="btn btn-secondary" onClick={onClose} disabled={paying}>Cancel</button>
+        <button className="btn btn-primary" disabled={paying || !quote} onClick={onPay}>
+          {paying ? <Loader2 size={15} className="spin" /> : <CreditCard size={15} />} Pay {quote ? money(quote.total) : ''}</button></>}>
+      {buy && lvl && quote && (
+        <div className="stack" style={{ gap: 12 }}>
+          {buy.f.levels.length > 1 && (
+            <div className="stack" role="radiogroup" aria-label="Level" style={{ gap: 8 }}>
+              {buy.f.levels.map((l) => (
+                <label key={l.key} className={`feature-level ${buy.level === l.key ? 'active' : ''}`}>
+                  <input type="radio" name="buy-level" checked={buy.level === l.key} onChange={() => onLevel(l.key)} />
+                  <span><strong>{l.name}</strong> · {money(l.yearly)} / year<br /><span className="small muted">{l.description}</span></span>
+                </label>
+              ))}
+            </div>
+          )}
+          <div className="row" style={{ gap: 10 }}>
+            <span className="small muted">Term</span>
+            <div className="segmented">{[1, 2, 3].map((y) => <button key={y} className={buy.years === y ? 'active' : ''} onClick={() => onYears(y)}>{y} year{y > 1 ? 's' : ''}</button>)}</div>
+          </div>
+          <div className="lic-quote small muted">
+            <div className="row"><span>{buy.f.name}{buy.f.levels.length > 1 ? ` · ${lvl.name}` : ''} · {buy.years} year{buy.years > 1 ? 's' : ''}</span><span style={{ marginLeft: 'auto' }}>{money(quote.base)}</span></div>
+            {quote.interState
+              ? <div className="row"><span>IGST 18%</span><span style={{ marginLeft: 'auto' }}>{money(quote.igst)}</span></div>
+              : <><div className="row"><span>CGST 9%</span><span style={{ marginLeft: 'auto' }}>{money(quote.cgst)}</span></div>
+                 <div className="row"><span>SGST 9%</span><span style={{ marginLeft: 'auto' }}>{money(quote.sgst)}</span></div></>}
+            <div className="row strong" style={{ color: 'var(--text)' }}><span>Total payable</span><span style={{ marginLeft: 'auto' }}>{money(quote.total)}</span></div>
+          </div>
+          <p className="small muted row" style={{ gap: 6 }}><ShieldCheck size={14} /> UPI, cards &amp; netbanking · secured by Cashfree. A GST tax invoice is emailed to you.</p>
+        </div>
+      )}
+    </Modal>
   );
 }
 

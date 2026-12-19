@@ -74,14 +74,16 @@ export function LicenseCard({ l, compact }: { l: LicenseInfo; compact?: boolean 
  * A plan to choose, shown as the small licence card the business would get: edition colour, price, seats and
  * the business's own name already on it. Selected: lifted, with a ring and a tick.
  */
-export function PlanLicenseCard({ plan, shopId, shopName, selected, current, onSelect }: {
+export function PlanLicenseCard({ plan, shopId, shopName, selected, current, disabled, onSelect }: {
   plan: { id: string; name: string; pricePerYear: number; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null };
-  shopId: string; shopName: string; selected: boolean; current?: boolean; onSelect: () => void;
+  shopId: string; shopName: string; selected: boolean; current?: boolean;
+  /** The trial: shown so a shop can see where it is, but there is nothing to buy. */
+  disabled?: boolean; onSelect: () => void;
 }) {
   const tier = plan.id === 'premium' ? 'premium' : plan.id === 'trial' ? 'trial' : 'standard';
   const price = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(plan.pricePerYear);
   return (
-    <button type="button" className={`lic-pick ${selected ? 'on' : ''}`} onClick={onSelect} role="radio" aria-checked={selected}
+    <button type="button" className={`lic-pick ${selected ? 'on' : ''} ${disabled ? 'off' : ''}`} onClick={onSelect} role="radio" aria-checked={selected} disabled={disabled}
       aria-label={`${plan.name} licence, ${price} a year, ${plan.maxUsers} users, ${plan.maxBranches} branches`}>
       <div className={`lic-card lic-${tier} mini`}>
         <div className="lic-shine" aria-hidden="true" />

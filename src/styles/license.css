@@ -63,6 +63,10 @@
 .lic-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
 .lic-pick { position: relative; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; font: inherit; border-radius: 16px; transition: transform .2s, box-shadow .2s; }
 .lic-pick:hover { transform: translateY(-3px); }
+/* The trial card: shown so a shop can see where it is, but there is nothing to buy on it. */
+.lic-pick.off { cursor: default; }
+.lic-pick.off:hover { transform: none; }
+.lic-pick.off .lic-card.mini { opacity: .6; filter: saturate(.5); }
 .lic-pick:focus-visible { outline: 3px solid var(--brand-500); outline-offset: 3px; }
 .lic-pick .lic-card.mini { max-width: none; padding: 14px 16px; border-radius: 14px; gap: 3px; box-shadow: 0 8px 20px rgba(8, 30, 34, .18); opacity: .88; filter: saturate(.85); transition: opacity .2s, filter .2s, box-shadow .2s; }
 .lic-pick.on .lic-card.mini { opacity: 1; filter: none; box-shadow: 0 0 0 3px var(--surface, #fff), 0 0 0 6px var(--brand-500), 0 16px 32px rgba(8, 30, 34, .3); }

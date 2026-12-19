@@ -6,6 +6,7 @@ import { sendMail } from '../mailer';
 import { stateFromCode, stateCode } from '../../../shared/gst';
 import { amountInWords } from '../../../shared/amountWords';
 import { LICENSE_GST_RATE, SELLER_STATE_CODE } from '../../../shared/licenseTax';
+import { featureByKey } from '../../../shared/features';
 
 /**
  * The GST tax invoice a shop gets for its own subscription -- us billing them, not them billing a customer.
@@ -57,6 +58,8 @@ export async function assignInvoiceNo(db: Db, paymentId: string): Promise<string
 
 export interface InvoiceData {
   invoiceNo: string;
+  /** 'license' for a subscription renewal, 'addon' for one add-on bought on its own. */
+  kind: 'license' | 'addon';
   invoiceDate: Date;
   reference: string;
   planName: string;
@@ -92,9 +95,14 @@ export async function invoiceData(shopId: string, paymentId: string): Promise<In
   const half = Math.round((tax / 2) * 100) / 100;
   return {
     invoiceNo: p.invoice_no,
+    kind: (p.kind ?? 'license') === 'addon' ? 'addon' : 'license',
     invoiceDate: new Date(p.invoiced_at ?? p.paid_at ?? p.created_at),
     reference: String(p.reference ?? ''),
-    planName: String(p.plan_name),
+    // An add-on invoice has to name the add-on, not the shop's subscription plan.
+    planName: (p.kind ?? 'license') === 'addon'
+      ? [featureByKey(String(p.feature_key))?.name ?? String(p.feature_key), featureByKey(String(p.feature_key))?.levels.find((l) => l.key === p.feature_level)?.name]
+        .filter(Boolean).join(' · ')
+      : String(p.plan_name),
     years: Number(p.years),
     base,
     cgst: interState ? 0 : half,
@@ -198,7 +206,7 @@ export function invoiceHtml(d: InvoiceData): string {
     <thead><tr><th>Description</th><th>SAC</th><th class="n">Taxable value</th></tr></thead>
     <tbody>
       <tr>
-        <td>Corpus360 Lite subscription — ${esc(d.planName)} plan<div class="small muted">Licence for ${d.years} year${d.years > 1 ? 's' : ''}</div></td>
+        <td>${d.kind === 'addon' ? `Corpus360 Lite add-on — ${esc(d.planName)}` : `Corpus360 Lite subscription — ${esc(d.planName)} plan`}<div class="small muted">${d.kind === 'addon' ? 'Add-on' : 'Licence'} for ${d.years} year${d.years > 1 ? 's' : ''}</div></td>
         <td>${esc(s.sac)}</td>
         <td class="n">${rs(d.base)}</td>
       </tr>
@@ -247,7 +255,7 @@ export async function emailLicenseInvoice(shopId: string, paymentId: string): Pr
     const to = d.buyer.email || (await query('SELECT email FROM users WHERE shop_id = $1 AND role = $2 ORDER BY created_at LIMIT 1', [shopId, 'owner']))[0]?.email;
     if (!to) return false;
     const file = await invoicePdfFor(shopId, paymentId);
-    const term = `${d.planName} plan · ${d.years} year${d.years > 1 ? 's' : ''}`;
+    const term = `${d.planName}${d.kind === 'addon' ? '' : ' plan'} · ${d.years} year${d.years > 1 ? 's' : ''}`;
     return await sendMail({
       to,
       shopId,

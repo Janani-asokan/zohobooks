@@ -1,0 +1,54 @@
+/**
+ * What happens when Cashfree says an order is paid.
+ *
+ * Both the browser's "did that go through?" call and Cashfree's webhook end up here, so a licence renewal and an
+ * add-on purchase are settled exactly the same way however the news reaches us. The row was written before the
+ * customer ever saw a payment page, so nothing here trusts the browser or the webhook body about what was bought.
+ *
+ * Safe to run twice: the caller holds the row with SELECT ... FOR UPDATE and skips a row already marked paid, so a
+ * replayed webhook cannot extend a licence twice or give an add-on a second year.
+ */
+import type { Db } from '../db';
+import { one } from '../db';
+import { extendLicense } from '../routes/platform';
+import { activateFeature } from './features';
+import { assignInvoiceNo } from './licenseInvoice';
+import { featureByKey } from '../../../shared/features';
+
+export interface PendingPayment {
+  id: string; shop_id: string; plan_id: string; years: number; status: string;
+  kind?: string | null; feature_key?: string | null; feature_level?: string | null;
+}
+
+/**
+ * Gives the shop what it paid for and marks the row paid, inside the caller's transaction.
+ * Returns the payment id when this call is the one that settled it, or null when it was already settled.
+ */
+export async function settlePaidOrder(db: Db, sp: PendingPayment, reference: string): Promise<string | null> {
+  if (sp.status === 'paid') return null;
+
+  if ((sp.kind ?? 'license') === 'addon') {
+    const key = String(sp.feature_key);
+    const level = String(sp.feature_level);
+    const f = featureByKey(key);
+    if (!f) throw new Error(`paid for an unknown add-on: ${key}`);
+    // Paid time is added to whatever is left of a period the shop already has, so buying early never loses days.
+    const cur = await one<{ ends_on: string | null }>(
+      db,
+      `SELECT ends_on FROM shop_features WHERE shop_id = $1 AND feature_key = $2 AND status = 'active'
+         AND starts_on <= current_date AND (ends_on IS NULL OR ends_on >= current_date)
+       ORDER BY ends_on DESC NULLS FIRST LIMIT 1`,
+      [sp.shop_id, key],
+    );
+    const from = cur?.ends_on && cur.ends_on > new Date().toISOString().slice(0, 10) ? new Date(cur.ends_on) : new Date();
+    const ends = new Date(from.getTime() + sp.years * 365 * 86400000).toISOString().slice(0, 10);
+    await activateFeature(db, sp.shop_id, key, { level, source: 'paid', endsOn: ends, note: 'Paid online' }, 'cashfree');
+  } else {
+    await extendLicense(db, sp.shop_id, sp.plan_id, sp.years);
+  }
+
+  await db.query("UPDATE subscription_payments SET status = 'paid', reference = $2, paid_at = now() WHERE id = $1", [sp.id, reference]);
+  // Numbered in the same transaction that marks it paid, so a payment is never left paid but uninvoiced.
+  await assignInvoiceNo(db, sp.id);
+  return sp.id;
+}

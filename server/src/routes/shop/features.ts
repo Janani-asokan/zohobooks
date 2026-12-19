@@ -5,7 +5,14 @@ import { audit } from '../../audit';
 import { badRequest, parse } from '../../http';
 import { query } from '../../db';
 import { aiBalance } from '../../services/aiUsage';
-import { offeredTo } from '../../../../shared/features';
+import { CORE_FEATURES, featureByKey, offeredTo } from '../../../../shared/features';
+import { cashfreeEnabled, createOrder, fetchOrder } from '../../integrations/cashfree';
+import { config } from '../../config';
+import { licenseTax } from '../../../../shared/licenseTax';
+import { emailLicenseInvoice } from '../../services/licenseInvoice';
+import { settlePaidOrder } from '../../services/settle';
+import { one, tx } from '../../db';
+import { notFound } from '../../http';
 import { cancelRequest, loadEntitlements, priceList, requestFeature, shopFeatureHistory } from '../../services/features';
 import { T } from './ctx';
 
@@ -16,8 +23,15 @@ featuresRouter.get(
   '/features',
   perm('admin'),
   T(async (_db, _req, c) => {
-    const [prices, ent, history] = await Promise.all([priceList(), loadEntitlements(c.shopId), shopFeatureHistory(c.shopId)]);
+    const [prices, ent, history, org] = await Promise.all([
+      priceList(), loadEntitlements(c.shopId), shopFeatureHistory(c.shopId),
+      query('SELECT state FROM organizations WHERE shop_id = $1', [c.shopId]),
+    ]);
     return {
+      // The screen needs to know whether it can sell, or it would offer a Buy button that goes nowhere.
+      onlinePayments: cashfreeEnabled(),
+      // Our prices exclude GST, so the screen can show the tax before asking anyone to pay it.
+      placeOfSupply: String(org[0]?.state ?? ''),
       features: offeredTo(ent).map((f) => {
         const current = history.find((h) => h.feature === f.key && h.status === 'active' && h.live);
         const request = history.find((h) => h.feature === f.key && h.status === 'requested');
@@ -53,6 +67,84 @@ featuresRouter.delete(
   T(async (db, req, c) => {
     await cancelRequest(c.shopId, req.params.key!, c.email);
     await audit(db, req, c.shopId, 'withdraw_feature_request', 'feature', c.shopId, { feature: req.params.key });
+  }),
+);
+
+
+/* ---------------- Buying an add-on online ---------------- */
+
+/**
+ * Starts a Cashfree order for one add-on, for a whole year (or two or three). Add-ons are priced per month but
+ * sold by the year, which is the "pay yearly and get two months free" price the Pricing page publishes.
+ *
+ * Nothing is turned on here. The row is written first, with the price and tax we worked out on the server, so the
+ * add-on can only ever be switched on by a payment Cashfree itself confirms.
+ */
+featuresRouter.post(
+  '/features/:key/order',
+  perm('admin'),
+  T(async (_db, req, c) => {
+    const b = parse(z.object({ level: z.string().min(1).max(40), years: z.number().int().min(1).max(3).default(1) }), req.body);
+    const key = String(req.params.key);
+    const f = featureByKey(key);
+    if (!f) throw notFound('Add-on');
+    if (CORE_FEATURES.has(key)) throw badRequest(`${f.name} is included for every business — it is already on.`);
+    if (!f.available) throw badRequest(`${f.name} is coming soon and can’t be bought yet`);
+    if (f.retired && !(await loadEntitlements(c.shopId))[key]) throw badRequest(f.retired);
+    if (!f.levels.some((l) => l.key === b.level)) throw badRequest(`${f.name} has no level “${b.level}”`);
+
+    // The price comes from the platform's own price list, never from the browser.
+    const price = (await priceList()).find((p) => p.feature === key && p.level === b.level);
+    if (!price || price.yearly <= 0) throw badRequest(`${f.name} is not on sale online. Ask us and we will set it up for you.`);
+
+    const [org] = await query('SELECT state FROM organizations WHERE shop_id = $1', [c.shopId]);
+    const tax = licenseTax(price.yearly * b.years, String(org?.state ?? ''));
+    const orderId = `add_${c.shopId.slice(0, 8)}_${Date.now()}`;
+    const [shop] = await query('SELECT name, phone, plan_id FROM shops WHERE id = $1', [c.shopId]);
+    const level = f.levels.find((l) => l.key === b.level)!;
+    const note = `${f.name}${f.levels.length > 1 ? ` · ${level.name}` : ''} · ${b.years} year${b.years > 1 ? 's' : ''}`;
+    await query(
+      `INSERT INTO subscription_payments (shop_id, plan_id, years, amount, tax_amount, place_of_supply, method, status, gateway_order_id, kind, feature_key, feature_level)
+       VALUES ($1,$2,$3,$4,$5,$6,'cashfree','created',$7,'addon',$8,$9)`,
+      [c.shopId, shop.plan_id, b.years, tax.base, tax.total - tax.base, tax.placeOfSupply, orderId, key, b.level],
+    );
+    const order = await createOrder({
+      orderId,
+      amountRupees: tax.total,
+      customerId: c.shopId,
+      customerName: String(shop?.name ?? 'Corpus360 customer'),
+      customerEmail: c.email,
+      customerPhone: String(shop?.phone ?? ''),
+      returnUrl: `${config.appUrl.replace(/\/$/, '')}/app/features?order={order_id}`,
+      note,
+    });
+    return { ...order, tax, description: note };
+  }),
+);
+
+/**
+ * Did that add-on payment go through? Cashfree is asked, not the browser. Safe to call twice: the second call
+ * sees the row is already paid and changes nothing.
+ */
+featuresRouter.post(
+  '/features/checkout/verify',
+  perm('admin'),
+  T(async (_db, req, c) => {
+    const b = parse(z.object({ orderId: z.string().trim().min(6).max(80) }), req.body);
+    const status = await fetchOrder(b.orderId);
+    let paid = false;
+    let settled: string | null = null;
+    await tx(async (pdb) => {
+      const sp = await one(pdb, "SELECT * FROM subscription_payments WHERE gateway_order_id = $1 AND shop_id = $2 AND kind = 'addon' FOR UPDATE", [b.orderId, c.shopId]);
+      if (!sp) throw notFound('Payment');
+      if (sp.status === 'paid') { paid = true; return; }
+      // Not paid yet is left alone rather than marked failed: a UPI payment can still land a minute later.
+      if (!status.paid) return;
+      settled = await settlePaidOrder(pdb, sp as never, status.reference);
+      paid = true;
+    });
+    if (settled) await emailLicenseInvoice(c.shopId, settled);
+    return { ok: paid, status: status.status };
   }),
 );
 

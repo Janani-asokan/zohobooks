@@ -12,10 +12,10 @@ import { capacityOf } from '../../../../shared/features';
 import { badRequest, conflict, h, HttpError, notFound, parse } from '../../http';
 import { getOrg, planLimits, requireRow } from '../../services/common';
 import { cashfreeEnabled, createOrder, fetchOrder } from '../../integrations/cashfree';
-import { extendLicense } from '../platform';
 import { EMAIL_RE, GSTIN_RE, gstinMatchesState } from '../../../../shared/gst';
 import { licenseTax, LICENSE_GST_RATE } from '../../../../shared/licenseTax';
-import { assignInvoiceNo, emailLicenseInvoice, invoicePdfFor, invoicingReady } from '../../services/licenseInvoice';
+import { emailLicenseInvoice, invoicePdfFor, invoicingReady } from '../../services/licenseInvoice';
+import { settlePaidOrder } from '../../services/settle';
 import { isStrongPassword, PASSWORD_RULE, STAFF_ROLES } from '../../../../shared/permissions';
 import { BARCODE_FIELDS, COLUMN_LABEL_KEYS, INVOICE_FIELDS, LOGO_SHAPES, LABEL_SIZES, MANDATORY_INVOICE_FIELDS, MAX_BARCODE_FIELDS, withPrintDefaults } from '../../../../shared/printSettings';
 import { layoutProblems } from '../../../../shared/labelLayout';
@@ -435,7 +435,9 @@ billingRouter.get(
   perm('admin'),
   T(async (_db, _req, c) => {
     const [shop] = await query('SELECT s.*, p.name AS plan_name FROM shops s JOIN plans p ON p.id = s.plan_id WHERE s.id = $1', [c.shopId]);
-    const plans = await query("SELECT * FROM plans WHERE id <> 'trial' ORDER BY sort");
+    // Every plan, trial included: a shop on the trial could not otherwise see which plan it is on, which is
+    // what made plan switching feel broken. The trial is marked here and the screen never offers to sell it.
+    const plans = await query('SELECT * FROM plans ORDER BY sort');
     const payments = await query('SELECT * FROM subscription_payments WHERE shop_id = $1 ORDER BY created_at DESC LIMIT 20', [c.shopId]);
     const [org] = await query('SELECT state FROM organizations WHERE shop_id = $1', [c.shopId]);
     return {
@@ -447,7 +449,7 @@ billingRouter.get(
       // Our prices exclude GST, so the screen has to show the tax before asking anyone to pay it.
       gstRate: LICENSE_GST_RATE,
       placeOfSupply: String(org?.state ?? ''),
-      plans: plans.map((p) => ({ id: p.id, name: p.name, pricePerYear: Number(p.price_per_year), maxUsers: p.max_users, maxBranches: p.max_branches, maxInvoicesPerMonth: p.max_invoices_per_month })),
+      plans: plans.map((p) => ({ id: p.id, name: p.name, pricePerYear: Number(p.price_per_year), maxUsers: p.max_users, maxBranches: p.max_branches, maxInvoicesPerMonth: p.max_invoices_per_month, buyable: p.id !== 'trial' })),
       payments: payments.map((p) => ({ id: p.id, amount: Number(p.amount), tax: Number(p.tax_amount ?? 0), years: p.years, planId: p.plan_id, method: p.method, status: p.status, paidAt: p.paid_at, createdAt: p.created_at, invoiceNo: p.invoice_no ?? null })),
     };
   }),
@@ -506,11 +508,7 @@ billingRouter.post(
         // Not paid (yet). Left as it is rather than marked failed: a UPI payment can still land a minute later.
         return;
       }
-      await extendLicense(pdb, c.shopId, sp.plan_id, sp.years);
-      await pdb.query("UPDATE subscription_payments SET status = 'paid', reference = $2, paid_at = now() WHERE id = $1", [sp.id, status.reference]);
-      // Numbered in the same transaction that marks it paid, so a payment is never left paid but uninvoiced.
-      await assignInvoiceNo(pdb, sp.id);
-      settled = sp.id;
+      settled = await settlePaidOrder(pdb, sp as never, status.reference);
       paid = true;
     });
     if (settled) await emailLicenseInvoice(c.shopId, settled);

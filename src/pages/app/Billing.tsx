@@ -14,40 +14,14 @@ import { LicenseCard, PlanLicenseCard } from '@/components/LicenseCard';
 import { LicenseIncludes, licenseOf } from '@/components/LicenseWelcome';
 import '@/styles/license.css';
 import { licenseTax } from '../../../shared/licenseTax';
+import { payWith } from '@/lib/cashfree';
 
 interface BillingInfo {
   planId: string; planName: string; licenseStart: string; licenseEnd: string; onlinePayments: boolean;
   gstRate: number; placeOfSupply: string;
-  plans: Array<{ id: string; name: string; pricePerYear: number; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null }>;
+  plans: Array<{ id: string; name: string; pricePerYear: number; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null; buyable: boolean }>;
   payments: Array<{ id: string; amount: number; tax: number; years: number; planId: string; method: string; status: string; paidAt: string | null; createdAt: string; invoiceNo: string | null }>;
 }
-
-/** What Cashfree's own checkout script puts on the page. */
-interface CashfreeCheckout {
-  checkout: (opts: { paymentSessionId: string; redirectTarget?: string }) => Promise<{ error?: { message?: string }; paymentDetails?: unknown }>;
-}
-declare global {
-  interface Window { Cashfree?: (opts: { mode: string }) => CashfreeCheckout }
-}
-
-const SDK = 'https://sdk.cashfree.com/js/v3/cashfree.js';
-
-/** Cashfree's checkout script is fetched only when a shop actually chooses to pay, not on every page load. */
-const loadCashfree = () =>
-  new Promise<void>((resolve, reject) => {
-    if (window.Cashfree) return resolve();
-    const found = document.querySelector<HTMLScriptElement>(`script[src="${SDK}"]`);
-    if (found) {
-      found.addEventListener('load', () => resolve());
-      found.addEventListener('error', () => reject(new Error('Could not load the payment window')));
-      return;
-    }
-    const s = document.createElement('script');
-    s.src = SDK;
-    s.onload = () => resolve();
-    s.onerror = () => reject(new Error('Could not load the payment window. Check the internet connection and try again.'));
-    document.body.appendChild(s);
-  });
 
 export default function Billing() {
   const me = useShopUser();
@@ -59,7 +33,8 @@ export default function Billing() {
   const [years, setYears] = useState(1);
   const [busy, setBusy] = useState(false);
   const days = daysUntil(me.shop.licenseEnd);
-  const chosen = data?.plans.find((p) => p.id === (planId || (data.planId === 'trial' ? 'standard' : data.planId)));
+  // Only a paid plan can be bought. The trial is shown so a shop can see where it is, never selected to pay for.
+  const chosen = data?.plans.find((p) => p.buyable && p.id === (planId || (data.planId === 'trial' ? 'standard' : data.planId)));
   /** What the shop will actually be charged: the plan price plus the GST our prices exclude. */
   const quote = chosen ? licenseTax(chosen.pricePerYear * years, data?.placeOfSupply ?? '') : null;
 
@@ -101,10 +76,7 @@ export default function Billing() {
       const order = await api.post<{ orderId: string; paymentSessionId: string; mode: string; amount: number; description: string }>(
         '/billing/cashfree/order', { planId: chosen.id, years },
       );
-      await loadCashfree();
-      const cf = window.Cashfree!({ mode: order.mode === 'production' ? 'production' : 'sandbox' });
-      // '_modal' keeps the shop inside Corpus360: the payment opens over the page instead of navigating away.
-      const r = await cf.checkout({ paymentSessionId: order.paymentSessionId, redirectTarget: '_modal' });
+      const r = await payWith(order.mode, order.paymentSessionId);
       if (r?.error) {
         // The shop closed the window or the payment was declined. Nothing was charged, and the order row stays
         // 'created' so support can still see what was attempted.
@@ -163,7 +135,9 @@ export default function Billing() {
             <div className="card-body">
               <div className="lic-picks" role="radiogroup" aria-label="Plans">
                 {(data?.plans ?? []).map((p) => (
-                  <PlanLicenseCard key={p.id} plan={p} shopId={me.shop.id} shopName={me.shop.name} selected={chosen?.id === p.id} current={data?.planId === p.id && !me.shop.licenseExpired} onSelect={() => setPlanId(p.id)} />
+                  <PlanLicenseCard key={p.id} plan={p} shopId={me.shop.id} shopName={me.shop.name} selected={chosen?.id === p.id}
+                    current={data?.planId === p.id && !me.shop.licenseExpired} disabled={!p.buyable}
+                    onSelect={() => p.buyable && setPlanId(p.id)} />
                 ))}
               </div>
               <div className="row" style={{ gap: 10, marginTop: 22 }}>
