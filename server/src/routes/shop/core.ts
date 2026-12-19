@@ -387,7 +387,7 @@ coreRouter.get(
     if (daysLeft <= 15) out.push({ kind: 'license', tone: daysLeft < 0 ? 'red' : 'amber', text: daysLeft < 0 ? 'Your license has expired' : `License expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`, link: '/app/billing' });
     if (overdue.n) out.push({ kind: 'overdue', tone: 'red', text: `${overdue.n} overdue invoice${overdue.n > 1 ? 's' : ''} · ₹${Number(overdue.amt).toLocaleString('en-IN')}`, link: '/app/sales/invoices?status=Overdue' });
     if (low.n) out.push({ kind: 'stock', tone: 'amber', text: `${low.n} item${low.n > 1 ? 's' : ''} at or below reorder level`, link: '/app/items?stock=low' });
-    if (exp.n) out.push({ kind: 'expiry', tone: 'amber', text: `${exp.n} batch${exp.n > 1 ? 'es' : ''} expiring within 30 days`, link: '/app/inventory' });
+    if (exp.n) out.push({ kind: 'expiry', tone: 'amber', text: `${exp.n} batch${exp.n > 1 ? 'es' : ''} expiring within 30 days`, link: '/app/items?tab=stock' });
     if (allowed(c, 'licenses.read')) {
       const w = await licenseAttention(db, c.shopId);
       const bad = w.expired! + w.suspended!;

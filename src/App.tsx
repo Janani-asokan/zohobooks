@@ -168,6 +168,9 @@ export default function App() {
             <Route path="purchases/orders" element={<PurchaseOrders />} />
             <Route path="purchases/bills" element={<Purchases />} />
             <Route path="purchases/payments" element={<PaymentsMade />} />
+            {/* Inventory is a menu, not a page. Anything that links to the bare section lands on stock,
+                the same way /app/purchases lands on bills. */}
+            <Route path="inventory" element={<Navigate to="/app/inventory/stock-summary" replace />} />
             <Route path="inventory/warehouses" element={<Warehouses />} />
             <Route path="inventory/adjustments" element={<StockAdjustments />} />
             <Route path="inventory/transfers" element={<Transfers />} />
