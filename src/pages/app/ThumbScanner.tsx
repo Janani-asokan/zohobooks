@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Copy, Fingerprint, Loader2, MessageSquareText, MonitorSmartphone, Plus, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, Fingerprint, Loader2, MessageSquareText, MonitorSmartphone, Plus, Trash2, X, XCircle } from 'lucide-react';
 import { api, ApiError } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -272,16 +272,22 @@ function ScannerAdmin({ ready }: { ready: boolean }) {
                   {got.length ? <CheckCircle2 size={16} className="ss-ok" /> : <Fingerprint size={16} className="muted" />}
                   <span className="strong">{p.name}</span>
                   <span className="small muted">{p.role}</span>
-                  <span className="small muted fp-state">{got.length ? got.map((t) => t.finger || 'Thumb').join(', ') : 'Not registered'}</span>
+                  {/* One chip per finger, each with its own cross. Three bare bins in a row told nobody which
+                      finger they were about to delete. */}
+                  <span className="fp-state">
+                    {got.length ? got.map((t) => (
+                      <span key={t.id} className="fp-chip">
+                        {t.finger || 'Thumb'}
+                        <button className="fp-x" title={`Remove ${p.name}’s ${(t.finger || 'thumb').toLowerCase()}`} disabled={busy} onClick={() => void run(async () => {
+                          await api.del(`/shop/attendance/thumbs/${t.id}`);
+                          await qc.invalidateQueries({ queryKey: ['attendance'] });
+                        })}><X size={13} /></button>
+                      </span>
+                    )) : <span className="small muted">Not registered</span>}
+                  </span>
                   <button className={`btn btn-sm ${got.length ? 'btn-ghost' : 'btn-primary'}`} onClick={() => open(p)}>
                     <Fingerprint size={14} /> {got.length ? 'Add' : 'Register'}
                   </button>
-                  {got.map((t) => (
-                    <button key={t.id} className="icon-btn" title={`Remove ${t.finger || 'thumb'}`} disabled={busy} onClick={() => void run(async () => {
-                      await api.del(`/shop/attendance/thumbs/${t.id}`);
-                      await qc.invalidateQueries({ queryKey: ['attendance'] });
-                    })}><Trash2 size={15} /></button>
-                  ))}
                 </li>
               );
             })}

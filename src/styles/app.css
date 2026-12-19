@@ -144,3 +144,10 @@ html.native-ios input, html.native-ios textarea, html.native-ios select { font-s
 .fp-list li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line, #e5e7eb); flex-wrap: wrap; }
 .fp-list li:first-child { border-top: 0; }
 .fp-list .fp-state { margin-left: auto; }
+/* One chip per registered finger, each removable on its own. */
+.fp-list .fp-state { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.fp-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 9px; border-radius: 999px; font-size: 12.5px;
+  background: var(--ink-50, #f1f5f9); color: var(--ink-700, #334155); white-space: nowrap; }
+.fp-x { display: inline-flex; border: 0; background: transparent; cursor: pointer; padding: 2px; border-radius: 50%; color: inherit; opacity: .6; }
+.fp-x:hover:not(:disabled) { opacity: 1; background: var(--ink-200, #e2e8f0); color: var(--danger, #b3261e); }
+.fp-x:disabled { cursor: default; opacity: .3; }
