@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldCheck, Check } from 'lucide-react';
 import { BrandLogo } from '@/components/Logo';
+import { BrandStage } from '@/components/BrandStage';
 
 /** Split-screen frame shared by login, password reset and forced password change. */
 export function AuthShell({ children }: { children: ReactNode }) {
@@ -27,7 +28,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
             <li><Check size={16} /><div><strong>Returns ready when you are</strong>GSTR-1 and GSTR-3B summaries, P&amp;L and balance sheet, exportable to PDF, Excel and CSV.</div></li>
           </ul>
         </div>
-        <img className="login-photo" src="/img/hero.webp" alt="" decoding="async" />
+        <BrandStage />
       </div>
     </div>
   );

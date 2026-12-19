@@ -1,0 +1,206 @@
+/*
+ * The sign-in page in three dimensions.
+ *
+ * Loads after theme.css so it can lift the flat panel that file draws. It touches only the sign-in frame
+ * (.login and its children) and the brand stage beside the form — no other page is affected.
+ *
+ * Depth here is made of three things, not a 3D library: a perspective on the scene, real transforms on Z so the
+ * tiles sit at different distances, and light that comes from one place (top-left) across every surface.
+ */
+
+/* ---------- The frame ---------- */
+
+.login {
+  /* The two columns used to be a hard split. Giving the form a touch more room stops the glass card feeling boxed in. */
+  grid-template-columns: minmax(440px, 0.9fr) minmax(0, 1.1fr);
+}
+
+/* A wash behind the form column, so the glass card has something to be glass against. */
+.login-left {
+  position: relative;
+  background:
+    radial-gradient(900px 520px at -10% -10%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 62%),
+    radial-gradient(700px 420px at 110% 110%, color-mix(in srgb, var(--brand-600, #142d4e) 8%, transparent), transparent 60%);
+}
+
+/* ---------- The glass form card ---------- */
+
+.login-form-wrap {
+  /* theme.css already makes this glass. What was missing was the edge: a lit top rim and a shadow that reads as
+     distance from the page, rather than a flat drop shadow. */
+  max-width: 400px;
+  padding: 34px 32px;
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.85) inset,
+    0 2px 6px rgba(20, 45, 78, 0.06),
+    0 28px 60px -22px rgba(20, 45, 78, 0.34);
+  backdrop-filter: blur(16px) saturate(1.1);
+  -webkit-backdrop-filter: blur(16px) saturate(1.1);
+}
+
+/* ---------- The stage ---------- */
+
+.brand-stage {
+  --mx: 0;
+  --my: 0;
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1200px;
+  perspective-origin: 50% 45%;
+  /* Room at the foot of the scene for the floating help button, which sits in the same corner. */
+  padding-bottom: 54px;
+}
+
+.bs-scene {
+  position: relative;
+  /* The column, not the scene, decides the size: the hero copy above it takes what it needs and the scene fills
+     what is left, so nothing is ever cut off at the bottom of a short window. */
+  height: min(100%, 430px);
+  width: auto;
+  aspect-ratio: 1 / 1;
+  max-width: 84%;
+  transform-style: preserve-3d;
+  /* The whole scene leans towards the pointer. 7 degrees is enough to read as depth and small enough that no tile
+     ever crosses in front of another. */
+  transform: rotateY(calc(var(--mx) * 7deg)) rotateX(calc(var(--my) * -7deg));
+}
+.brand-stage.bs-live .bs-scene { transition: transform 260ms cubic-bezier(0.22, 0.61, 0.36, 1); }
+
+/* The light the scene sits in. */
+.bs-glow {
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 38%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.08) 48%, transparent 68%);
+  filter: blur(6px);
+  transform: translateZ(-80px);
+}
+
+/* ---------- The mark, raised ---------- */
+
+.bs-core {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 148px;
+  height: 148px;
+  margin: -74px 0 0 -74px;
+  transform-style: preserve-3d;
+  transform: translateZ(70px);
+  animation: bs-bob 7s ease-in-out infinite;
+}
+
+.bs-core-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 34px;
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.78));
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 2px 0 rgba(255, 255, 255, 0.9) inset,
+    0 -18px 32px -18px rgba(20, 45, 78, 0.5) inset,
+    0 30px 60px -24px rgba(12, 32, 56, 0.55);
+}
+
+/* The shadow it casts on the floor of the scene, which is what sells the height. */
+.bs-core-shadow {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: -46px;
+  height: 30px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(12, 32, 56, 0.34), transparent 70%);
+  filter: blur(7px);
+  transform: translateZ(-60px);
+}
+
+/* ---------- The module tiles ---------- */
+
+.bs-tile {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 13px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.55) inset,
+    0 18px 34px -16px rgba(10, 28, 50, 0.55);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+  color: #fff;
+  white-space: nowrap;
+  animation: bs-bob 9s ease-in-out infinite;
+}
+.bs-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+}
+.bs-tile-text { display: flex; flex-direction: column; line-height: 1.25; }
+.bs-tile-text strong { font-size: 13px; font-weight: 600; }
+.bs-tile-text em { font-style: normal; font-size: 11px; color: rgba(255, 255, 255, 0.88); }
+
+/* Each tile gets its own place and its own distance. The deeper ones are smaller and dimmer, so the eye reads the
+   arrangement as a space rather than a ring. */
+.bs-t1 { top: 6%;  left: 2%;   transform: translateZ(118px) rotateY(11deg);  animation-delay: -0.4s; }
+.bs-t2 { top: 24%; right: -4%; transform: translateZ(54px)  rotateY(-14deg); animation-delay: -2.1s; }
+.bs-t3 { bottom: 26%; left: -6%; transform: translateZ(86px) rotateY(13deg); animation-delay: -3.6s; }
+.bs-t4 { bottom: 13%; right: 2%; transform: translateZ(26px) rotateY(-10deg); animation-delay: -5.2s; opacity: 0.92; }
+.bs-t5 { bottom: 2%; left: 22%; transform: translateZ(146px); animation-delay: -1.3s; }
+
+@keyframes bs-bob {
+  0%, 100% { translate: 0 0; }
+  50%      { translate: 0 -10px; }
+}
+
+/* ---------- The panel the stage stands in ---------- */
+
+/* theme.css paints .login-right green and stacks the hero above the photo. The photo is gone, so the hero and the
+   stage share the column: words at the top, the scene filling what is left. */
+.login-right { justify-content: flex-start; padding-bottom: var(--sp-8); gap: var(--sp-4); }
+/* Sign-up's form is taller than the window. Pinning the brand column to the viewport keeps the whole scene in
+   view while the form scrolls, instead of the column growing with the page and pushing tiles off the bottom. */
+@media (min-width: 981px) {
+  .login-right { position: sticky; top: 0; align-self: start; height: 100vh; }
+}
+.login-hero { flex-shrink: 0; }
+.login-points { margin-top: var(--sp-6); }
+
+/* ---------- Narrow screens ---------- */
+
+/* Below 980px shell.css hides the brand column. The wordmark above the card carries the brand on its own there,
+   so nothing replaces the stage — the form simply gets the whole width. */
+@media (max-width: 980px) {
+  .login { grid-template-columns: 1fr; }
+  .login-form-wrap { padding: 24px 20px; border-radius: 18px; }
+}
+
+/* A short window cannot hold a 460px scene and the hero text at once. */
+@media (max-height: 820px) {
+  .bs-core { width: 118px; height: 118px; margin: -59px 0 0 -59px; }
+  .bs-tile { padding: 8px 11px; }
+}
+
+/* ---------- Motion off ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .bs-core, .bs-tile { animation: none; }
+  .brand-stage.bs-live .bs-scene { transition: none; }
+}
