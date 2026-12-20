@@ -7,8 +7,23 @@ ROOT=/opt/corpus360
 exec 9>/run/corpus360.lock
 flock -n 9 || { echo "$(date -Is) another update or restore is running; skipped"; exit 0; }
 cd "$ROOT/src" || exit 1
-git fetch -q origin || true
-LOCAL=$(git rev-parse HEAD); REMOTE=$(git rev-parse '@{u}' 2>/dev/null || echo "$LOCAL")
+# Both of these used to fail quietly and leave REMOTE equal to LOCAL, so the script decided there was nothing to
+# deploy and printed success -- while the site sat on a commit from days before. Say so instead, loudly, and stop:
+# a deploy that cannot see the remote has not succeeded, and nothing downstream should pretend otherwise.
+if ! FETCH_ERR=$(git fetch origin 2>&1); then
+  echo "$(date -Is) ERROR: cannot fetch from GitHub, so this server cannot see new commits. Nothing was deployed."
+  echo "$FETCH_ERR" | sed 's/^/    /'
+  echo "    Check the remote: git -C $ROOT/src remote -v  (an https:// remote cannot authenticate without a token;"
+  echo "    use git@github.com:OWNER/REPO.git with the deploy key)"
+  exit 1
+fi
+LOCAL=$(git rev-parse HEAD)
+if ! REMOTE=$(git rev-parse '@{u}' 2>/dev/null); then
+  echo "$(date -Is) ERROR: this checkout tracks no remote branch, so there is nothing to deploy from."
+  echo "    On: $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'a detached HEAD')"
+  echo "    Fix: git -C $ROOT/src branch --set-upstream-to=origin/<branch>"
+  exit 1
+fi
 healthy() { curl -fsS -m 5 http://127.0.0.1/api/health >/dev/null 2>&1; }
 if [ "$LOCAL" = "$REMOTE" ] && [ "${1:-}" != "--force" ] && healthy && [ ! -s "$ROOT/restore-from" ]; then exit 0; fi
 echo "$(date -Is) updating $LOCAL -> $REMOTE"
