@@ -238,14 +238,18 @@ describe('registering a finger from the owner’s own screen', () => {
 });
 
 describe('the thumb-scanner-only check-in method', () => {
-  it('asks for no selfie and lets a check-in through with no location', async () => {
+  it('asks for no selfie and no location, but will not take a punch without a finger', async () => {
     await query("UPDATE shops SET attendance_method = 'thumb' WHERE id = $1", [shopId]);
     const sales = await login('sales@shop.com', 'sales123');
     const me = await sales.get('/api/shop/attendance/me');
     expect(me.body.needs.selfie).toBe(false);
     expect(me.body.needs.biometric).toBe(false);
+    expect(me.body.needs.fingerprint).toBe(true);
+    // The whole point of choosing the scanner: a tap with no reading behind it is refused by the server,
+    // whatever the page sends.
     const r = await sales.post('/api/shop/attendance/mark').send({ kind: 'out' });
-    expect([200, 409]).toContain(r.status); // 409 only if this run already left them checked out
+    expect(r.status, JSON.stringify(r.body)).toBe(400);
+    expect(r.body.code).toBe('fingerprint_required');
     await query("UPDATE shops SET attendance_method = 'manual' WHERE id = $1", [shopId]);
   });
 });

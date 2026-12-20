@@ -704,3 +704,46 @@ physical device, and no mocked scan has been or will be reported as a hardware t
 | Billing page, real browser, both cycles | correct period, prices, tax and total; overflow 0; 0 page errors |
 | Public pricing page, both tabs | real monthly rate and the yearly comparison on every paid plan |
 | Add-on buy modal, real browser, both cycles | 20–31 Dec for ₹386.71 + GST = ₹456.32 on a ₹999/month add-on; overflow 0; 0 page errors |
+
+# 11. The logo
+
+## 11.1 What was wrong
+
+The mark on the site was never the brand artwork. It was a drawing *of* it: `scripts/build-logo-c.mjs`
+worked out arcs and a swirl with trigonometry and wrote the path data into `src/components/logoC.ts`, which
+`BrandMark` then drew as an orange diamond badge with a white C. A second, older script
+(`scripts/build-logo.mjs`) drew a different mark again, in a colour the product no longer uses, and would
+have overwritten the favicon with it if anyone had run it. The 3D hero built a third version out of extruded
+shapes. So "the logo" existed in three hand-made approximations and none of them was the artwork.
+
+## 11.2 What changed
+
+One master file now drives everything: `brand/corpus360-logo-master.png`, the supplied logo at 1024px with
+the page behind it removed and the logo's own white kept inside the C — so it reads correctly on the white
+pages and on the navy rail, which a plain cut-out would not.
+
+`node scripts/build-brand.mjs` regenerates, from that one file: `favicon.ico` (16/32/48/64), `favicon-32`,
+`favicon-48`, `icon-192`, `icon-512`, `icon-512-maskable`, `apple-touch-icon`, the five densities of Android
+launcher icon (square, round and adaptive foreground), the eleven Android splash screens, the iOS app icon,
+the Play listing icon, the Windows desktop icon (`.png` and `.ico`), the copies the app itself loads
+(`corpus360-logo.webp`, 15 kB, and a PNG beside it), the SVG wrappers (`favicon.svg`, `icon.svg`,
+`corpus360-c.svg`, `corpus360-mark.svg`) and the lockup. Chromium does the drawing, so every size is the same
+picture as a browser renders it.
+
+`BrandMark` now shows that picture instead of drawing one, which covers the sidebar, the sign-in and sign-up
+pages, the policy header, the landing header and the app-icon tile in the hero. The 3D hero carries the
+artwork as a texture on a plane that turns gently, in place of the extruded badge. The two stale drawing
+scripts and `src/components/logoC.ts` are gone, so nothing can quietly put the old mark back.
+
+## 11.3 Verification
+
+| Check | Result |
+|---|---|
+| `server/test/brandIcons.test.ts` — real `.ico`, 16/32/48 present, every manifest icon exists | 16/16 |
+| Sidebar, sign-in page, landing header, hero tile, real browser | the artwork at every size, 0 page errors |
+| Icon sheet — favicon, phone icon, maskable, Apple touch, round launcher, splash | correct at every size |
+| `tsc -b` and `tsc -p server/tsconfig.json` | clean |
+| Production build | succeeds |
+
+Not covered: the Android and Windows app binaries have not been rebuilt, so the new icons reach a phone or a
+desktop only at the next app build. The web app, which is what corpus360lite.com serves, carries them now.

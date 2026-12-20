@@ -48,7 +48,7 @@ beforeAll(async () => {
   shopId = String((await query("SELECT shop_id FROM users WHERE email = 'owner@shop.com'"))[0].shop_id);
   // A key so Aadhaar numbers can be sealed; the real one lives in the environment.
   (config as { aadhaarKey: string }).aadhaarKey = crypto.randomBytes(32).toString('hex');
-  await withTenant(shopId, (db) => activateFeature(db, shopId, 'lending', { level: 'standard', source: 'paid', note: 'test' }, 'test'));
+  await withTenant(shopId, (db) => activateFeature(db, shopId, 'lending', { level: 'standard', source: 'paid', endsOn: null, note: 'test' }, 'test'));
   await owner.post('/api/shop/lending/areas').send({ code: 'BR', name: 'Bridge Street' }).expect(200);
 });
 
@@ -75,7 +75,7 @@ describe('the module is sold, not given', () => {
     expect(r.body.code).toBe('feature_off');
     expect(r.body.error).toContain('Microfinance');
     // put it back for every other test
-    await withTenant(shopId, (db) => activateFeature(db, shopId, 'lending', { level: 'standard', source: 'paid', note: 'test' }, 'test'));
+    await withTenant(shopId, (db) => activateFeature(db, shopId, 'lending', { level: 'standard', source: 'paid', endsOn: null, note: 'test' }, 'test'));
   });
 });
 
@@ -468,7 +468,7 @@ describe('reports', () => {
 
 describe('the books', () => {
   it('posts every loan, receipt and charge, and still balances', async () => {
-    await withTenant(shopId, (db) => activateFeature(db, shopId, 'accounting', { level: 'standard', source: 'complimentary', note: 'test' }, 'test'));
+    await withTenant(shopId, (db) => activateFeature(db, shopId, 'accounting', { level: 'standard', source: 'complimentary', endsOn: null, note: 'test' }, 'test'));
     const r = await owner.get(`/api/shop/accounting/trial-balance?from=${daysAgo(400)}&to=${today()}`);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const rows: Array<{ debit: number; credit: number; key?: string; name?: string }> = r.body.rows ?? r.body;

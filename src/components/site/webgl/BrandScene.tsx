@@ -21,11 +21,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
+import { BRAND_MARK_SRC } from '@/components/Logo';
 import { paintAttendance, paintDashboard, paintInvoice, paintReturns, paintStock } from './paintPanels';
 
 const ORANGE = '#f97316';
 const ORANGE_LIT = '#ff7a33';
-const ORANGE_DEEP = '#d9480f';
 const LIME = '#7ed957';
 const EMERALD = '#34c48f';
 
@@ -48,32 +48,22 @@ function roundedShape(w: number, h: number, r: number): THREE.Shape {
   return s;
 }
 
-/**
- * The open "C" of the mark: an annulus with a gap on the right.
- *
- * The angles come from the flat logo's own path (src/components/logoC.ts) — the gap spans -38° to +38° about
- * the centre, so the ring covers the other 284°. Taking them from the artwork rather than eyeballing them is
- * what keeps the 3D mark and the 2D one recognisably the same shape.
- */
-function ringShape(outer: number, inner: number): THREE.Shape {
-  const a = (38 * Math.PI) / 180;
-  const s = new THREE.Shape();
-  s.absarc(0, 0, outer, a, -a + Math.PI * 2, false);
-  s.lineTo(Math.cos(-a) * inner, Math.sin(-a) * inner);
-  s.absarc(0, 0, inner, -a + Math.PI * 2, a, true);
-  s.closePath();
-  return s;
-}
-
 /* ------------------------------------------------------------------ pieces */
 
-/** The mark: a badge stood on its corner, the open C cut across it, a disc and the arrow leaving it. */
+/**
+ * The mark, in the scene: the brand artwork itself on a plane that turns gently, rather than a shape drawn to
+ * look like it. One picture is the logo everywhere — the tab icon, the sidebar, the phone and here.
+ */
 function BrandMark3D({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
   const group = useRef<THREE.Group>(null);
 
-  const badge = useMemo(() => new THREE.ExtrudeGeometry(roundedShape(1.34, 1.34, 0.28), { depth: 0.2, bevelEnabled: true, bevelSize: 0.045, bevelThickness: 0.045, bevelSegments: 4, curveSegments: 14 }), []);
-  const ring = useMemo(() => new THREE.ExtrudeGeometry(ringShape(0.52, 0.363), { depth: 0.07, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2, curveSegments: 40 }), []);
-  useEffect(() => () => { badge.dispose(); ring.dispose(); }, [badge, ring]);
+  const map = useMemo(() => {
+    const t = new THREE.TextureLoader().load(BRAND_MARK_SRC);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  }, []);
+  useEffect(() => () => { map.dispose(); }, [map]);
 
   useFrame((state) => {
     if (!group.current) return;
@@ -87,23 +77,9 @@ function BrandMark3D({ position, scale = 1 }: { position: [number, number, numbe
 
   return (
     <group ref={group} position={position} scale={scale}>
-      {/* the badge, stood on its corner like the flat mark */}
-      <mesh geometry={badge} rotation={[0, 0, Math.PI / 4]} castShadow={false}>
-        <meshStandardMaterial color={ORANGE} emissive={ORANGE_DEEP} emissiveIntensity={0.22} roughness={0.28} metalness={0.22} />
-      </mesh>
-      {/* the open C, proud of the badge face */}
-      <mesh geometry={ring} position={[0, 0, 0.2]}>
-        <meshStandardMaterial color="#ffffff" roughness={0.22} metalness={0.05} />
-      </mesh>
-      {/* the disc in the middle */}
-      <mesh position={[0, 0, 0.23]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.238, 0.238, 0.09, 36]} />
-        <meshStandardMaterial color={ORANGE_LIT} emissive={ORANGE} emissiveIntensity={0.3} roughness={0.3} metalness={0.2} />
-      </mesh>
-      {/* the arrow leaving the disc, at the gap in the C */}
-      <mesh position={[0.46, -0.1, 0.26]} rotation={[Math.PI / 2, 0, -Math.PI / 2.6]}>
-        <coneGeometry args={[0.1, 0.2, 18]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.25} />
+      <mesh>
+        <planeGeometry args={[2.05, 2.05]} />
+        <meshBasicMaterial map={map} transparent alphaTest={0.02} toneMapped={false} side={THREE.DoubleSide} />
       </mesh>
     </group>
   );
