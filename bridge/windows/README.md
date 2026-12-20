@@ -72,10 +72,19 @@ Calls, all under `/mfs100/`:
 
 | Call | Takes | Gives back |
 |---|---|---|
-| `GET info` | — | `ErrorCode`, `Make`, `Model`, `SerialNo`, `Identify: true` |
-| `POST capture` | `Quality`, `TimeOut` | `IsoTemplate` (base64), `Quality`, `Nfiq` |
+| `GET info` | — | `ErrorCode`, `Make`, `Model`, `SerialNo`, `Identify: true`, `Paired` |
+| `POST capture` | `Quality`, `TimeOut`, `Sign` | `IsoTemplate` (base64), `Quality`, `Nfiq`, and with `Sign` also `Hash`, `ConnectorId`, `Ts`, `Sig` |
+| `POST pair` | `Code` (six digits), `Base` | `Paired`, `ConnectorId` |
 | `POST verify` | `ProbTemplate`, `GalleryTemplate` | `Status`, `Score` |
 | `POST identify` | `ProbTemplate`, `Gallery[{ThumbId,Template}]` | `Status`, `ThumbId`, `Score`, `Compared` |
+
+`pair` and the signing half of `capture` are what let the server believe a reading at all (`Pairing.cs`). The
+owner presses **Pair this computer** in Attendance → Thumb scanner; the page asks Corpus360 for a six-digit
+code and hands it straight to this service, which exchanges it for a 32-byte key and keeps it in
+`%PROGRAMDATA%\Corpus360\connector.dat`, encrypted with Windows DPAPI at machine scope. Every signed capture
+then carries `HMAC-SHA256(key, ConnectorId | SerialNo | Hash | Ts)`. The key never passes through a browser, so
+a page cannot forge a reading — without this, "fingerprint required" could be walked around from the developer
+tools. A reading is good for two minutes.
 
 `identify` is ours, not Mantra's: their SDK has only the 1:1 `MatchISO`, so a 1:N lookup has to be a loop,
 and it belongs in here rather than over HTTP. `src/lib/thumbScanner.ts` uses it when `info` reports

@@ -12,13 +12,17 @@ import { Badge, EmptyState, Field, Modal, PageHeader } from '@/components/ui';
 import { getPosition, type Fix } from '@/lib/geo';
 import { API_BASE, IS_APP } from '@/lib/platform';
 import { rdAvailable, rdCapture, type RdCapture, type RdDevice } from '@/lib/rdService';
+import { bridgeCapture, bridgePaired, probeScanner, type SignedCapture } from '@/lib/thumbScanner';
+
+/** What the check-in screen got from a scanner: signed by a paired computer, or not. */
+type Reading = RdCapture | SignedCapture;
 import { dropPunch, heldPunches, holdPunch, newPunchRef, onPunchQueueChange, type HeldPunch } from '@/lib/attendanceQueue';
 import { isNetworkError } from '@/lib/offlineQueue';
 import { useShopUser } from '@/context/AuthContext';
 import { hoursText, type DaySummary } from '../../../shared/attendance';
 import { istTime } from '../../../shared/support';
 
-interface MarkRow { id: string; userId: string; userName: string; kind: 'in' | 'out'; day: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; distanceM: number | null; outside: boolean; hasSelfie: boolean; method: 'biometric' | 'selfie' | 'location' | 'manual' | 'thumb' | 'rd'; manual: boolean; note: string; deviceLabel: string | null; late?: boolean }
+interface MarkRow { id: string; userId: string; userName: string; kind: 'in' | 'out'; day: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; distanceM: number | null; outside: boolean; hasSelfie: boolean; method: 'biometric' | 'selfie' | 'location' | 'manual' | 'thumb' | 'rd'; manual: boolean; note: string; deviceLabel: string | null; late?: boolean; verified?: boolean }
 interface Me {
   level: 'manual' | 'biometric' | 'thumb'; needs: { selfie: boolean; biometric: boolean; fingerprint: boolean }; enrolled: boolean; canManage: boolean; reportees: number; day: string; state: 'in' | 'out'; marks: MarkRow[];
   branch: { id: string; name: string; located: boolean; radiusM: number } | null;
@@ -26,6 +30,13 @@ interface Me {
   role: string; business: string;
 }
 const METHOD: Record<MarkRow['method'], string> = { biometric: 'Fingerprint', selfie: 'Selfie', location: 'Location', manual: 'By hand', thumb: 'Thumb scanner', rd: 'Fingerprint scanner' };
+/*
+ * What the punch is honestly called. A fingerprint punch is only named as one when the server could prove the
+ * reading came from the shop's punch screen or a paired scanner computer; anything else is marked as
+ * unverified rather than being shown as a biometric check-in it was not.
+ */
+const methodLabel = (m: MarkRow) =>
+  (m.method === 'thumb' || m.method === 'rd') && m.verified === false ? `${METHOD[m.method]} (not verified)` : METHOD[m.method];
 
 type Tab = 'me' | 'dash' | 'team' | 'summary' | 'reports' | 'leave' | 'holidays' | 'shifts' | 'thumb';
 const LEGACY: Record<string, Tab> = { today: 'team', month: 'summary', places: 'shifts', regularization: 'summary' };
@@ -165,7 +176,7 @@ function MyAttendance({ me }: { me: Me }) {
               <li key={m.id}>
                 <span className={`att-kind ${m.kind}`}>{m.kind === 'in' ? 'In' : 'Out'}</span>
                 <strong>{istTime(m.at)}</strong>
-                <span className="small muted">{METHOD[m.method]}{m.distanceM !== null ? ` · ${m.distanceM} m from shop` : ''}</span>
+                <span className="small muted">{methodLabel(m)}{m.distanceM !== null ? ` · ${m.distanceM} m from shop` : ''}</span>
                 {m.outside && <Badge tone="amber">Away from shop</Badge>}
                 {m.late && <Badge tone="gray">Sent later</Badge>}
               </li>
@@ -187,7 +198,7 @@ function CheckModal({ me, onClose }: { me: Me; onClose: () => void }) {
   const kind = me.state === 'in' ? 'out' : 'in';
   const [fix, setFix] = useState<Fix | null>(null);
   const [geoErr, setGeoErr] = useState('');
-  const [scan, setScan] = useState<RdCapture | null>(null);
+  const [scan, setScan] = useState<Reading | null>(null);
   const [busy, setBusy] = useState(false);
   const locate = () => { setGeoErr(''); setFix(null); getPosition(20000, 0).then(setFix).catch((e: Error) => setGeoErr(e.message)); };
   useEffect(locate, []);
@@ -217,8 +228,9 @@ function CheckModal({ me, onClose }: { me: Me; onClose: () => void }) {
     } catch (e) {
       // No internet, or it dropped mid-send. Keep the punch on this phone with the time it was made at and send it
       // when the connection returns, rather than making someone stand at the gate waiting for a signal.
-      // The fingerprint signature is deliberately left out: its challenge is only good for a moment, so a held
-      // punch goes without one and the owner sees it was sent late.
+      // The signed reading is kept with it. The server checks that signature in full when the punch finally
+      // arrives and only allows its age to match how long the device waited, so a shop that requires a
+      // fingerprint still gets its held punches — marked as sent late, as they always were.
       if (isNetworkError(e)) {
         await holdPunch({
           ref, where: 'me', shopId, who: 'me', kind, madeAt: madeAt.toISOString(),
@@ -263,11 +275,28 @@ function CheckModal({ me, onClose }: { me: Me; onClose: () => void }) {
  * A UIDAI registered fingerprint scanner (Mantra MFS100 / MFS110 and the like) plugged into this computer. It is offered when
  * one is found, and takes the place of the device's own fingerprint or face unlock on PCs that have none.
  */
-function RdStep({ scan, onScan, needed, enrolled = true }: { scan: RdCapture | null; onScan: (c: RdCapture) => void; needed: boolean; enrolled?: boolean }) {
+function RdStep({ scan, onScan, needed, enrolled = true }: { scan: Reading | null; onScan: (c: Reading) => void; needed: boolean; enrolled?: boolean }) {
   const [dev, setDev] = useState<RdDevice | null | undefined>(undefined);
+  /*
+   * Two services can read a finger on this computer: our own bridge, which signs what it reads once the computer
+   * is paired, and the vendor's RD Service, which cannot sign anything. The bridge is asked first, because a
+   * signed reading is the only kind the server will accept where the owner has made the fingerprint compulsory.
+   */
+  const [bridge, setBridge] = useState<{ model: string; paired: boolean } | null | undefined>(undefined);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { void rdAvailable().then((d) => setDev(d)); }, []);
+  useEffect(() => {
+    void (async () => {
+      const p = await probeScanner();
+      if (p.state === 'ready' && p.service === 'corpus360') {
+        setBridge({ model: [p.make, p.model].filter(Boolean).join(' ') || 'Fingerprint scanner', paired: await bridgePaired() });
+        setDev(null);
+        return;
+      }
+      setBridge(null);
+      setDev(await rdAvailable());
+    })();
+  }, []);
   // The finger is required here, so a missing reader or an unregistered finger has to be said out loud rather
   // than leaving the person pressing a button that will be refused.
   if (needed && !enrolled) {
@@ -284,8 +313,8 @@ function RdStep({ scan, onScan, needed, enrolled = true }: { scan: RdCapture | n
       </div>
     );
   }
-  if (dev === undefined && needed) return <div className="att-step"><ScanLine size={16} /><span className="muted"><Loader2 size={14} className="spin" /> Looking for the fingerprint scanner…</span></div>;
-  if (dev === null && needed) {
+  if ((dev === undefined || bridge === undefined) && needed) return <div className="att-step"><ScanLine size={16} /><span className="muted"><Loader2 size={14} className="spin" /> Looking for the fingerprint scanner…</span></div>;
+  if (dev === null && bridge === null && needed) {
     return (
       <div className="att-step warn" style={{ flexWrap: 'wrap' }}>
         <ScanLine size={16} />
@@ -299,19 +328,29 @@ function RdStep({ scan, onScan, needed, enrolled = true }: { scan: RdCapture | n
       </div>
     );
   }
-  if (dev === undefined || dev === null) return null;
+  if (!bridge && (dev === undefined || dev === null)) return null;
+  const model = bridge ? bridge.model : dev!.model;
   const go = async () => {
     setBusy(true); setErr('');
-    try { onScan(await rdCapture()); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    try {
+      // A signed reading if this computer can give one; otherwise the plain reading, which is saved and shown
+      // as unverified rather than passed off as proof.
+      const signed = bridge ? await bridgeCapture() : null;
+      onScan(signed ?? await rdCapture());
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   return (
     <div className={`att-step${scan ? '' : needed ? ' warn' : ''}`} style={{ flexWrap: 'wrap' }}>
       <ScanLine size={16} />
       {scan ? (
-        <span>Finger read on <strong>{scan.model}</strong>{scan.quality ? <span className="muted small"> · quality {scan.quality}</span> : null}</span>
+        <span>
+          Finger read on <strong>{scan.model}</strong>{scan.quality ? <span className="muted small"> · quality {scan.quality}</span> : null}
+          {!('sig' in scan) && needed ? <span className="small" style={{ display: 'block', color: 'var(--danger)', marginTop: 4 }}>This reading isn’t signed, so it can’t be accepted. Ask the owner to pair this computer in Attendance → Thumb scanner.</span> : null}
+        </span>
       ) : (
         <span>
-          <strong>{dev.model}</strong> is connected. {needed ? 'Place your finger on it to check in.' : 'You can confirm with it instead of this device’s own fingerprint.'}
+          <strong>{model}</strong> is connected. {needed ? 'Place your finger on it to check in.' : 'You can confirm with it instead of this device’s own fingerprint.'}
+          {bridge && !bridge.paired && needed ? <span className="small muted" style={{ display: 'block', marginTop: 4 }}>This computer isn’t paired yet, so its readings can’t be accepted. The owner pairs it once in <strong>Attendance → Thumb scanner</strong>.</span> : null}
           {' '}<button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void go()}>{busy ? <Loader2 size={14} className="spin" /> : <Fingerprint size={14} />} {busy ? 'Reading…' : 'Scan finger'}</button>
           {err && <span className="small" style={{ display: 'block', color: 'var(--danger)', marginTop: 4 }}>{err}</span>}
         </span>
@@ -365,7 +404,7 @@ function Today() {
                     {p.marks.filter((m) => m.hasSelfie).slice(-2).map((m) => <Selfie key={m.id} id={m.id} />)}
                     {p.marks.map((m) => (
                       <span key={m.id} className="small" title={m.note}>
-                        {m.kind === 'in' ? 'In' : 'Out'} {istTime(m.at)}: {METHOD[m.method]}
+                        {m.kind === 'in' ? 'In' : 'Out'} {istTime(m.at)}: {methodLabel(m)}
                         {m.lat !== null && <> · <a href={`https://maps.google.com/?q=${m.lat},${m.lng}`} target="_blank" rel="noreferrer">map</a></>}
                         {m.outside && <Badge tone="amber">{m.distanceM} m away</Badge>}
                         {m.note.startsWith('No fingerprint') && <Badge tone="gray">no fingerprint</Badge>}

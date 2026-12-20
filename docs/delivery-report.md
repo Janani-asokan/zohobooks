@@ -809,3 +809,72 @@ keeps working until then and nothing you have entered is removed."
 
 Still outstanding, unchanged: the MFS100 V54 hardware acceptance test is **NOT VERIFIED** and needs the
 physical device. No mocked scan has been or will be reported as a hardware test.
+
+# 13. The fingerprint could be claimed rather than proved
+
+PART 1 of the audit brief: *"Never accept a frontend boolean such as `fingerprintVerified=true` as proof of
+biometric authentication. The backend must validate a trusted verification result originating from the
+authorized local device connector."*
+
+This was the one clause the code genuinely broke, and it mattered more than anything else outstanding.
+
+## 13.1 What was wrong
+
+`POST /api/shop/attendance/mark` accepted a reading of the shape
+`{serial, model, quality, hash}`, where `hash` was a SHA-256 the **browser** had computed from the RD
+Service's answer (`src/lib/rdService.ts`). The server's only check was that the hash had not been seen before
+on this shop's marks. That stops a real reading being replayed; it does nothing about a reading that was never
+taken. Sixty-four hexadecimal characters typed into the developer tools were indistinguishable from a finger
+on the glass, so a shop that switched **Fingerprint required** on was no better protected than one that had
+not — which is worse than not offering the setting, because the owner believes it.
+
+The kiosk path was never affected: there the finger is read and matched on the server's side of the line,
+authenticated by `X-Kiosk-Key`.
+
+## 13.2 What changed
+
+A scanner computer is now **paired** with the business, and only a paired computer can prove anything.
+
+- `attendance_connectors` holds one row per paired computer, with a 32-byte signing key sealed by the same
+  AES-256-GCM envelope as a fingerprint template (`sealTemplate`), so a database dump yields no usable key.
+- `attendance_pair_codes` holds six-digit codes: one use, fifteen minutes, made by the owner.
+- The Windows service exchanges a code for its key itself (`POST /api/kiosk/pair` → `bridge/windows/Pairing.cs`),
+  stores it under `%PROGRAMDATA%\Corpus360` encrypted with Windows DPAPI at machine scope, and signs every
+  capture: `HMAC-SHA256(key, connectorId | serial | hash | ts)`. **The key never passes through a browser.**
+- `checkSignature()` (`server/src/services/connector.ts`) verifies the signature in constant time, that the
+  connector belongs to *this* shop and has not been revoked, and that the reading is less than two minutes old.
+- Where the shop requires a fingerprint, an unverified reading is refused with `reading_unverified` and a
+  sentence that says what to do. Where it does not, the punch is still saved — and recorded as unverified.
+- `attendance_marks.rd_verified` says, on the mark itself, whether the fingerprint was proved. The register
+  shows "Fingerprint scanner (**not verified**)" for anything else, so no report ever presents a claimed
+  reading as a biometric check-in. Kiosk punches are written `rd_verified = true`.
+
+For the owner this is **one button**: "Pair this computer" asks the server for a code and hands it straight to
+the service on that same machine. Nothing to copy, nothing to type, nothing to carry to another device — the
+step shops kept abandoning.
+
+A punch a phone held while the broadband was down keeps its signature; the signature is still checked in full,
+and only its *age* is allowed to match how long the device waited (bounded by the same week `punchTime`
+allows). Replay is still stopped by the capture hash being unique.
+
+## 13.3 Verification
+
+| Check | Result |
+|---|---|
+| Unsigned reading refused where a fingerprint is required | `400 reading_unverified`, "not signed by a paired scanner connector" |
+| Forged signature refused | `400`, "signature does not match" |
+| Signature older than the window refused | `400`, "too old to use" |
+| Another business's connector refused | `400`, "not paired with this business" |
+| A revoked connector stops counting at once | `400` |
+| Pairing code is single-use and expires | `404` on the second use and after 15 minutes |
+| Signing key never stored in the clear | `secret_v = 1`, blob contains none of the key |
+| Held punch, five hours old, signed | accepted, `verified: true`, `late: true` |
+| Kiosk punch | `rd_verified = true` without any signature |
+| Only `attendance.manage` may pair or unpair | `403` for a sales role |
+| `server/test/attendance.test.ts` | 21/21 |
+| `server/test/connectorTrust.test.ts` (new) | 4/4 |
+| `server/test/thumbKiosk.test.ts` | 16/16 |
+
+The bridge itself is compiled by `.github/workflows/bridge.yml` on a Windows runner; **no runner has an MFS100
+plugged into it, so signing on real hardware is NOT VERIFIED** and has to be run once on the shop PC. No mocked
+scan has been reported as a hardware test.

@@ -15,6 +15,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { newEnrolCode } from '../kiosk';
 import { biometricKeyMalformed, biometricKeyReady, sealTemplate } from '../../services/biometric';
 import { punchTime, lateNote, debounceSeconds } from '../../services/punchTime';
+import { checkSignature, newPairCode } from '../../services/connector';
 
 /*
  * Staff attendance (add-on). Each person checks in and out from their own phone or laptop. What a check-in must
@@ -55,9 +56,15 @@ const markOut = (m: any) => ({
   hasSelfie: !!m.has_selfie, method: m.method, manual: !!m.marked_by, note: m.note, deviceLabel: m.device_label ?? null,
   /** The device had been holding this punch and sent it when the internet came back. */
   late: !!m.late_sync,
+  /*
+   * Was the fingerprint actually proved? True only for a punch on the shop's own punch screen or one signed by
+   * a paired connector. A 'thumb' or 'rd' method on its own means a scanner was *claimed*, which is not the
+   * same thing, so the register and the reports show the badge from this and never from the method alone.
+   */
+  verified: !!m.rd_verified,
 });
 const MARK_SQL = `SELECT m.id, m.user_id, m.user_name, m.kind, to_char(m.day, 'YYYY-MM-DD') AS day, m.at, m.lat, m.lng, m.accuracy_m, m.distance_m, m.outside,
-    m.selfie IS NOT NULL AS has_selfie, m.method, m.marked_by, m.note, m.late_sync, d.label AS device_label
+    m.selfie IS NOT NULL AS has_selfie, m.method, m.marked_by, m.note, m.late_sync, m.rd_verified, d.label AS device_label
   FROM attendance_marks m LEFT JOIN attendance_devices d ON d.id = m.device_id`;
 
 /** The branch a person works at (their own, else the main one) with its location, when set. */
@@ -114,7 +121,15 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
     noLocation: z.string().trim().max(120).optional(),
     selfie: z.string().max(300_000).optional(),
     /** A finger read on a UIDAI registered scanner wired to this computer (src/lib/rdService.ts). */
-    rd: z.object({ serial: z.string().trim().max(64), model: z.string().trim().max(64), quality: z.number().min(0).max(100).default(0), hash: z.string().regex(/^[0-9a-f]{64}$/) }).optional(),
+    rd: z.object({
+      serial: z.string().trim().max(64), model: z.string().trim().max(64),
+      quality: z.number().min(0).max(100).default(0), hash: z.string().regex(/^[0-9a-f]{64}$/),
+      /*
+       * Signed by the paired connector on this computer (server/src/services/connector.ts). Without these
+       * three the reading is recorded but proves nothing, because the page could have written it itself.
+       */
+      connectorId: z.string().uuid().optional(), ts: z.number().int().optional(), sig: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+    }).optional(),
     assertion: z.object({ token: z.string().max(500), credentialId: z.string().max(1400), clientDataJSON: z.string().max(4000), authenticatorData: z.string().max(4000), signature: z.string().max(2000) }).optional(),
     /** The device can't do fingerprint / face unlock (for example the phone app); the mark is flagged for the owner. */
     noBiometric: z.enum(['unsupported']).optional(),
@@ -155,6 +170,18 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
       : 'This business needs a fingerprint to check in, and you haven’t registered one yet. Open “My fingerprint” to register, or ask the owner to mark you by hand.',
     'fingerprint_required');
   }
+  /*
+   * Is the reading proof, or just something the page said? A reading signed by a connector this shop paired
+   * is proof; anything else is not, because the page could have written it. Where the owner has turned the
+   * fingerprint on, only proof will do — otherwise the setting is walked around by anyone who can open the
+   * developer tools, which is the hole this closes.
+   */
+  const checked = b.rd ? await checkSignature(c.shopId, b.rd, { held: when.late }) : null;
+  if (need.fingerprint && !checked?.verified) {
+    throw new HttpError(400,
+      `${checked?.reason ?? 'That reading cannot be checked.'} Check in on the shop’s punch screen, or ask the owner to pair this computer in Attendance → Thumb scanner.`,
+      'reading_unverified');
+  }
   // The same touch, read again: a finger left on the glass, or a second tap because the page looked slow.
   // Refused as a repeat rather than saved as the opposite punch, which is what made a check-in a check-out.
   const gap = await debounceSeconds(db, c.shopId);
@@ -177,7 +204,8 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
       throw conflict('That fingerprint reading has already been used. Please scan again.');
     }
     method = 'rd';
-    note = [`Scanner ${b.rd.model}${b.rd.serial ? ` (${b.rd.serial})` : ''}`, note].filter(Boolean).join(' · ');
+    // Said on the mark itself, so a register or a report never shows an unproved reading as a verified one.
+    note = [`Scanner ${b.rd.model}${b.rd.serial ? ` (${b.rd.serial})` : ''}${checked?.verified ? '' : ' · reading not signed'}`, note].filter(Boolean).join(' · ');
   }
 
   const br = await homeBranch(db, c.shopId, c.id);
@@ -186,11 +214,11 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
     distance = km({ lat: b.lat, lng: b.lng }, { lat: br.geo_lat, lng: br.geo_lng }) * 1000;
     outside = distance > br.geo_radius_m + Math.min(b.accuracy, 100);
   }
-  const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, at, lat, lng, accuracy_m, distance_m, outside, selfie, method, device_id, note, rd_serial, rd_hash, client_ref, late_sync, sent_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20, CASE WHEN $20 THEN now() END) RETURNING id`,
+  const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, at, lat, lng, accuracy_m, distance_m, outside, selfie, method, device_id, note, rd_serial, rd_hash, client_ref, late_sync, sent_at, rd_verified, connector_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20, CASE WHEN $20 THEN now() END, $21, $22) RETURNING id`,
   [c.shopId, c.id, c.name, br?.id ?? null, kind, day, when.at, b.lat ?? null, b.lng ?? null, b.accuracy, distance, outside, selfie, method, deviceId, note,
-    b.rd?.serial ?? null, b.rd?.hash ?? null, b.clientRef ?? null, when.late]);
-  await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind, method, outside, scanner: b.rd?.serial ?? '', late: when.late });
+    b.rd?.serial ?? null, b.rd?.hash ?? null, b.clientRef ?? null, when.late, !!checked?.verified, checked?.connectorId ?? null]);
+  await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind, method, outside, scanner: b.rd?.serial ?? '', verified: !!checked?.verified, late: when.late });
   afterCommit(() => notifyPunch(c.shopId, { staff: c.name, kind, at: when.at, location: br?.name ?? undefined }, row!.id));
   return markOut((await one(db, `${MARK_SQL} WHERE m.id = $1`, [row!.id]))!);
 }));
@@ -363,6 +391,40 @@ attendanceRouter.delete('/attendance/kiosks/:id', T(async (db, req, c) => {
   const r = await db.query('UPDATE attendance_kiosks SET revoked_at = now() WHERE shop_id = $1 AND id = $2 AND revoked_at IS NULL', [c.shopId, req.params.id]);
   if (!r.rowCount) throw notFound('Kiosk');
   await audit(db, req, c.shopId, 'delete', 'attendance_kiosk', req.params.id, {});
+  return { ok: true };
+}));
+
+/* ---------- Paired scanner connectors ---------- */
+
+/*
+ * A connector is the Corpus360 service running on a computer that has a scanner plugged into it. Pairing it
+ * is what makes its readings count as proof: see server/src/services/connector.ts. The owner only ever sees
+ * the six-digit code and the list — the signing secret is collected by the connector itself and never
+ * passes through a browser.
+ */
+
+attendanceRouter.get('/attendance/connectors', T(async (db, _req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const rows = await many(db, `SELECT id, label, created_at, last_seen_at, last_serial FROM attendance_connectors
+      WHERE shop_id = $1 AND revoked_at IS NULL ORDER BY created_at`, [c.shopId]);
+  return rows.map((r) => ({ id: r.id, label: r.label, createdAt: r.created_at, lastSeenAt: r.last_seen_at, serial: r.last_serial }));
+}));
+
+attendanceRouter.post('/attendance/connectors/code', T(async (db, req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const b = parse(z.object({ label: z.string().trim().min(1, 'Name the computer, e.g. “Front desk PC”').max(60) }), req.body);
+  const n = await one(db, 'SELECT count(*)::int AS n FROM attendance_connectors WHERE shop_id = $1 AND revoked_at IS NULL', [c.shopId]);
+  if (n!.n >= 20) throw badRequest('You already have 20 paired computers. Remove one first.');
+  const code = await newPairCode(db, c.shopId, b.label, c.id);
+  await audit(db, req, c.shopId, 'create', 'attendance_pair_code', c.shopId, { label: b.label });
+  return { code, label: b.label, expiresInMinutes: 15 };
+}));
+
+attendanceRouter.delete('/attendance/connectors/:id', T(async (db, req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const r = await db.query('UPDATE attendance_connectors SET revoked_at = now() WHERE shop_id = $1 AND id = $2 AND revoked_at IS NULL', [c.shopId, req.params.id]);
+  if (!r.rowCount) throw notFound('Connector');
+  await audit(db, req, c.shopId, 'delete', 'attendance_connector', req.params.id, {});
   return { ok: true };
 }));
 

@@ -15,6 +15,7 @@ import { notifyPunch } from '../services/punchSms';
 import { istDate } from '../../../shared/support';
 import { openTemplate, sealTemplate } from '../services/biometric';
 import { punchTime, lateNote, debounceSeconds } from '../services/punchTime';
+import { pairConnector } from '../services/connector';
 
 export const kioskRouter = Router();
 
@@ -55,6 +56,21 @@ async function kioskOf(req: Request): Promise<Kiosk> {
   await query('UPDATE attendance_kiosks SET last_seen_at = now() WHERE id = $1', [k.id]);
   return k;
 }
+
+/**
+ * Pairing a scanner computer. The Corpus360 connector on that computer posts the six-digit code the owner made
+ * and is handed its connector id and signing secret, once. It lives on the kiosk router because, like a kiosk,
+ * the caller is a machine in the shop rather than a signed-in person — but it needs no kiosk key, because the
+ * code IS the proof, is good for one use and expires in fifteen minutes.
+ *
+ * The browser must never call this. The secret is what tells a real reading from an invented one, so it stays
+ * on the computer with the scanner, in %PROGRAMDATA%, readable only by the service.
+ */
+kioskRouter.post('/pair', rateLimit('kiosk-pair', 20, 15 * 60_000), h(async (req, res) => {
+  const b = parse(z.object({ code: z.string().trim().regex(/^[0-9]{6}$/, 'The pairing code is six digits.') }), req.body);
+  const paired = await pairConnector(b.code);
+  res.json({ connectorId: paired.connectorId, secret: paired.secret, label: paired.label });
+}));
 
 /** Who the kiosk is, and (for scanners that match on the kiosk) the enrolled templates to match against. */
 kioskRouter.get('/me', h(async (req, res) => {
@@ -118,8 +134,8 @@ kioskRouter.post('/punch', rateLimit('kiosk-punch', 120, 60_000), h(async (req, 
     }
     const kind: 'in' | 'out' = last?.kind === 'in' ? 'out' : 'in';
     const note = [`Thumb scanner: ${k.label}`, lateNote(when)].filter(Boolean).join(' · ');
-    const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, at, method, kiosk_id, note, client_ref, late_sync, sent_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,'thumb',$8,$9,$10,$11, CASE WHEN $11 THEN now() END) RETURNING id, at`,
+    const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, at, method, kiosk_id, note, client_ref, late_sync, sent_at, rd_verified)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,'thumb',$8,$9,$10,$11, CASE WHEN $11 THEN now() END, true) RETURNING id, at`,
     [k.shop_id, t.user_id, t.name, k.branch_id, kind, day, when.at, k.id, note, b.clientRef ?? null, when.late]);
     await audit(db, null, k.shop_id, 'create', 'attendance_mark', row!.id, { kind, method: 'thumb', kiosk: k.label, for: t.name, late: when.late });
     // What the kiosk shows the person: who they are, and where their day stands.

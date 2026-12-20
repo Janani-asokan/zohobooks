@@ -24,7 +24,8 @@ echo Building...
   /reference:System.ServiceProcess.dll ^
   /reference:System.Web.Extensions.dll ^
   /reference:System.Drawing.dll ^
-  Program.cs MantraSdk.cs
+  /reference:System.Security.dll ^
+  Program.cs MantraSdk.cs Pairing.cs
 if errorlevel 1 (
   echo.
   echo Build failed. Send the lines above to support.

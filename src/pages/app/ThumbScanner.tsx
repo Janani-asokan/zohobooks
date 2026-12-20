@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Copy, Fingerprint, Loader2, MessageSquareText, MonitorSmartphone, Plus, Trash2, X, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, Fingerprint, Loader2, MessageSquareText, MonitorSmartphone, Plus, ShieldCheck, Trash2, X, XCircle } from 'lucide-react';
 import { api, ApiError } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { Badge, EmptyState, Field, Modal, Toggle } from '@/components/ui';
 import { PUBLIC_ORIGIN } from '@/lib/platform';
-import { enrolRead, sameFinger, type ScannerProbe } from '@/lib/thumbScanner';
+import { bridgePaired, enrolRead, pairBridge, sameFinger, type ScannerProbe } from '@/lib/thumbScanner';
 import ScannerSetup from '@/components/ScannerSetup';
 
 type Kiosk = { id: string; label: string; branch: string | null; createdAt: string; lastSeenAt: string | null };
+type Connector = { id: string; label: string; createdAt: string; lastSeenAt: string | null; serial: string | null };
 type Thumb = { id: string; userId: string; name: string; scannerId: string; finger: string; hasTemplate: boolean };
 type Staff = { id: string; name: string; role: string; active: boolean };
 type SmsSet = { on: boolean; to: string; available: boolean; sendsTo: string };
@@ -389,11 +390,87 @@ function ScannerAdmin({ ready }: { ready: boolean }) {
 
       {/* Folded away on purpose: a shop with the reader on this desk never needs a kiosk, and the shops that do
           know they do. It used to be the first thing on the page, which made the simple case look complicated. */}
+      <Connectors ready={ready} />
       <Kiosks />
 
       {scan && <ScanModal who={scan.name} userId={scan.id} mine={false} onClose={() => setScan(null)} />}
       {noReader && <NoReaderModal who={noReader.name} userId={noReader.id} onClose={() => setNoReader(null)} />}
     </div>
+  );
+}
+
+/**
+ * Paired computers: the ones whose fingerprint readings the server treats as proof.
+ *
+ * Why this exists at all. A reading that arrives from a browser is, to the server, only something a browser
+ * said — a serial number and a hash are as easy to type as to read from a scanner. Pairing gives the service on
+ * this computer a key of its own, which it uses to sign every reading. The server checks the signature, so
+ * "fingerprint required" can no longer be walked around by anyone who knows how to open the developer tools.
+ *
+ * Why it is one button. The owner never sees or carries the code: the page asks the server for one and hands it
+ * straight to the service running on this same computer. Nothing to copy, nothing to type.
+ */
+function Connectors({ ready }: { ready: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const list = useQuery({ queryKey: ['attendance', 'connectors'], queryFn: () => api.get<Connector[]>('/shop/attendance/connectors') });
+  const [paired, setPaired] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void bridgePaired().then(setPaired); }, [list.data]);
+
+  const pair = async () => {
+    setBusy(true);
+    try {
+      const { code } = await api.post<{ code: string }>('/shop/attendance/connectors/code', {
+        label: `This computer · ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`,
+      });
+      const r = await pairBridge(code);
+      if (!r.ok) { toast('error', 'Could not pair this computer', r.message); return; }
+      setPaired(true);
+      await qc.invalidateQueries({ queryKey: ['attendance'] });
+      toast('success', 'This computer is paired', 'Its fingerprint readings now count as verified attendance.');
+    } catch (e) { toast('error', e instanceof ApiError ? e.message : (e as Error).message); } finally { setBusy(false); }
+  };
+
+  const rows = list.data ?? [];
+  return (
+    <section className="card card-body">
+      <div className="row between" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'flex-start' }}>
+        <div style={{ minWidth: 240, flex: 1 }}>
+          <h3 style={{ margin: 0 }}><ShieldCheck size={18} /> Computers that may verify fingerprints</h3>
+          <p className="small muted" style={{ margin: '4px 0 0' }}>
+            A check-in only counts as a fingerprint check-in when the reading is signed by a computer you have
+            paired. Pair the computer the scanner is plugged into — once, and it stays paired.
+          </p>
+        </div>
+        {paired
+          ? <Badge tone="green"><CheckCircle2 size={14} /> This computer is paired</Badge>
+          : <button className="btn btn-primary" disabled={!ready || busy} onClick={() => void pair()}>
+            {busy ? <Loader2 size={15} className="spin" /> : <ShieldCheck size={15} />} Pair this computer
+          </button>}
+      </div>
+      {!ready && !paired && (
+        <p className="small muted" style={{ marginTop: 8 }}>Connect the scanner to this computer first (see above), then pair it.</p>
+      )}
+      {rows.length > 0 && (
+        <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+          {rows.map((k) => (
+            <div key={k.id} className="row between small" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <span><strong>{k.label}</strong>{k.serial ? <span className="muted"> · scanner {k.serial}</span> : null} <span className="muted">· last read {ago(k.lastSeenAt)}</span></span>
+              <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void (async () => {
+                setBusy(true);
+                try {
+                  await api.del(`/shop/attendance/connectors/${k.id}`);
+                  await qc.invalidateQueries({ queryKey: ['attendance'] });
+                  setPaired(await bridgePaired());
+                  toast('info', `${k.label} removed`, 'Readings from that computer no longer count as verified.');
+                } catch (e) { toast('error', e instanceof ApiError ? e.message : (e as Error).message); } finally { setBusy(false); }
+              })()}><Trash2 size={14} /> Remove</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

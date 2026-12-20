@@ -10,6 +10,11 @@
  *   POST /mfs100/capture  {Quality, TimeOut}               read a finger -> IsoTemplate
  *   POST /mfs100/verify   {ProbTemplate, GalleryTemplate}  are these two the same finger
  *   POST /mfs100/identify {ProbTemplate, Gallery[]}        WHICH of these fingers is it (ours, not Mantra's)
+ *   POST /mfs100/pair     {Code, Base}                      exchange the owner's pairing code for a signing key
+ *
+ * Pairing and signing (Pairing.cs) are what let the server believe a reading at all: a capture taken on a paired
+ * computer carries an HMAC the page cannot forge, so "fingerprint required" cannot be walked around from a
+ * browser console. A capture asks for it with {Sign:true}.
  *
  * Why identify exists: the SDK has only the 1:1 MatchISO, so a shop with sixty staff meant sixty HTTP round trips
  * per punch. Here the loop runs inside this process, where a comparison costs microseconds.
@@ -278,6 +283,7 @@ namespace Corpus360.Bridge
                 else if (path == "/mfs100/capture") answer = Capture(body);
                 else if (path == "/mfs100/verify") answer = Verify(body);
                 else if (path == "/mfs100/identify") answer = Identify(body);
+                else if (path == "/mfs100/pair") answer = Pair(body);
                 else { res.StatusCode = 404; answer = Fail(-404, "No such call on this bridge."); }
             }
             catch (Exception e) { answer = Fail(-500, MantraSdk.Innermost(e)); }
@@ -302,6 +308,8 @@ namespace Corpus360.Bridge
             r["DeviceReady"] = _ready;
             // Says this bridge can do the whole gallery in one call, so the page can skip the 1:1 batches.
             r["Identify"] = true;
+            // Whether this computer has a signing key, i.e. whether its readings count as verified attendance.
+            r["Paired"] = Pairing.Paired;
             if (!_ready) return r;
             lock (_gate)
             {
@@ -342,11 +350,70 @@ namespace Corpus360.Bridge
                 Dictionary<string, object> r = Ok();
                 r["IsoTemplate"] = Convert.ToBase64String(scan.IsoTemplate);
                 r["Quality"] = scan.Quality;
+                /*
+                 * A check-in asks for the reading to be signed. The hash is of the template bytes, so the server
+                 * can both check the signature and refuse the same capture twice; the key never leaves this
+                 * computer. An unpaired computer simply returns no signature, and the page says so plainly
+                 * rather than passing the reading off as proof.
+                 */
+                if (Flag(b, "Sign"))
+                {
+                    string serial = SerialNo();
+                    string hash = Pairing.HashOf(scan.IsoTemplate);
+                    string connectorId, sig; long ts;
+                    r["Hash"] = hash;
+                    r["SerialNo"] = serial;
+                    if (Pairing.Sign(serial, hash, out connectorId, out ts, out sig))
+                    {
+                        r["ConnectorId"] = connectorId;
+                        r["Ts"] = ts;
+                        r["Sig"] = sig;
+                    }
+                    else r["Paired"] = false;
+                }
                 // How usable the print is, 1 (best) to 5. Worth showing while enrolling, so a bad finger is caught
                 // at registration rather than every morning afterwards.
                 r["Nfiq"] = scan.Nfiq;
                 return r;
             }
+        }
+
+        /**
+         * The owner's pairing code, handed over by the page on this same computer, exchanged for this computer's
+         * signing key. The page never sees the key: it goes from Corpus360 to this service and no further.
+         */
+        Dictionary<string, object> Pair(Dictionary<string, object> b)
+        {
+            string code = Text(b, "Code");
+            string said = Pairing.Pair(code, Text(b, "Base"));
+            if (said != null) return Fail(-5, said);
+            Dictionary<string, object> r = Ok();
+            r["Paired"] = true;
+            r["ConnectorId"] = Pairing.ConnectorId;
+            return r;
+        }
+
+        /** The reader's serial, when it will say -- it is part of what gets signed. */
+        string SerialNo()
+        {
+            try { return _sdk.Info().Serial ?? ""; }
+            catch { return ""; }
+        }
+
+        static string Text(Dictionary<string, object> b, string key)
+        {
+            object v;
+            if (b != null && b.TryGetValue(key, out v) && v != null) return Convert.ToString(v).Trim();
+            return null;
+        }
+
+        static bool Flag(Dictionary<string, object> b, string key)
+        {
+            object v;
+            if (b == null || !b.TryGetValue(key, out v) || v == null) return false;
+            if (v is bool) return (bool)v;
+            string s = Convert.ToString(v).Trim().ToLowerInvariant();
+            return s == "true" || s == "1" || s == "yes";
         }
 
         /** Are these two templates the same finger? */

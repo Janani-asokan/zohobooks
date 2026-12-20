@@ -2,6 +2,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { freshDb, login } from './helpers';
 import { query } from '../src/db';
 import { attendanceSummary } from '../../shared/attendance';
+import { config } from '../src/config';
+import { sealTemplate } from '../src/services/biometric';
+import { sign } from '../src/services/connector';
+import crypto from 'node:crypto';
 
 const SHOP = { lat: 13.0827, lng: 80.2707 }; // Chennai
 const FAR = { lat: 13.0827, lng: 80.2907 }; // ~2.2 km east
@@ -14,7 +18,26 @@ const setLevel = async (level: string) => {
 /** Duplicate-scan protection, off by default here: these tests punch in and out within the same second. */
 const setGap = (s: number) => query('UPDATE shops SET punch_debounce_seconds = $2 WHERE id = $1', [shopId, s]);
 
+/*
+ * A paired scanner computer, as the bridge on a shop's PC would be. Readings are believed because they are
+ * signed with this key; the whole point of these tests is that a reading without the signature is not.
+ */
+const pairConnectorFor = async (shop = shopId) => {
+  const secret = crypto.randomBytes(32);
+  const sealed = sealTemplate(secret);
+  const [c] = await query('INSERT INTO attendance_connectors (shop_id, label, secret, secret_v) VALUES ($1,$2,$3,$4) RETURNING id',
+    [shop, 'Test PC', sealed.blob, sealed.version]);
+  return { id: c.id as string, secret };
+};
+const signedRead = (conn: { id: string; secret: Buffer }, hash: string, over: { serial?: string; ts?: number } = {}) => {
+  const serial = over.serial ?? '11317173';
+  const ts = over.ts ?? Date.now();
+  return { serial, model: 'MFS100', quality: 66, hash, connectorId: conn.id, ts, sig: sign(conn.secret, { connectorId: conn.id, serial, hash, ts }) };
+};
+
 beforeAll(async () => {
+  // A connector's signing key is sealed exactly as a fingerprint is, so these tests need a key like a real server.
+  if (!config.biometricKey.trim()) config.biometricKey = crypto.randomBytes(32).toString('hex');
   await freshDb();
   shopId = (await query("SELECT shop_id FROM users WHERE email = 'owner@shop.com'"))[0].shop_id;
   await query("DELETE FROM shop_features WHERE shop_id = $1 AND feature_key = 'attendance'", [shopId]);
@@ -94,16 +117,85 @@ describe('fingerprint required', () => {
     expect(JSON.stringify(r.body)).toMatch(/scanner/);
   });
 
-  it('takes the punch when it carries a finger read, and will not take the same reading twice', async () => {
-    const rd = { serial: '11317173', model: 'MFS100', quality: 66, hash: 'a'.repeat(64) };
+  it('takes the punch when it carries a signed finger read, and will not take the same reading twice', async () => {
+    const conn = await pairConnectorFor();
+    const rd = signedRead(conn, 'a'.repeat(64));
     const i = await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, accuracy: 12, rd });
     expect(i.status, JSON.stringify(i.body)).toBe(200);
-    expect(i.body).toMatchObject({ kind: 'in', method: 'rd' });
+    expect(i.body).toMatchObject({ kind: 'in', method: 'rd', verified: true });
     const again = await sales.post('/api/shop/attendance/mark').send({ kind: 'out', ...SHOP, rd });
     expect(again.status).toBe(409);
     expect(JSON.stringify(again.body)).toMatch(/already been used/);
-    const o = await sales.post('/api/shop/attendance/mark').send({ kind: 'out', ...SHOP, rd: { ...rd, hash: 'b'.repeat(64) } });
+    const o = await sales.post('/api/shop/attendance/mark').send({ kind: 'out', ...SHOP, rd: signedRead(conn, 'b'.repeat(64)) });
     expect(o.status, JSON.stringify(o.body)).toBe(200);
+  });
+
+  /*
+   * The rule the whole feature stands on: a reading is proof only if this shop's paired connector signed it.
+   * Without this, "fingerprint required" is a setting anyone can walk around from a browser console, which is
+   * worse than not offering it at all.
+   */
+  describe('a reading the server cannot trust', () => {
+    it('refuses an unsigned reading, a forged one, a stale one and another shop’s connector', async () => {
+      await setLevel('thumb');
+      const conn = await pairConnectorFor();
+      const mark = (rd: object) => sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, accuracy: 12, rd });
+
+      // What the old code accepted: a serial and a hash the page simply made up.
+      const plain = await mark({ serial: '11317173', model: 'MFS100', quality: 66, hash: 'c'.repeat(64) });
+      expect(plain.status, JSON.stringify(plain.body)).toBe(400);
+      expect(plain.body.code).toBe('reading_unverified');
+      expect(plain.body.error).toMatch(/not signed/i);
+
+      const forged = await mark({ ...signedRead(conn, 'd'.repeat(64)), sig: 'f'.repeat(64) });
+      expect(forged.status).toBe(400);
+      expect(forged.body.error).toMatch(/does not match/i);
+
+      // Collected earlier and kept: three minutes is outside the two-minute window.
+      const stale = await mark(signedRead(conn, 'e'.repeat(64), { ts: Date.now() - 3 * 60_000 }));
+      expect(stale.status).toBe(400);
+      expect(stale.body.error).toMatch(/too old/i);
+
+      // A connector paired by a different business, signed perfectly well — and none of our business.
+      const other = (await query("SELECT id FROM shops WHERE id <> $1 LIMIT 1", [shopId]))[0];
+      const theirs = await pairConnectorFor(other.id);
+      const wrongShop = await mark(signedRead(theirs, 'f'.repeat(64)));
+      expect(wrongShop.status).toBe(400);
+      expect(wrongShop.body.error).toMatch(/not paired with this business/i);
+
+      // And a revoked connector stops counting the moment the owner removes it.
+      await query('UPDATE attendance_connectors SET revoked_at = now() WHERE id = $1', [conn.id]);
+      const gone = await mark(signedRead(conn, '0'.repeat(64)));
+      expect(gone.status).toBe(400);
+      expect(gone.body.error).toMatch(/not paired with this business|removed/i);
+    });
+
+    it('still takes a punch a phone held for hours, signature and all', async () => {
+      await setLevel('thumb');
+      await query('DELETE FROM attendance_marks WHERE shop_id = $1', [shopId]);
+      const conn = await pairConnectorFor();
+      const madeAt = new Date(Date.now() - 5 * 60 * 60_000);
+      const r = await sales.post('/api/shop/attendance/mark').send({
+        kind: 'in', ...SHOP, accuracy: 12, madeAt: madeAt.toISOString(),
+        rd: signedRead(conn, '2'.repeat(64), { ts: madeAt.getTime() }),
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body).toMatchObject({ method: 'rd', verified: true, late: true });
+      await query('DELETE FROM attendance_marks WHERE shop_id = $1', [shopId]);
+    });
+
+    it('records an unsigned reading as unverified when the shop does not require a finger', async () => {
+      await setLevel('manual');
+      await query('DELETE FROM attendance_marks WHERE shop_id = $1', [shopId]);
+      const r = await sales.post('/api/shop/attendance/mark').send({
+        kind: 'in', ...SHOP, accuracy: 12, rd: { serial: '11317173', model: 'MFS100', quality: 66, hash: '1'.repeat(64) },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body).toMatchObject({ method: 'rd', verified: false });
+      expect(r.body.note).toMatch(/not signed/);
+      await query('DELETE FROM attendance_marks WHERE shop_id = $1', [shopId]);
+      await setLevel('thumb');
+    });
   });
 
   it('leaves the owner a by-hand correction, recorded as one, while the finger is required', async () => {

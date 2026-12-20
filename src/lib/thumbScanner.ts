@@ -12,6 +12,8 @@
  * FM220, SecuGen or Morpho, which need the maker's Windows service or Android SDK to read the finger.
  */
 
+import { PUBLIC_ORIGIN } from './platform';
+
 export interface ScanHit {
   scannerId?: string;
   template?: string;
@@ -299,6 +301,65 @@ export async function testScan(timeoutSec = 15): Promise<{ ok: boolean; quality?
   } catch {
     return { ok: false, message: 'Lost contact with the scanner. Check it is plugged in, then try again.' };
   }
+}
+
+/* ===================== A reading the server can believe ===================== */
+
+/**
+ * A signed capture from our own bridge, for the check-in screen.
+ *
+ * Everything a page says about a scanner is, from the server's side, just something a page said: a serial and a
+ * hash are as easy to invent as to read. So a shop pairs each scanner computer once (Attendance → Thumb
+ * scanner), after which the bridge holds a secret and signs every reading it takes. The page carries the
+ * signature across but cannot make one, which is what turns "the page claims a finger was read" into "this
+ * shop's scanner read a finger, less than two minutes ago".
+ *
+ * Returns null when nothing signed can be had — no bridge, not paired, or the vendor's own service answered
+ * instead. The caller then falls back to the plain RD reading, which is recorded and shown as unverified.
+ */
+export interface SignedCapture { serial: string; model: string; quality: number; hash: string; connectorId: string; ts: number; sig: string }
+
+export async function bridgeCapture(timeoutSec = 20): Promise<SignedCapture | null> {
+  try {
+    const r = await mantra<MantraCapture & { Hash?: string; ConnectorId?: string; Ts?: number; Sig?: string; SerialNo?: string; Model?: string }>(
+      'capture', { Quality: 55, TimeOut: timeoutSec, Sign: true }, (timeoutSec + 5) * 1000);
+    if (r.ErrorCode !== '0') {
+      if (/time ?out|-1140/i.test(`${r.ErrorCode} ${r.ErrorDescription ?? ''}`)) {
+        throw new Error('No finger was read. Place your finger flat on the scanner and hold it still.');
+      }
+      throw new Error(r.ErrorDescription || `The scanner reported error ${r.ErrorCode}.`);
+    }
+    if (!r.Hash || !r.ConnectorId || !r.Ts || !r.Sig) return null;
+    return {
+      serial: r.SerialNo || 'unknown', model: r.Model || 'Fingerprint scanner', quality: Number(r.Quality) || 0,
+      hash: r.Hash, connectorId: r.ConnectorId, ts: Number(r.Ts), sig: r.Sig,
+    };
+  } catch (e) {
+    // A real scanner complaint (no finger, dirty glass) is worth showing; "nothing answered" is not, because the
+    // caller has a second way to read the finger.
+    if (e instanceof Error && !/fetch|network|abort|timeout exceeded/i.test(e.message)) throw e;
+    return null;
+  }
+}
+
+/** Hands the bridge a pairing code so it can collect its signing secret. The secret never reaches this page. */
+export async function pairBridge(code: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    // Where the bridge should go to spend the code: this very Corpus360, so a shop on its own server works too.
+    const r = await mantra<{ ErrorCode?: string; ErrorDescription?: string; Paired?: boolean }>('pair', { Code: code, Base: PUBLIC_ORIGIN }, 20_000);
+    if (r.Paired || r.ErrorCode === '0') return { ok: true, message: 'This computer is paired. Its fingerprint readings now count as verified.' };
+    return { ok: false, message: r.ErrorDescription || 'The bridge could not pair with that code.' };
+  } catch {
+    return { ok: false, message: 'The Corpus360 Lite fingerprint service didn’t answer on this computer. Install it, then try again.' };
+  }
+}
+
+/** Is this computer already paired? Read from the bridge's own /info. */
+export async function bridgePaired(): Promise<boolean> {
+  try {
+    const r = await mantra<MantraInfo & { Paired?: boolean }>('info', undefined, 4000);
+    return !!r.Paired;
+  } catch { return false; }
 }
 
 /* ===================== Registering a finger, properly ===================== */

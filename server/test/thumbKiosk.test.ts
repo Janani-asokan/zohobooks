@@ -55,10 +55,13 @@ describe('thumb scanner kiosk', () => {
     await query("UPDATE attendance_marks SET at = at - interval '5 minutes' WHERE shop_id = $1 AND user_id = $2", [shopId, salesId]);
     const b = await kiosk(key).post('/punch', { scannerId: '7' });
     expect(b.body.kind).toBe('out');
-    const [m] = await query("SELECT method, kiosk_id, lat FROM attendance_marks WHERE shop_id = $1 AND user_id = $2 ORDER BY at LIMIT 1", [shopId, salesId]);
+    const [m] = await query("SELECT method, kiosk_id, lat, rd_verified FROM attendance_marks WHERE shop_id = $1 AND user_id = $2 ORDER BY at LIMIT 1", [shopId, salesId]);
     expect(m.method).toBe('thumb');
     expect(m.kiosk_id).toBeTruthy();
     expect(m.lat).toBeNull();
+    // The punch screen reads the finger on the server's side of the line, so its punches are proof without a
+    // signature: nothing a browser said is taken on trust here either.
+    expect(m.rd_verified).toBe(true);
   });
 
   /* The window is the owner's setting now, not a minute baked into the code. */
