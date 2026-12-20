@@ -61,6 +61,18 @@ describe('thumb scanner kiosk', () => {
     expect(m.lat).toBeNull();
   });
 
+  /* The window is the owner's setting now, not a minute baked into the code. */
+  it('uses the window the owner set, and lets every punch through when it is off', async () => {
+    await query("UPDATE attendance_marks SET at = at - interval '5 minutes' WHERE shop_id = $1 AND user_id = $2", [shopId, salesId]);
+    await query('UPDATE shops SET punch_debounce_seconds = 600 WHERE id = $1', [shopId]);
+    expect((await kiosk(key).post('/punch', { scannerId: '7' })).status).toBe(409); // 5 minutes is inside 10
+    await query('UPDATE shops SET punch_debounce_seconds = 0 WHERE id = $1', [shopId]);
+    const straight = await kiosk(key).post('/punch', { scannerId: '7' });
+    expect(straight.status, JSON.stringify(straight.body)).toBe(200);
+    expect((await kiosk(key).post('/punch', { scannerId: '7' })).status).toBe(200); // off means off
+    await query('UPDATE shops SET punch_debounce_seconds = 60 WHERE id = $1', [shopId]);
+  });
+
   it('enrols a finger on the kiosk with the owner’s one-time code', async () => {
     const owner = await login('owner@shop.com', 'owner123');
     const managerId = (await query("SELECT id FROM users WHERE email = 'manager@shop.com'"))[0].id;

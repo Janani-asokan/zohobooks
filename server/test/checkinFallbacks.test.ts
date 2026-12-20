@@ -23,6 +23,9 @@ beforeAll(async () => {
   shopId = (await query("SELECT shop_id FROM users WHERE email = 'owner@shop.com'"))[0].shop_id;
   await query("DELETE FROM shop_features WHERE shop_id = $1 AND feature_key = 'attendance'", [shopId]);
   await setLevel('manual');
+  // These tests punch in and out within the same second, so the duplicate-scan window is off here. It has its
+  // own tests in attendance.test.ts and thumbKiosk.test.ts.
+  await query('UPDATE shops SET punch_debounce_seconds = 0 WHERE id = $1', [shopId]);
 });
 
 describe('check-in when the device can’t do everything', () => {

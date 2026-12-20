@@ -24,6 +24,8 @@ interface Level { key: string; name: string; description: string; monthly: numbe
 interface ShopFeature {
   key: string; name: string; group: string; summary: string; includes: string[]; levels: Level[]; retired?: string | null;
   on: boolean; level: string | null; source: string | null; endsOn: string | null; cycle: Cycle; requested: { level: string; at: string } | null;
+  /** Whether this add-on carries on past endsOn, and whether this business is allowed to stop it. */
+  renews: boolean; canStopRenewal: boolean;
 }
 interface HistoryRow { id: string; feature: string; level: string; status: string; source: string; startsOn: string; endsOn: string | null; monthlyPrice: number | null; createdAt: string }
 
@@ -48,6 +50,12 @@ export default function Features() {
   const request = useMut((v: { key: string; level: string; note: string }) => api.post(`/shop/features/${v.key}/request`, { level: v.level, note: v.note }), [['features']],
     { success: 'Request sent. We will call you to confirm and turn it on.' });
   const withdraw = useMut((key: string) => api.del(`/shop/features/${key}/request`), [['features']], { success: 'Request withdrawn' });
+  /**
+   * Stop an add-on renewing, or put it back. It keeps working to the day it is paid to either way — this only
+   * decides whether we ask for the next period.
+   */
+  const renewal = useMut((v: { key: string; renews: boolean }) => api.put(`/shop/features/${v.key}/renewal`, { renews: v.renews }),
+    [['features']], { success: (_o, v) => (v.renews ? 'It will renew' : 'It will not be renewed. It stays on until the date you have paid to.') });
 
   useEffect(() => { refresh(); }, [refresh]); // pick up features the platform turned on since sign-in
   useEffect(() => {
@@ -163,6 +171,16 @@ export default function Features() {
                     <strong>{money(Math.min(...f.levels.map((l) => l.monthly)))}</strong><span className="small muted"> / month · {money(lvl.yearly)} / year</span>
                   </div>
                   {f.on && f.levels.length > 1 && <p className="small muted">Level: {lvl.name}</p>}
+                  {f.on && f.canStopRenewal && f.endsOn && (
+                    <p className="small feature-renewal">
+                      {f.renews
+                        ? <>Renews after {fmtDate(f.endsOn)}. <button type="button" className="linkish" disabled={renewal.isPending}
+                          onClick={() => renewal.mutate({ key: f.key, renews: false })}>Don’t renew</button></>
+                        : <><b>Ends {fmtDate(f.endsOn)}.</b> It keeps working until then and nothing you have entered is removed.{' '}
+                          <button type="button" className="linkish" disabled={renewal.isPending}
+                            onClick={() => renewal.mutate({ key: f.key, renews: true })}>Keep it</button></>}
+                    </p>
+                  )}
                   <CardAction f={f} pay={q.data?.onlinePayments ?? false} busy={withdraw.isPending}
                     onBuy={(level) => setBuy({ f, level, years: 1, cycle: 'yearly' })} onAsk={(level) => setAsk({ f, level, note: '' })}
                     onWithdraw={() => withdraw.mutate(f.key)} />

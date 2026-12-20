@@ -14,7 +14,7 @@ import { randomToken, sha256 } from '../../auth';
 import { randomInt, randomUUID } from 'node:crypto';
 import { newEnrolCode } from '../kiosk';
 import { biometricKeyMalformed, biometricKeyReady, sealTemplate } from '../../services/biometric';
-import { punchTime, lateNote } from '../../services/punchTime';
+import { punchTime, lateNote, debounceSeconds } from '../../services/punchTime';
 
 /*
  * Staff attendance (add-on). Each person checks in and out from their own phone or laptop. What a check-in must
@@ -76,6 +76,8 @@ attendanceRouter.get('/attendance/me', T(async (db, req, c) => {
   const b = await homeBranch(db, c.shopId, c.id);
   return {
     level: lvl, needs: needs(lvl), canManage: canManage(c), day: today(),
+    /** Duplicate-scan protection, in seconds: a second punch inside this window is the same touch. */
+    debounceSeconds: await debounceSeconds(db, c.shopId),
     /** Whether this person has a finger registered: where the finger is required, they cannot punch without one. */
     enrolled: await hasThumb(db, c.shopId, c.id),
     // Said out loud so a manager who cannot see the register and the team board is told why, and in which
@@ -101,7 +103,12 @@ const selfieBytes = (s: string) => {
 
 attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000), T(async (db, req, c) => {
   const b = parse(z.object({
-    kind: z.enum(['in', 'out']),
+    /**
+     * Left out, the server works it out from the person's last punch of that day — which is what the brief
+     * asked for, and what the scanner screens do: nobody should have to tell the machine whether they are
+     * arriving or leaving. Sent, it still has to agree with where the day stands.
+     */
+    kind: z.enum(['in', 'out']).optional(),
     lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(), accuracy: z.number().min(0).max(100000).default(0),
     /** The device couldn't give a location (switched off, refused, no signal); the reason is kept on the mark. */
     noLocation: z.string().trim().max(120).optional(),
@@ -130,9 +137,11 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
   // A held punch belongs to the day it was made on, and follows whatever that day's punches were before it, so a
   // queue that arrives out of order still reads in the right order.
   const marks = (await myMarks(db, c, day)).filter((m) => new Date(m.at).getTime() <= when.at.getTime());
-  const state = marks.length && marks[marks.length - 1]!.kind === 'in' ? 'in' : 'out';
-  if (b.kind === 'in' && state === 'in') throw conflict('You are already checked in. Check out first.');
-  if (b.kind === 'out' && state === 'out') throw conflict('You haven’t checked in today.');
+  const last = marks[marks.length - 1];
+  const state = last && last.kind === 'in' ? 'in' : 'out';
+  const kind: 'in' | 'out' = b.kind ?? (state === 'in' ? 'out' : 'in');
+  if (kind === 'in' && state === 'in') throw conflict('You are already checked in. Check out first.');
+  if (kind === 'out' && state === 'out') throw conflict('You haven’t checked in today.');
   const selfie = b.selfie ? selfieBytes(b.selfie) : null;
   if (need.selfie && !selfie) throw badRequest('Take a selfie to check in.');
   // The owner has turned the fingerprint on for this business, so a punch from a browser has to carry a finger
@@ -145,6 +154,12 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
       ? 'This business needs a fingerprint to check in. Place your finger on the shop’s scanner.'
       : 'This business needs a fingerprint to check in, and you haven’t registered one yet. Open “My fingerprint” to register, or ask the owner to mark you by hand.',
     'fingerprint_required');
+  }
+  // The same touch, read again: a finger left on the glass, or a second tap because the page looked slow.
+  // Refused as a repeat rather than saved as the opposite punch, which is what made a check-in a check-out.
+  const gap = await debounceSeconds(db, c.shopId);
+  if (last && gap > 0 && when.at.getTime() - new Date(last.at).getTime() < gap * 1000) {
+    throw new HttpError(409, `You are already punched ${last.kind === 'in' ? 'in' : 'out'}. Wait a moment before punching again.`, 'punch_too_soon');
   }
   if (b.lat === undefined || b.lng === undefined) {
     // A shop on the fingerprint reader has already proved who it is; a missing location is noted, not refused.
@@ -173,10 +188,10 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
   }
   const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, at, lat, lng, accuracy_m, distance_m, outside, selfie, method, device_id, note, rd_serial, rd_hash, client_ref, late_sync, sent_at)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20, CASE WHEN $20 THEN now() END) RETURNING id`,
-  [c.shopId, c.id, c.name, br?.id ?? null, b.kind, day, when.at, b.lat ?? null, b.lng ?? null, b.accuracy, distance, outside, selfie, method, deviceId, note,
+  [c.shopId, c.id, c.name, br?.id ?? null, kind, day, when.at, b.lat ?? null, b.lng ?? null, b.accuracy, distance, outside, selfie, method, deviceId, note,
     b.rd?.serial ?? null, b.rd?.hash ?? null, b.clientRef ?? null, when.late]);
-  await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind: b.kind, method, outside, scanner: b.rd?.serial ?? '', late: when.late });
-  afterCommit(() => notifyPunch(c.shopId, { staff: c.name, kind: b.kind, at: when.at, location: br?.name ?? undefined }, row!.id));
+  await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind, method, outside, scanner: b.rd?.serial ?? '', late: when.late });
+  afterCommit(() => notifyPunch(c.shopId, { staff: c.name, kind, at: when.at, location: br?.name ?? undefined }, row!.id));
   return markOut((await one(db, `${MARK_SQL} WHERE m.id = $1`, [row!.id]))!);
 }));
 
@@ -309,6 +324,15 @@ attendanceRouter.put('/attendance/method', T(async (db, req, c) => {
   await db.query('UPDATE shops SET attendance_method = $2 WHERE id = $1', [c.shopId, b.method]);
   await audit(db, req, c.shopId, 'update', 'attendance_method', c.shopId, { method: b.method });
   return { level: b.method, needs: needs(b.method) };
+}));
+
+/** Duplicate-scan protection, in seconds. 0 turns it off. */
+attendanceRouter.put('/attendance/debounce', T(async (db, req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
+  const b = parse(z.object({ seconds: z.number().int().min(0).max(600) }), req.body);
+  await db.query('UPDATE shops SET punch_debounce_seconds = $2 WHERE id = $1', [c.shopId, b.seconds]);
+  await audit(db, req, c.shopId, 'update', 'punch_debounce', c.shopId, { seconds: b.seconds });
+  return { seconds: b.seconds };
 }));
 
 /* ---------- Thumb scanner kiosks ---------- */

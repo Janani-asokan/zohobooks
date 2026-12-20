@@ -14,6 +14,7 @@
  * not the day it arrived.
  */
 import { badRequest } from '../http';
+import { one, type Db } from '../db';
 
 /** Clock drift we accept on a device that is a little fast. */
 export const PUNCH_FUTURE_MS = 2 * 60_000;
@@ -53,3 +54,15 @@ export function lateNote(p: PunchTime): string {
   const ago = h >= 24 ? `${Math.floor(h / 24)} day(s) later` : h >= 1 ? `${h} hour(s) later` : `${p.delayMin} minute(s) later`;
   return `Sent from the device ${ago} (no internet at the time)`;
 }
+
+/**
+ * Duplicate-scan protection: how long after a punch the same person's next one is the same touch rather than a
+ * new one. A finger resting on the glass reads several times a second, and a person who thinks the page has not
+ * responded taps again — neither should become a check-out. The owner sets it in Shifts & setup; 0 turns it off
+ * for a shop that genuinely punches twice in a row.
+ */
+export const debounceSeconds = async (db: Db, shopId: string) => {
+  const r = await one(db, 'SELECT punch_debounce_seconds FROM shops WHERE id = $1', [shopId]);
+  const n = Number(r?.punch_debounce_seconds ?? 60);
+  return Number.isFinite(n) ? Math.min(600, Math.max(0, Math.round(n))) : 60;
+};

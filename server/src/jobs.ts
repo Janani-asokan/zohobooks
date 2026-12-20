@@ -99,7 +99,7 @@ export async function runLicenseReminders() {
   const rows = await query(
     `SELECT s.id, s.name, s.license_end, u.email, u.name AS owner, s.license_end - current_date AS days
        FROM shops s JOIN users u ON u.shop_id = s.id AND u.role = 'Owner'
-      WHERE s.active AND s.billing_cycle <> 'monthly' AND s.license_end - current_date IN (15, 7, 1)
+      WHERE s.active AND s.renews AND s.billing_cycle <> 'monthly' AND s.license_end - current_date IN (15, 7, 1)
         AND (s.last_expiry_reminder IS NULL OR s.last_expiry_reminder < current_date)`,
   );
   for (const r of rows) {
@@ -126,15 +126,17 @@ export async function runMonthlyRenewalNotices() {
   // Every shop with something monthly falling due: the licence, an add-on, or both. One email covers the lot,
   // because three separate emails about the same 1st of the month is how people stop reading them.
   const rows = await query(
-    `SELECT s.id, s.name, to_char(s.license_end, 'YYYY-MM-DD') AS license_end, s.billing_cycle, u.email, u.name AS owner,
+    `SELECT s.id, s.name, to_char(s.license_end, 'YYYY-MM-DD') AS license_end, s.billing_cycle, s.renews, u.email, u.name AS owner,
             s.license_end - current_date AS days
        FROM shops s JOIN users u ON u.shop_id = s.id AND u.role = 'Owner'
       WHERE s.active AND s.plan_id <> 'trial'
         AND (s.last_expiry_reminder IS NULL OR s.last_expiry_reminder < current_date)
         AND (
-          (s.billing_cycle = 'monthly' AND s.license_end - current_date <= 3)
+          -- Anything the business has told us not to renew is left out: we stop asking, and it runs to the
+          -- date it was paid to.
+          (s.billing_cycle = 'monthly' AND s.renews AND s.license_end - current_date <= 3)
           OR EXISTS (SELECT 1 FROM shop_features f WHERE f.shop_id = s.id AND f.status = 'active'
-                       AND f.cycle = 'monthly' AND f.source = 'paid'
+                       AND f.cycle = 'monthly' AND f.source = 'paid' AND f.renews
                        AND f.ends_on IS NOT NULL AND f.ends_on - current_date <= 3)
         )`,
   );
@@ -142,12 +144,12 @@ export async function runMonthlyRenewalNotices() {
   for (const r of rows) {
     const addons = await query(
       `SELECT f.feature_key, to_char(f.ends_on, 'YYYY-MM-DD') AS ends_on FROM shop_features f
-        WHERE f.shop_id = $1 AND f.status = 'active' AND f.cycle = 'monthly' AND f.source = 'paid'
+        WHERE f.shop_id = $1 AND f.status = 'active' AND f.cycle = 'monthly' AND f.source = 'paid' AND f.renews
           AND f.ends_on IS NOT NULL AND f.ends_on - current_date <= 3
         ORDER BY f.ends_on, f.feature_key`,
       [r.id],
     );
-    const licenceDue = r.billing_cycle === 'monthly' && Number(r.days) <= 3;
+    const licenceDue = r.billing_cycle === 'monthly' && r.renews !== false && Number(r.days) <= 3;
     const lines: string[] = [];
     if (licenceDue) {
       const next = nextDay(String(r.license_end));

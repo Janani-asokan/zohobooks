@@ -316,4 +316,49 @@ describe('an add-on bought by the month', () => {
     const r = await owner.get('/api/shop/features/lending/quote?level=standard&cycle=monthly');
     expect(r.status).toBe(400);
   });
+
+  /*
+   * Removing an add-on, as the brief puts it: stop charging for it from the next period, keep it working to the
+   * end of the period already paid for, keep the purchase history.
+   */
+  describe('stopping an add-on’s renewal', () => {
+    it('keeps it on to the day it was paid to, and leaves the history alone', async () => {
+      const before = await liveLevel('tally');
+      const rows = (await query("SELECT count(*)::int AS n FROM shop_features WHERE shop_id = $1 AND feature_key = 'tally'", [shopId]))[0].n;
+
+      const off = await owner.put('/api/shop/features/tally/renewal').send({ renews: false });
+      expect(off.status, JSON.stringify(off.body)).toBe(200);
+      expect(off.body.renews).toBe(false);
+
+      // Still on, still ending on the same day, and no row was removed.
+      const after = await liveLevel('tally');
+      expect(after.ends_on).toEqual(before.ends_on);
+      expect((await query("SELECT count(*)::int AS n FROM shop_features WHERE shop_id = $1 AND feature_key = 'tally'", [shopId]))[0].n).toBe(rows);
+
+      // The card says so.
+      const card = (await owner.get('/api/shop/features')).body.features.find((f: { key: string }) => f.key === 'tally');
+      expect(card.on).toBe(true);
+      expect(card.renews).toBe(false);
+      expect(card.canStopRenewal).toBe(true);
+    });
+
+    it('is left out of the renewal notice', async () => {
+      await query("UPDATE shop_features SET ends_on = current_date WHERE shop_id = $1 AND feature_key = 'tally' AND status = 'active'", [shopId]);
+      await query("UPDATE shops SET last_expiry_reminder = NULL, billing_cycle = 'yearly' WHERE id = $1", [shopId]);
+      const { runMonthlyRenewalNotices } = await import('../src/jobs');
+      expect(await runMonthlyRenewalNotices()).toBe(0);
+    });
+
+    it('can be turned back on, and is back in the notice', async () => {
+      expect((await owner.put('/api/shop/features/tally/renewal').send({ renews: true })).body.renews).toBe(true);
+      await query('UPDATE shops SET last_expiry_reminder = NULL WHERE id = $1', [shopId]);
+      const { runMonthlyRenewalNotices } = await import('../src/jobs');
+      expect(await runMonthlyRenewalNotices()).toBeGreaterThan(0);
+    });
+
+    it('will not stop something that was never paid for', async () => {
+      const r = await owner.put('/api/shop/features/lending/renewal').send({ renews: false });
+      expect(r.status).toBe(400);
+    });
+  });
 });

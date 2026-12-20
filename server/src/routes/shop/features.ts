@@ -13,7 +13,7 @@ import { emailLicenseInvoice } from '../../services/licenseInvoice';
 import { settlePaidOrder } from '../../services/settle';
 import { one, tx } from '../../db';
 import { notFound } from '../../http';
-import { cancelRequest, loadEntitlements, priceList, requestFeature, shopFeatureHistory } from '../../services/features';
+import { cancelRequest, loadEntitlements, priceList, requestFeature, setFeatureRenewal, shopFeatureHistory } from '../../services/features';
 import { T } from './ctx';
 import { quoteAddonCycle } from '../../services/subscriptionCycle';
 
@@ -54,6 +54,13 @@ marketplaceRouter.get(
           endsOn: current?.endsOn ?? null,
           /** Monthly add-ons end with the calendar month and fall due alongside the subscription. */
           cycle: current?.cycle ?? 'yearly',
+          /**
+           * Whether this add-on is set to carry on past the date it is paid to. Turned off, it keeps working
+           * until endsOn and then stops; the money already paid is untouched and the history stays.
+           */
+          renews: current ? current.renews !== false : true,
+          /** Only a paid period can be stopped — a complimentary or trial one is ours to end, not theirs. */
+          canStopRenewal: !!current && current.source === 'paid',
           requested: request ? { level: request.level, at: request.createdAt } : null,
         };
       }),
@@ -70,6 +77,21 @@ marketplaceRouter.post(
     const id = await requestFeature(c.shopId, req.params.key!, b.level, c.email, b.note);
     await audit(db, req, c.shopId, 'request_feature', 'feature', id, { feature: req.params.key, level: b.level });
     return { ok: true };
+  }),
+);
+
+/**
+ * Stop (or restart) an add-on's renewal. The brief's rule, exactly: stop charging for it from the next period,
+ * keep it working to the end of the period already paid for, and keep the purchase history.
+ */
+marketplaceRouter.put(
+  '/features/:key/renewal',
+  perm('admin'),
+  T(async (db, req, c) => {
+    const b = parse(z.object({ renews: z.boolean() }), req.body);
+    const out = await setFeatureRenewal(c.shopId, req.params.key!, b.renews);
+    await audit(db, req, c.shopId, 'update', 'feature_renewal', c.shopId, { feature: req.params.key, renews: b.renews });
+    return out;
   }),
 );
 

@@ -14,7 +14,7 @@ import { badRequest, conflict, h, HttpError, notFound, parse } from '../http';
 import { notifyPunch } from '../services/punchSms';
 import { istDate } from '../../../shared/support';
 import { openTemplate, sealTemplate } from '../services/biometric';
-import { punchTime, lateNote } from '../services/punchTime';
+import { punchTime, lateNote, debounceSeconds } from '../services/punchTime';
 
 export const kioskRouter = Router();
 
@@ -110,8 +110,12 @@ kioskRouter.post('/punch', rateLimit('kiosk-punch', 120, 60_000), h(async (req, 
     // sent in order still reads in order.
     const day = istDate(when.at);
     const last = await one(db, 'SELECT kind, at FROM attendance_marks WHERE shop_id = $1 AND user_id = $2 AND day = $3 AND at <= $4 ORDER BY at DESC LIMIT 1', [k.shop_id, t.user_id, day, when.at]);
-    // A second touch within a minute is the same punch, not a check-out.
-    if (last && when.at.getTime() - new Date(last.at).getTime() < 60_000) throw conflict(`${t.name}, you’re already punched ${last.kind === 'in' ? 'in' : 'out'}.`);
+    // A second touch inside the shop's own window is the same punch, not a check-out. A finger left on the
+    // glass reads several times a second, so without this the first person to linger punches straight out again.
+    const gap = await debounceSeconds(db, k.shop_id);
+    if (last && gap > 0 && when.at.getTime() - new Date(last.at).getTime() < gap * 1000) {
+      throw conflict(`${t.name}, you’re already punched ${last.kind === 'in' ? 'in' : 'out'}.`);
+    }
     const kind: 'in' | 'out' = last?.kind === 'in' ? 'out' : 'in';
     const note = [`Thumb scanner: ${k.label}`, lateNote(when)].filter(Boolean).join(' · ');
     const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, at, method, kiosk_id, note, client_ref, late_sync, sent_at)

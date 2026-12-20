@@ -451,6 +451,12 @@ billingRouter.get(
       billingPolicy: await billingPolicy(),
       licenseStart: shop.license_start,
       licenseEnd: shop.license_end,
+      /**
+       * Whether this subscription is set to carry on. Turned off, access runs to licenseEnd exactly as paid
+       * and no renewal notice is sent after it; nothing is switched off early and nothing is deleted.
+       */
+      renews: shop.renews !== false,
+      renewalStoppedAt: shop.renewal_stopped_at ?? null,
       onlinePayments: cashfreeEnabled(),
       // Our prices exclude GST, so the screen has to show the tax before asking anyone to pay it.
       gstRate: LICENSE_GST_RATE,
@@ -470,6 +476,26 @@ billingRouter.get(
         cycle: p.cycle === 'monthly' ? 'monthly' : 'yearly', periodStart: p.period_start ?? null, periodEnd: p.period_end ?? null,
       })),
     };
+  }),
+);
+
+/**
+ * "Don't renew this." Renewal here is a reminder and a checkout, never a charge we can make on our own, so
+ * stopping it means we stop asking — the business keeps everything it has paid for until the day it paid to.
+ * Resuming puts the reminders back. Neither touches the licence, the data or the history.
+ */
+billingRouter.put(
+  '/renewal',
+  perm('admin'),
+  T(async (db, req, c) => {
+    const b = parse(z.object({ renews: z.boolean() }), req.body);
+    // Read it back inside the same transaction, or we would be reporting the row as it was before the update.
+    const { rows } = await db.query(
+      `UPDATE shops SET renews = $2, renewal_stopped_at = CASE WHEN $2 THEN NULL ELSE now() END
+        WHERE id = $1 RETURNING renews, renewal_stopped_at, license_end`, [c.shopId, b.renews]);
+    await audit(db, req, c.shopId, 'update', 'subscription_renewal', c.shopId, { renews: b.renews });
+    const shop = rows[0];
+    return { renews: shop.renews !== false, renewalStoppedAt: shop.renewal_stopped_at ?? null, licenseEnd: shop.license_end };
   }),
 );
 

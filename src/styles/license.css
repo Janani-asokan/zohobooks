@@ -103,3 +103,14 @@
 .lic-compare small { display: block; font-size: 11px; letter-spacing: .5px; text-transform: uppercase; color: var(--ink-500); margin-bottom: 2px; }
 .lic-compare strong { font-size: 15px; color: var(--ink-900); }
 .lic-compare .muted { font-weight: 400; font-size: 12px; }
+
+/* "Renewing" / "Not renewing", under the licence card. */
+.lic-renewal { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; margin-top: var(--sp-3); }
+.lic-renewal b { display: block; font-size: 14px; }
+.lic-renewal small { display: block; max-width: 70ch; color: var(--muted); line-height: 1.5; }
+
+/* "Renews after …" / "Ends …" on an add-on card. */
+.feature-renewal { margin: 6px 0 0; color: var(--muted); line-height: 1.5; }
+.feature-renewal b { color: var(--text); }
+.linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--brand-700); text-decoration: underline; cursor: pointer; }
+.linkish:disabled { opacity: .6; cursor: default; }

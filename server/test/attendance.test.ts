@@ -11,12 +11,15 @@ let shopId = '';
 const setLevel = async (level: string) => {
   await query('UPDATE shops SET attendance_method = $2 WHERE id = $1', [shopId, level]);
 };
+/** Duplicate-scan protection, off by default here: these tests punch in and out within the same second. */
+const setGap = (s: number) => query('UPDATE shops SET punch_debounce_seconds = $2 WHERE id = $1', [shopId, s]);
 
 beforeAll(async () => {
   await freshDb();
   shopId = (await query("SELECT shop_id FROM users WHERE email = 'owner@shop.com'"))[0].shop_id;
   await query("DELETE FROM shop_features WHERE shop_id = $1 AND feature_key = 'attendance'", [shopId]);
   await setLevel('manual');
+  await setGap(0);
 });
 
 describe('what a check-in has to prove', () => {
@@ -238,5 +241,59 @@ describe('letting everyone in a business run attendance', () => {
     expect((await owner.put('/api/shop/attendance/all-staff').send({ on: false })).status).toBe(200);
     const after = await login('sales@shop.com', 'sales123');
     expect((await after.get('/api/shop/attendance/me')).body.canManage).toBe(false);
+  });
+});
+
+/*
+ * Duplicate-scan protection. The brief is specific: catch the repeat touch, but never get in the way of a
+ * person who genuinely goes in and out several times a day.
+ */
+describe('a repeat punch', () => {
+  beforeAll(async () => { await setLevel('manual'); });
+
+  it('is refused inside the window, and the window is the shop’s own setting', async () => {
+    const w = await login('warehouse@shop.com', 'warehouse123');
+    await query("DELETE FROM attendance_marks WHERE shop_id = $1 AND user_id = (SELECT id FROM users WHERE email = 'warehouse@shop.com')", [shopId]);
+    await setGap(60);
+    expect((await w.post('/api/shop/attendance/mark').send({ kind: 'in', lat: SHOP.lat, lng: SHOP.lng })).status).toBe(200);
+    const again = await w.post('/api/shop/attendance/mark').send({ kind: 'out', lat: SHOP.lat, lng: SHOP.lng });
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+    expect(again.body.code).toBe('punch_too_soon');
+    // Still exactly one mark: the second touch created nothing.
+    const n = await query("SELECT count(*)::int AS n FROM attendance_marks WHERE shop_id = $1 AND user_id = (SELECT id FROM users WHERE email = 'warehouse@shop.com')", [shopId]);
+    expect(n[0].n).toBe(1);
+  });
+
+  it('lets several real punches through once the window has passed', async () => {
+    const w = await login('warehouse@shop.com', 'warehouse123');
+    await setGap(0); // the owner has turned it off
+    for (const kind of ['out', 'in', 'out'] as const) {
+      const r = await w.post('/api/shop/attendance/mark').send({ kind, lat: SHOP.lat, lng: SHOP.lng });
+      expect(r.status, `${kind}: ${JSON.stringify(r.body)}`).toBe(200);
+    }
+    const marks = (await w.get('/api/shop/attendance/me')).body.marks;
+    expect(marks.map((m: { kind: string }) => m.kind)).toEqual(['in', 'out', 'in', 'out']);
+    await setGap(0);
+  });
+
+  it('works out in or out by itself when the punch does not say', async () => {
+    const w = await login('warehouse@shop.com', 'warehouse123');
+    await setGap(0);
+    const r = await w.post('/api/shop/attendance/mark').send({ lat: SHOP.lat, lng: SHOP.lng });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.kind).toBe('in'); // the day ended checked out, so the next punch is a check-in
+    const back = await w.post('/api/shop/attendance/mark').send({ lat: SHOP.lat, lng: SHOP.lng });
+    expect(back.body.kind).toBe('out');
+    await setGap(0);
+  });
+
+  it('is the owner’s setting to change, and nobody else’s', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    expect((await owner.put('/api/shop/attendance/debounce').send({ seconds: 120 })).status).toBe(200);
+    expect((await query('SELECT punch_debounce_seconds FROM shops WHERE id = $1', [shopId]))[0].punch_debounce_seconds).toBe(120);
+    expect((await owner.put('/api/shop/attendance/debounce').send({ seconds: 9999 })).status).toBe(400);
+    const sales = await login('sales@shop.com', 'sales123');
+    expect((await sales.put('/api/shop/attendance/debounce').send({ seconds: 30 })).status).toBe(403);
+    await setGap(0);
   });
 });

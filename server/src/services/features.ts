@@ -90,7 +90,26 @@ export async function shopFeatureHistory(shopId: string) {
     startsOn: r.starts_on, endsOn: r.ends_on, monthlyPrice: r.monthly_price == null ? null : Number(r.monthly_price),
     note: r.note, requestedBy: r.requested_by, decidedBy: r.decided_by, createdAt: r.created_at,
     cycle: r.cycle === 'monthly' ? 'monthly' : 'yearly',
+    renews: r.renews !== false,
   }));
+}
+
+/**
+ * "Don't renew this add-on." It keeps running to the day it was paid to, then stops being offered for renewal
+ * and simply ends. Nothing is switched off early, no money already paid is affected, and the row stays where it
+ * is so the purchase history is intact. Setting it back to true puts the renewal notice back.
+ */
+export async function setFeatureRenewal(shopId: string, feature: string, renews: boolean) {
+  const f = FEATURES.find((x) => x.key === feature);
+  if (!f) throw badRequest('Unknown add-on');
+  const r = await query(
+    `UPDATE shop_features SET renews = $3, renewal_stopped_at = CASE WHEN $3 THEN NULL ELSE now() END, updated_at = now()
+      WHERE shop_id = $1 AND feature_key = $2 AND ${ACTIVE} AND source = 'paid'
+      RETURNING to_char(ends_on, 'YYYY-MM-DD') AS ends_on, cycle`,
+    [shopId, feature, renews],
+  );
+  if (!r.length) throw badRequest(`${f.name} is not on a paid period you can stop.`);
+  return { feature, renews, endsOn: (r[0].ends_on as string) ?? null, cycle: r[0].cycle === 'monthly' ? 'monthly' : 'yearly' };
 }
 
 /** Owner asks for a feature (or another level). One open request per feature. */

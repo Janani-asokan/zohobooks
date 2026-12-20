@@ -350,4 +350,54 @@ describe('paying by the month', () => {
     expect(await runMonthlyRenewalNotices()).toBe(0);
     expect(await runLicenseReminders()).toBeGreaterThan(0);
   });
+
+  /*
+   * "Don't renew this." The brief's cancellation rule: no further renewal is started after the paid-through
+   * date, nothing is switched off early, and no customer data goes anywhere.
+   */
+  describe('stopping the renewal', () => {
+    it('keeps the licence to the day it was paid to and stops the notices', async () => {
+      await query("UPDATE shops SET billing_cycle = 'monthly', plan_id = 'standard', license_end = current_date, last_expiry_reminder = NULL, renews = true WHERE id = $1", [shopId]);
+      const before = (await query('SELECT license_end, plan_id FROM shops WHERE id = $1', [shopId]))[0];
+
+      const off = await owner.put('/api/billing/renewal').send({ renews: false });
+      expect(off.status, JSON.stringify(off.body)).toBe(200);
+      expect(off.body.renews).toBe(false);
+      expect(off.body.renewalStoppedAt).toBeTruthy();
+
+      // Nothing was cut short and nothing was deleted: same end date, same plan.
+      const after = (await query('SELECT license_end, plan_id FROM shops WHERE id = $1', [shopId]))[0];
+      expect(after.license_end).toEqual(before.license_end);
+      expect(after.plan_id).toEqual(before.plan_id);
+
+      // And we stop asking.
+      const { runMonthlyRenewalNotices } = await import('../src/jobs');
+      expect(await runMonthlyRenewalNotices()).toBe(0);
+    });
+
+    it('says so on the billing screen, and can be turned back on', async () => {
+      expect((await owner.get('/api/billing')).body.renews).toBe(false);
+      expect((await owner.put('/api/billing/renewal').send({ renews: true })).body.renews).toBe(true);
+      const r = await owner.get('/api/billing');
+      expect(r.body.renews).toBe(true);
+      expect(r.body.renewalStoppedAt).toBeNull();
+    });
+
+    it('is put back by paying for another period, which is the plainest way of saying carry on', async () => {
+      await query("UPDATE shops SET renews = false, renewal_stopped_at = now() WHERE id = $1", [shopId]);
+      const { applyPaidPeriod } = await import('../src/services/subscriptionCycle');
+      const { withTenant } = await import('../src/db');
+      await withTenant(shopId, (db) => applyPaidPeriod(db, shopId, 'standard', { cycle: 'yearly', periodEnd: null, years: 1 }));
+      const r = (await query('SELECT renews, renewal_stopped_at FROM shops WHERE id = $1', [shopId]))[0];
+      expect(r.renews).toBe(true);
+      expect(r.renewal_stopped_at).toBeNull();
+    });
+
+    it('leaves a yearly shop that has stopped out of the yearly reminders too', async () => {
+      await query("UPDATE shops SET billing_cycle = 'yearly', license_end = current_date + 7, last_expiry_reminder = NULL, renews = false WHERE id = $1", [shopId]);
+      const { runLicenseReminders } = await import('../src/jobs');
+      expect(await runLicenseReminders()).toBe(0);
+      await query('UPDATE shops SET renews = true WHERE id = $1', [shopId]);
+    });
+  });
 });

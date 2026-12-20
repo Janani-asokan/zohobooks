@@ -6,6 +6,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CreditCard, ShieldCheck, Loader2, AlertTriangle, CheckCircle2, Phone, Download, Puzzle } from 'lucide-react';
 import { api, ApiError, download } from '@/api/client';
+import { useMut } from '@/api/hooks';
 import { useAuth, useShopUser } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { Badge, PageHeader } from '@/components/ui';
@@ -21,6 +22,8 @@ type Cycle = 'yearly' | 'monthly';
 interface Compare { perMonth: number; perYear: number; annualEffectiveMonthly: number; monthlyTwelve: number; annualSaving: number; monthlyUpliftPct: number }
 interface BillingInfo {
   planId: string; planName: string; licenseStart: string; licenseEnd: string; onlinePayments: boolean;
+  /** Whether this subscription is set to carry on past the date it is paid to. */
+  renews: boolean; renewalStoppedAt: string | null;
   gstRate: number; placeOfSupply: string;
   billingCycle: Cycle;
   billingPolicy: { firstPeriod: 'prorated' | 'full'; graceDays: number };
@@ -162,6 +165,7 @@ export default function Billing() {
         </div>
         <div className="divider" />
         <LicenseIncludes l={licenseOf(me)} />
+        {data && <RenewalSwitch info={data} />}
       </section>
       {sales}
       <div>
@@ -255,6 +259,37 @@ export default function Billing() {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+
+/**
+ * "Carry on" or "stop after this period".
+ *
+ * Nothing here cancels anything today. We hold no standing authority to take money — every renewal is a notice
+ * and a checkout the business chooses to complete — so stopping simply means we stop asking. The licence runs
+ * to the day it was paid to either way, and no data is touched. Said plainly, because "cancel subscription"
+ * normally means "cut me off now" and here it does not.
+ */
+function RenewalSwitch({ info }: { info: BillingInfo }) {
+  const set = useMut((renews: boolean) => api.put('/billing/renewal', { renews }), [['billing'], ['me']],
+    { success: 'Saved' });
+  const on = info.renews;
+  return (
+    <div className="lic-renewal">
+      <div>
+        <b>{on ? 'Renewing' : 'Not renewing'}</b>
+        <small>
+          {on
+            ? `We’ll remind you before ${fmtDate(info.licenseEnd)} and you renew when you choose. Nothing is ever charged automatically — we hold no authority to take the money.`
+            : `Your subscription stays on until ${fmtDate(info.licenseEnd)} and then stops. Nothing is switched off before then, and nothing you have entered is deleted. You can turn renewal back on, or simply pay again, at any time.`}
+        </small>
+      </div>
+      <button type="button" className={`btn ${on ? 'btn-secondary' : 'btn-primary'}`} disabled={set.isPending}
+        onClick={() => set.mutate(!on)}>
+        {on ? 'Stop renewing' : 'Keep renewing'}
+      </button>
     </div>
   );
 }

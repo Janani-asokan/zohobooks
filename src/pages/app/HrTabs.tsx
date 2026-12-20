@@ -530,9 +530,21 @@ const METHODS: Array<{ key: 'manual' | 'thumb'; name: string; text: string }> = 
   { key: 'manual', name: 'Manual attendance allowed', text: 'Staff tap Check in on their own phone; where they were is recorded. No fingerprint is asked for. For staff who work away from the shop.' },
 ];
 
+/**
+ * Duplicate-scan protection. A finger resting on the reader reads several times a second, and a person who
+ * thinks the page has not responded taps again; without a window the second read checks them straight back
+ * out. 0 is offered for the rare shop that really does punch twice in a row.
+ */
+const DEBOUNCE: Array<{ s: number; name: string }> = [
+  { s: 0, name: 'Off' }, { s: 30, name: '30 seconds' }, { s: 60, name: '1 minute' },
+  { s: 120, name: '2 minutes' }, { s: 300, name: '5 minutes' },
+];
+
 function CheckinMethod() {
-  const me = useQuery({ queryKey: ['attendance', 'me'], queryFn: () => api.get<{ level: string }>('/shop/attendance/me') });
+  const me = useQuery({ queryKey: ['attendance', 'me'], queryFn: () => api.get<{ level: string; debounceSeconds: number }>('/shop/attendance/me') });
   const set = useMut((method: string) => api.put('/shop/attendance/method', { method }), [['attendance']], { success: 'Saved' });
+  const setGap = useMut((seconds: number) => api.put('/shop/attendance/debounce', { seconds }), [['attendance']], { success: 'Saved' });
+  const gap = me.data?.debounceSeconds ?? 60;
   const now = me.data?.level ?? 'manual';
   return (
     <section className="card">
@@ -544,6 +556,19 @@ function CheckinMethod() {
             <span><b>{m.name}</b><small>{m.text}</small></span>
           </label>
         ))}
+      </div>
+      <div className="card-body" style={{ borderTop: '1px solid var(--border)' }}>
+        <label className="field" style={{ maxWidth: 360 }}>
+          <span>Ignore a repeat punch within</span>
+          <select value={gap} disabled={setGap.isPending} onChange={(e) => setGap.mutate(Number(e.target.value))}>
+            {DEBOUNCE.map((d) => <option key={d.s} value={d.s}>{d.name}</option>)}
+          </select>
+        </label>
+        <p className="small muted" style={{ margin: '6px 0 0', maxWidth: '70ch' }}>
+          A second punch inside this window is treated as the same touch and refused, instead of checking the
+          person back out. Staff can still check in and out as many times as they like in a day — this only
+          catches a finger left on the reader or a double tap.
+        </p>
       </div>
     </section>
   );

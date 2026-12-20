@@ -747,3 +747,65 @@ scripts and `src/components/logoC.ts` are gone, so nothing can quietly put the o
 
 Not covered: the Android and Windows app binaries have not been rebuilt, so the new icons reach a phone or a
 desktop only at the next app build. The web app, which is what corpus360lite.com serves, carries them now.
+
+# 12. Duplicate punches, and stopping a renewal
+
+Three things the briefs asked for that were still missing after section 10. Found by reading the code against
+the brief line by line, not by guessing.
+
+## 12.1 Duplicate-scan protection was half there
+
+The kiosk had one minute hard-coded. The browser check-in had nothing at all: a finger resting on the reader,
+or a second tap because the page looked slow, checked the person straight back out. The brief asks for
+"configurable duplicate-scan protection and a sensible debounce interval" — configurable, and on every path.
+
+`shops.punch_debounce_seconds` (default 60, 0–600, 0 means off) is now read by both the browser punch and the
+kiosk punch, through one helper so they cannot drift apart. A repeat inside the window is refused with
+`punch_too_soon` and **creates no mark at all**; it is checked after the fingerprint and permission rules, so
+"you need a fingerprint" is never masked by "slow down". The owner sets it in Attendance → Shifts & setup:
+Off, 30 seconds, 1, 2 or 5 minutes.
+
+It does not limit how many times a person may punch in a day. Several check-ins and check-outs still work,
+and there is a test that walks in–out–in–out to prove it.
+
+## 12.2 A punch had to say whether it was in or out
+
+The brief: "Do not ask employees to manually select check-in or check-out when using fingerprint
+authentication." The kiosk already worked this out; `/attendance/mark` demanded a `kind`. It is now optional —
+left out, the server takes the person's last punch of that day and alternates. Sent, it still has to agree
+with where the day stands, so nothing that works today changes.
+
+## 12.3 Nothing could be told to stop renewing
+
+The brief's scenario 4 (customer cancels renewal) and the add-on rule ("stop including it in the next billing
+period, maintain access until the end of the already-paid period, preserve its purchase history") had no
+implementation at all. A shop could withdraw a *pending request*; there was no way to say "don't renew this"
+about something already paid for.
+
+`PUT /api/billing/renewal` and `PUT /api/shop/features/:key/renewal` now set `renews` on the shop and on the
+add-on. What that does, and just as importantly what it does not:
+
+- access runs to `license_end` (or the add-on's `ends_on`) **exactly as paid** — nothing stops early;
+- no renewal notice is sent after it, in either the yearly or the monthly job;
+- no row is deleted; the purchase history is untouched;
+- paying for another period turns renewal back on, because that is the plainest way of saying carry on;
+- only a **paid** add-on can be stopped — a complimentary or trial one is ours to end, not the shop's.
+
+The billing screen says "Renewing" or "Not renewing" in full sentences, because "cancel subscription" normally
+means "cut me off now" and here it does not. Each add-on card says "Renews after <date>" or "Ends <date>. It
+keeps working until then and nothing you have entered is removed."
+
+## 12.4 Verification
+
+| Check | Result |
+|---|---|
+| `server/test/attendance.test.ts` — window refused, window off, several punches, auto in/out, who may change it | 17/17 |
+| `server/test/thumbKiosk.test.ts` — the kiosk uses the shop's window, and off means off | 16/16 |
+| `server/test/subscriptionPlans.test.ts` — stop keeps the end date, stops the notice, resumes, paying resumes | 36/36 |
+| `server/test/addonCheckout.test.ts` — add-on keeps running to its date, row kept, left out of the notice | 26/26 |
+| Full suite | 932/932 |
+| `tsc -b`, server typecheck, production build | clean |
+| Real browser: billing switch, add-on lines, debounce picker | all three change and save; 0 page errors |
+
+Still outstanding, unchanged: the MFS100 V54 hardware acceptance test is **NOT VERIFIED** and needs the
+physical device. No mocked scan has been or will be reported as a hardware test.

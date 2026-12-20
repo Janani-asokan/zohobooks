@@ -88,18 +88,21 @@ export async function quoteCycle(
 }
 
 /** Puts a paid period onto the shop's licence. Monthly and yearly differ only in where the new end date comes from. */
+/* Paying for another period is also the plainest way of saying "yes, carry on", so it puts renewal back on. */
 export async function applyPaidPeriod(db: Db, shopId: string, planId: string, p: { cycle: BillingCycle; periodEnd: string | null; years: number }) {
   if (p.cycle === 'monthly') {
     if (!p.periodEnd) throw new Error('a monthly payment has no period to apply');
     // GREATEST so a replayed or late settlement can never shorten a licence.
     await db.query(
-      `UPDATE shops SET plan_id = $2, billing_cycle = 'monthly', license_end = GREATEST(license_end, $3::date), last_expiry_reminder = NULL WHERE id = $1`,
+      `UPDATE shops SET plan_id = $2, billing_cycle = 'monthly', license_end = GREATEST(license_end, $3::date),
+         last_expiry_reminder = NULL, renews = true, renewal_stopped_at = NULL WHERE id = $1`,
       [shopId, planId, p.periodEnd],
     );
     return;
   }
   await db.query(
-    `UPDATE shops SET plan_id = $2, billing_cycle = 'yearly', license_end = GREATEST(license_end, current_date) + ($3::int * 365), last_expiry_reminder = NULL WHERE id = $1`,
+    `UPDATE shops SET plan_id = $2, billing_cycle = 'yearly', license_end = GREATEST(license_end, current_date) + ($3::int * 365),
+       last_expiry_reminder = NULL, renews = true, renewal_stopped_at = NULL WHERE id = $1`,
     [shopId, planId, p.years],
   );
 }
@@ -127,7 +130,7 @@ export async function monthlyRenewalsDue(withinDays = 3): Promise<RenewalDue[]> 
   const today = businessToday();
   const rows = await query<{ id: string; plan_id: string; license_end: string }>(
     `SELECT id, plan_id, to_char(license_end, 'YYYY-MM-DD') AS license_end FROM shops
-       WHERE active AND billing_cycle = 'monthly' AND plan_id <> 'trial'
+       WHERE active AND billing_cycle = 'monthly' AND plan_id <> 'trial' AND renews
          AND license_end <= current_date + make_interval(days => $1)`,
     [withinDays],
   );
