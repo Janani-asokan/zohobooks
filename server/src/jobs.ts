@@ -11,6 +11,8 @@ import { getOrg } from './services/common';
 import { emailReminder } from './routes/shop/sales';
 import { todayISO } from './auth';
 import { runLicenseJob } from './services/licenses';
+import { lastDayOfMonth, monthlyGraceEnd, nextDay } from '../../shared/billing';
+import { billingPolicy } from './services/subscriptionCycle';
 
 const addPeriod = (iso: string, f: string) => {
   const d = new Date(iso + 'T00:00:00');
@@ -91,12 +93,13 @@ export async function runReminders() {
   return sent;
 }
 
-/** Emails shop owners 15, 7 and 1 day(s) before their license expires. */
+/** Emails shop owners 15, 7 and 1 day(s) before their license expires. Monthly shops are told separately. */
 export async function runLicenseReminders() {
   const rows = await query(
     `SELECT s.id, s.name, s.license_end, u.email, u.name AS owner, s.license_end - current_date AS days
        FROM shops s JOIN users u ON u.shop_id = s.id AND u.role = 'Owner'
-      WHERE s.active AND s.license_end - current_date IN (15, 7, 1) AND (s.last_expiry_reminder IS NULL OR s.last_expiry_reminder < current_date)`,
+      WHERE s.active AND s.billing_cycle <> 'monthly' AND s.license_end - current_date IN (15, 7, 1)
+        AND (s.last_expiry_reminder IS NULL OR s.last_expiry_reminder < current_date)`,
   );
   for (const r of rows) {
     await sendMail({
@@ -110,6 +113,42 @@ export async function runLicenseReminders() {
   return rows.length;
 }
 
+/**
+ * Tells monthly shops that their next month is due, three days before and again once it has fallen due.
+ *
+ * It sends a notice and a link to pay; it does not collect anything. This product's payment gateway is used for
+ * one-off hosted checkouts, with no mandate, autopay or subscription set up on it, so there is no standing
+ * authority to charge a saved card. Nothing here marks a licence renewed — only a settled payment does that.
+ */
+export async function runMonthlyRenewalNotices() {
+  const policy = await billingPolicy();
+  const rows = await query(
+    `SELECT s.id, s.name, to_char(s.license_end, 'YYYY-MM-DD') AS license_end, u.email, u.name AS owner,
+            s.license_end - current_date AS days
+       FROM shops s JOIN users u ON u.shop_id = s.id AND u.role = 'Owner'
+      WHERE s.active AND s.billing_cycle = 'monthly' AND s.plan_id <> 'trial'
+        AND s.license_end - current_date <= 3
+        AND (s.last_expiry_reminder IS NULL OR s.last_expiry_reminder < current_date)`,
+  );
+  for (const r of rows) {
+    const next = nextDay(String(r.license_end));
+    const period = `${next} to ${lastDayOfMonth(next)}`;
+    const over = Number(r.days) < 0;
+    const grace = monthlyGraceEnd(String(r.license_end), policy.graceDays);
+    await sendMail({
+      kind: 'licence_expiry', shopId: r.id,
+      to: r.email,
+      subject: over ? `Your Corpus360 Lite monthly payment is due` : `Your Corpus360 Lite month ends on ${r.license_end}`,
+      text: `Hi ${r.owner},\n\nThe monthly subscription for "${r.name}" is paid up to ${r.license_end}.`
+        + `\n\nThe next month runs ${period}. Pay for it at ${config.appUrl}/app/billing.`
+        + `\n\nThis is a reminder, not a charge: we do not hold any standing authority to take the money, so nothing`
+        + ` is collected until you pay.${over ? ` The licence keeps working until ${grace}.` : ''}`,
+    });
+    await query('UPDATE shops SET last_expiry_reminder = current_date WHERE id = $1', [r.id]);
+  }
+  return rows.length;
+}
+
 export function startJobs() {
   if (!config.jobs.enabled) return;
   const safe = (name: string, fn: () => Promise<unknown>) => () => fn().catch((e) => console.error(`[job:${name}]`, e));
@@ -117,6 +156,7 @@ export function startJobs() {
     safe('recurring', runRecurring)();
     safe('reminders', runReminders)();
     safe('license', runLicenseReminders)();
+    safe('monthly-renewals', runMonthlyRenewalNotices)();
     // Sales leads nobody has called within 2 hours: one reminder to the sales inbox.
     safe('lead-reminders', runLeadReminders)();
     // Warehouse licences: statuses, 90/60/30/7/0-day reminders, renewal invoices. Idempotent, so hourly is safe.

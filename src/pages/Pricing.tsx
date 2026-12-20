@@ -9,7 +9,8 @@ import { openHelpDesk } from '@/components/PublicHelp';
 import { LxFooter, LxHeader } from './LandingChrome';
 import '@/styles/landing-lx.css';
 
-type Plan = { id: string; name: string; pricePerYear: number; trialDays: number | null; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null };
+type Compare = { perMonth: number; perYear: number; annualEffectiveMonthly: number; monthlyTwelve: number; annualSaving: number; monthlyUpliftPct: number };
+type Plan = { id: string; name: string; pricePerYear: number; pricePerMonth: number; trialDays: number | null; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null; compare: Compare };
 type Addon = { key: string; name: string; summary: string; capacity: boolean; levels: Array<{ key: string; name: string; monthly: number | null }> };
 const inr = (n: number) => n.toLocaleString('en-IN');
 const CORE = ['GST invoices, credit notes and bill of supply', 'Counter billing (POS) with barcode scanner', 'Items, stock and low-stock alerts', 'Customers, payments and dues', 'GSTR-1, GSTR-3B, P&L and balance sheet', 'WhatsApp sharing with UPI QR', 'Works offline; Android and Windows apps'];
@@ -55,12 +56,25 @@ export default function Pricing() {
                 </div>
               )}
               {paid.map((p) => {
-                const monthly = Math.round(p.pricePerYear / 12);
+                // The real monthly rate from the price list, not a yearly price cut into twelve: paying month by
+                // month costs a little more, and the card says both numbers rather than only the flattering one.
+                const canMonthly = p.pricePerMonth > 0;
                 return (
                   <div key={p.id} className={`lx-plan ${p.id === popular ? 'pop' : ''}`}>
                     {p.id === popular && <span className="lx-pop">Most popular</span>}
                     <h3><Crown size={18} /> {p.name}</h3><p className="lx-plan-sub">{p.id === popular ? 'For a growing shop.' : 'For bigger businesses and chains.'}</p>
-                    <div className="lx-price">{yearly ? <><b>₹{inr(p.pricePerYear)}</b><span>/year + GST</span></> : <><b>₹{inr(monthly)}</b><span>/month, billed yearly + GST</span></>}</div>
+                    <div className="lx-price">
+                      {yearly || !canMonthly
+                        ? <><b>₹{inr(p.pricePerYear)}</b><span>/year + GST</span></>
+                        : <><b>₹{inr(p.pricePerMonth)}</b><span>/month, billed monthly + GST</span></>}
+                    </div>
+                    {canMonthly && (
+                      <p className="lx-price-note">
+                        {yearly
+                          ? <>Works out at ₹{inr(Math.round(p.compare.annualEffectiveMonthly))} a month. Paying by the month is ₹{inr(p.pricePerMonth)} — you save ₹{inr(p.compare.annualSaving)} a year by paying yearly.</>
+                          : <>Billed on calendar months: your first payment runs to the end of this month, then the 1st of every month. ₹{inr(p.pricePerYear)} a year works out at ₹{inr(Math.round(p.compare.annualEffectiveMonthly))} a month.</>}
+                      </p>
+                    )}
                     <Link to={planHref(p.id)} className={`lx-btn ${p.id === popular ? 'lx-btn-orange' : 'lx-btn-blue'} lx-block`}>{inApp ? `Switch to ${p.name}` : 'Start free trial'}</Link>
                     <ul className="lx-checks">
                       <li><Check size={14} /> {p.maxUsers} users · {p.maxBranches} branch{p.maxBranches > 1 ? 'es' : ''}</li>

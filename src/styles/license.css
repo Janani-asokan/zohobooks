@@ -93,3 +93,13 @@
   gap: 4px;
 }
 .lic-quote .row { gap: 8px; }
+
+/* Monthly against yearly, side by side: four plain numbers so nobody has to do the arithmetic themselves. */
+.lic-compare {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px;
+  margin-top: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2, rgba(20, 45, 78, .03));
+}
+.lic-compare small { display: block; font-size: 11px; letter-spacing: .5px; text-transform: uppercase; color: var(--ink-500); margin-bottom: 2px; }
+.lic-compare strong { font-size: 15px; color: var(--ink-900); }
+.lic-compare .muted { font-weight: 400; font-size: 12px; }

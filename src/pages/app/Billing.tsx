@@ -17,11 +17,21 @@ import '@/styles/license.css';
 import { licenseTax } from '../../../shared/licenseTax';
 import { payWith } from '@/lib/cashfree';
 
+type Cycle = 'yearly' | 'monthly';
+interface Compare { perMonth: number; perYear: number; annualEffectiveMonthly: number; monthlyTwelve: number; annualSaving: number; monthlyUpliftPct: number }
 interface BillingInfo {
   planId: string; planName: string; licenseStart: string; licenseEnd: string; onlinePayments: boolean;
   gstRate: number; placeOfSupply: string;
-  plans: Array<{ id: string; name: string; pricePerYear: number; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null; buyable: boolean }>;
-  payments: Array<{ id: string; amount: number; tax: number; years: number; planId: string; method: string; status: string; paidAt: string | null; createdAt: string; invoiceNo: string | null }>;
+  billingCycle: Cycle;
+  billingPolicy: { firstPeriod: 'prorated' | 'full'; graceDays: number };
+  plans: Array<{ id: string; name: string; pricePerYear: number; pricePerMonth: number; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null; buyable: boolean; monthly: boolean; compare: Compare }>;
+  payments: Array<{ id: string; amount: number; tax: number; years: number; planId: string; method: string; status: string; paidAt: string | null; createdAt: string; invoiceNo: string | null; cycle: Cycle; periodStart: string | null; periodEnd: string | null }>;
+}
+/** What the server says the next payment covers and costs. The screen never works this out for itself. */
+interface CycleQuote {
+  cycle: Cycle; years: number; base: number; note: string; partMonth: boolean;
+  period: { start: string; end: string; days: number; whole: boolean };
+  tax: { base: number; cgst: number; sgst: number; igst: number; total: number; interState: boolean };
 }
 
 export default function Billing() {
@@ -35,12 +45,26 @@ export default function Billing() {
   const [params] = useSearchParams();
   const [planId, setPlanId] = useState(params.get('plan') ?? '');
   const [years, setYears] = useState(1);
+  const [cycle, setCycle] = useState<Cycle>('yearly');
   const [busy, setBusy] = useState(false);
   const days = daysUntil(me.shop.licenseEnd);
   // Only a paid plan can be bought. The trial is shown so a shop can see where it is, never selected to pay for.
   const chosen = data?.plans.find((p) => p.buyable && p.id === (planId || (data.planId === 'trial' ? 'standard' : data.planId)));
-  /** What the shop will actually be charged: the plan price plus the GST our prices exclude. */
-  const quote = chosen ? licenseTax(chosen.pricePerYear * years, data?.placeOfSupply ?? '') : null;
+  // A plan with no monthly price can only be bought for the year, so the choice falls back rather than offering
+  // something the server would refuse.
+  const canMonthly = !!chosen?.monthly;
+  const useCycle: Cycle = cycle === 'monthly' && canMonthly ? 'monthly' : 'yearly';
+  /**
+   * What the shop will actually be charged, asked of the server: for a month that means the real calendar
+   * period and whatever the part month at the start comes to, which is not something to guess at in the browser.
+   */
+  const q = useQuery({
+    queryKey: ['billing', 'quote', chosen?.id, useCycle, years],
+    queryFn: () => api.get<CycleQuote>(`/billing/cycle-quote?planId=${chosen!.id}&cycle=${useCycle}&years=${years}`),
+    enabled: !!chosen && me.can('admin'),
+  });
+  const quote = q.data && q.data.cycle === useCycle ? q.data.tax : chosen ? licenseTax(chosen.pricePerYear * years, data?.placeOfSupply ?? '') : null;
+  const period = q.data && q.data.cycle === useCycle ? q.data : null;
 
   /**
    * Asks our server whether Cashfree says the order is paid. The browser is never believed about money: it only
@@ -78,7 +102,7 @@ export default function Billing() {
     setBusy(true);
     try {
       const order = await api.post<{ orderId: string; paymentSessionId: string; mode: string; amount: number; description: string }>(
-        '/billing/cashfree/order', { planId: chosen.id, years },
+        '/billing/cashfree/order', { planId: chosen.id, years, cycle: useCycle },
       );
       const r = await payWith(order.mode, order.paymentSessionId);
       if (r?.error) {
@@ -143,7 +167,7 @@ export default function Billing() {
       <div>
         <div className="stack">
           <div className="card">
-            <div className="card-header"><div><h3>Choose a plan</h3><p>Renewal extends from your current expiry date</p></div></div>
+            <div className="card-header"><div><h3>Choose a plan</h3><p>{useCycle === 'monthly' ? 'Billed by calendar month — the first payment runs to the end of this month, then the 1st of every month' : 'Renewal extends from your current expiry date'}</p></div></div>
             <div className="card-body">
               <div className="lic-picks" role="radiogroup" aria-label="Plans">
                 {(data?.plans ?? []).map((p) => (
@@ -152,15 +176,57 @@ export default function Billing() {
                     onSelect={() => p.buyable && setPlanId(p.id)} />
                 ))}
               </div>
-              <div className="row" style={{ gap: 10, marginTop: 22 }}>
-                <span className="small muted">Term</span>
-                <div className="segmented">{[1, 2, 3].map((y) => <button key={y} className={years === y ? 'active' : ''} onClick={() => setYears(y)}>{y} year{y > 1 ? 's' : ''}</button>)}</div>
+              {/* Monthly or yearly, with what each one really costs: a month on its own is dearer than a month
+                  bought as part of a year, and the screen says so rather than letting someone work it out later. */}
+              <div className="row" style={{ gap: 10, marginTop: 22, flexWrap: 'wrap' }}>
+                <span className="small muted">How you pay</span>
+                <div className="segmented">
+                  <button className={useCycle === 'yearly' ? 'active' : ''} onClick={() => setCycle('yearly')}>By the year</button>
+                  <button className={useCycle === 'monthly' ? 'active' : ''} disabled={!canMonthly} onClick={() => setCycle('monthly')}
+                    title={canMonthly ? undefined : 'This plan has no monthly price yet'}>By the month</button>
+                </div>
+              </div>
+              {chosen && (
+                <div className="lic-compare small">
+                  <div><small>By the month</small><strong>{money(chosen.compare.perMonth)}<span className="muted"> /month</span></strong></div>
+                  <div><small>By the year</small><strong>{money(chosen.compare.perYear)}<span className="muted"> /year</span></strong></div>
+                  <div><small>A year works out to</small><strong>{money(chosen.compare.annualEffectiveMonthly)}<span className="muted"> /month</span></strong></div>
+                  <div><small>Paying yearly saves</small><strong style={{ color: 'var(--emerald, var(--brand-600))' }}>{money(chosen.compare.annualSaving)}<span className="muted"> a year</span></strong></div>
+                </div>
+              )}
+              {chosen && canMonthly && (
+                <p className="small muted" style={{ margin: '8px 0 0' }}>
+                  Paying by the month costs {chosen.compare.monthlyUpliftPct}% more than the same months bought as a
+                  year ({money(chosen.compare.monthlyTwelve)} against {money(chosen.compare.perYear)}). All prices
+                  are before GST.
+                </p>
+              )}
+              <div className="row" style={{ gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
+                {useCycle === 'yearly' ? (
+                  <>
+                    <span className="small muted">Term</span>
+                    <div className="segmented">{[1, 2, 3].map((y) => <button key={y} className={years === y ? 'active' : ''} onClick={() => setYears(y)}>{y} year{y > 1 ? 's' : ''}</button>)}</div>
+                  </>
+                ) : (
+                  <span className="small muted">
+                    {period ? <>This payment covers <strong>{fmtDate(period.period.start)} – {fmtDate(period.period.end)}</strong>. {period.note.replace(/^\S+ to \S+\. /, '')}</> : 'Working out this month…'}
+                    {period?.partMonth && data?.billingPolicy.firstPeriod === 'full' ? ' ' : ''}
+                  </span>
+                )}
                 <strong style={{ marginLeft: 'auto', fontSize: 16 }}>{quote ? money(quote.total) : '—'}</strong>
               </div>
+              {useCycle === 'monthly' && (
+                <p className="small muted" style={{ margin: '8px 0 0' }}>
+                  After this, the next month runs from the 1st to the last day of that month. We will email you
+                  before each one is due — nothing is taken from your account on its own, because we hold no
+                  standing authority to charge you. You pay each month from this page.
+                  {data?.billingPolicy.graceDays ? ` Your licence keeps working for ${data.billingPolicy.graceDays} day${data.billingPolicy.graceDays > 1 ? 's' : ''} after a month ends, to give you time to pay.` : ''}
+                </p>
+              )}
               {quote && (
                 /* Our prices exclude GST, so the tax is spelled out here rather than appearing only at the gateway. */
                 <div className="lic-quote small muted">
-                  <div className="row"><span>{chosen?.name} · {years} year{years > 1 ? 's' : ''}</span><span style={{ marginLeft: 'auto' }}>{money(quote.base)}</span></div>
+                  <div className="row"><span>{chosen?.name} · {useCycle === 'monthly' ? (period ? `${fmtDate(period.period.start)} – ${fmtDate(period.period.end)}` : 'this month') : `${years} year${years > 1 ? 's' : ''}`}</span><span style={{ marginLeft: 'auto' }}>{money(quote.base)}</span></div>
                   {quote.interState
                     ? <div className="row"><span>IGST 18%</span><span style={{ marginLeft: 'auto' }}>{money(quote.igst)}</span></div>
                     : <><div className="row"><span>CGST 9%</span><span style={{ marginLeft: 'auto' }}>{money(quote.cgst)}</span></div>
@@ -171,7 +237,7 @@ export default function Billing() {
             </div>
             <div className="card-footer" style={{ justifyContent: 'space-between' }}>
               {data?.onlinePayments ? (
-                <><span className="small muted row" style={{ gap: 6 }}><ShieldCheck size={14} /> UPI, cards &amp; netbanking · secured by Cashfree</span><button className="btn btn-primary" disabled={!chosen || busy} onClick={pay}>{busy ? <Loader2 size={15} className="spin" /> : <CreditCard size={15} />} Pay &amp; renew</button></>
+                <><span className="small muted row" style={{ gap: 6 }}><ShieldCheck size={14} /> UPI, cards &amp; netbanking · secured by Cashfree</span><button className="btn btn-primary" disabled={!chosen || busy} onClick={pay}>{busy ? <Loader2 size={15} className="spin" /> : <CreditCard size={15} />} {useCycle === 'monthly' ? 'Pay this month' : 'Pay & renew'}</button></>
               ) : (
                 <span className="small muted row" style={{ gap: 6 }}><Phone size={14} /> Online payment isn’t enabled yet — contact your service provider to renew. They’ll record the payment and your license updates instantly.</span>
               )}
@@ -182,7 +248,7 @@ export default function Billing() {
             <table className="table">
               <thead><tr><th>Date</th><th>Plan</th><th>Method</th><th>Status</th><th className="num">Amount</th><th>Tax invoice</th></tr></thead>
               <tbody>
-                {(data?.payments ?? []).map((p) => <tr key={p.id}><td>{fmtDate(p.paidAt ?? p.createdAt)}</td><td>{data?.plans.find((x) => x.id === p.planId)?.name ?? p.planId} · {p.years}y</td><td>{p.method === 'manual' ? 'Recorded by provider' : 'Online'}</td><td><Badge tone={p.status === 'paid' ? 'green' : 'amber'}>{p.status}</Badge></td><td className="num strong">{money(p.amount + p.tax)}{p.tax > 0 && <div className="muted small" style={{ fontWeight: 400 }}>incl. GST {money(p.tax)}</div>}</td><td>{p.invoiceNo ? <button className="link-btn row" style={{ gap: 6 }} onClick={() => download(`/billing/invoice/${p.id}`, `Tax-invoice-${p.invoiceNo!.replace(/\//g, '-')}.pdf`)}><Download size={14} /> {p.invoiceNo}</button> : <span className="muted small">—</span>}</td></tr>)}
+                {(data?.payments ?? []).map((p) => <tr key={p.id}><td>{fmtDate(p.paidAt ?? p.createdAt)}</td><td>{data?.plans.find((x) => x.id === p.planId)?.name ?? p.planId} · {p.cycle === 'monthly' ? (p.periodStart && p.periodEnd ? `${fmtDate(p.periodStart)} – ${fmtDate(p.periodEnd)}` : 'monthly') : `${p.years}y`}</td><td>{p.method === 'manual' ? 'Recorded by provider' : 'Online'}</td><td><Badge tone={p.status === 'paid' ? 'green' : 'amber'}>{p.status}</Badge></td><td className="num strong">{money(p.amount + p.tax)}{p.tax > 0 && <div className="muted small" style={{ fontWeight: 400 }}>incl. GST {money(p.tax)}</div>}</td><td>{p.invoiceNo ? <button className="link-btn row" style={{ gap: 6 }} onClick={() => download(`/billing/invoice/${p.id}`, `Tax-invoice-${p.invoiceNo!.replace(/\//g, '-')}.pdf`)}><Download size={14} /> {p.invoiceNo}</button> : <span className="muted small">—</span>}</td></tr>)}
                 {data?.payments.length === 0 && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 20 }}>No payments yet.</td></tr>}
               </tbody>
             </table>

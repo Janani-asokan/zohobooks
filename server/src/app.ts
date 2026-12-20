@@ -14,7 +14,7 @@ import { kioskRouter } from './routes/kiosk';
 import { publicRouter } from './routes/public';
 import { idempotency } from './idempotency';
 import { smsRouter } from './routes/shop/sms';
-import { ANDROID_PATH, androidFile, BRIDGE_PATH, bridgeFile } from './services/appDownloads';
+import { ANDROID_PATH, androidFile, BRIDGE_PATH, bridgeFile, DRIVER_PATH, driverFile } from './services/appDownloads';
 import { catalogRouter } from './routes/shop/catalog';
 import { labelsRouter } from './routes/shop/labels';
 import { appDevicesRouter } from './routes/shop/appDevices';
@@ -181,6 +181,20 @@ export function createApp() {
       if (req.headers['if-none-match'] === `"${f.sha256}"`) { res.status(304).end(); return; }
       res.setHeader('Content-Type', 'application/octet-stream');
       res.setHeader('Content-Disposition', 'attachment; filename="Corpus360-Fingerprint-Setup.exe"');
+      res.setHeader('ETag', `"${f.sha256}"`); res.setHeader('Cache-Control', 'no-cache');
+      res.send(f.file);
+    } catch (e) { next(e); }
+  });
+
+  // The scanner maker's Windows driver, when we have been given the right to hand it out. Most of the time
+  // there is no file here and the setup screen sends the shop to Mantra's own page instead.
+  app.get(DRIVER_PATH, async (req, res, next) => {
+    try {
+      const f = await driverFile();
+      if (!f) { res.status(404).type('text/plain').send('The scanner driver isn’t available here. Open the Attendance setup page for where to get it.'); return; }
+      if (req.headers['if-none-match'] === `"${f.sha256}"`) { res.status(304).end(); return; }
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', 'attachment; filename="MFS100-Driver.exe"');
       res.setHeader('ETag', `"${f.sha256}"`); res.setHeader('Cache-Control', 'no-cache');
       res.send(f.file);
     } catch (e) { next(e); }

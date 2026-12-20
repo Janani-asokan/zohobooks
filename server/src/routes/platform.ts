@@ -3,6 +3,8 @@ import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { randomToken, requireSuper, sha256, todayISO } from '../auth';
 import { audit } from '../audit';
+import { comparePrices } from '../../../shared/billing';
+import { billingPolicy } from '../services/subscriptionCycle';
 import { config } from '../config';
 import { many, one, query, tx } from '../db';
 import { badRequest, conflict, h, notFound, parse } from '../http';
@@ -17,7 +19,7 @@ import { EMAIL_RE } from '../../../shared/gst';
 import { isStrongPassword, PASSWORD_RULE } from '../../../shared/permissions';
 import { platformSupportRouter } from './platformSupport';
 import { platformLogsRouter } from './platformLogs';
-import { appsInfo, setAndroid, setBridge } from '../services/appDownloads';
+import { appsInfo, setAndroid, setBridge, setDriver } from '../services/appDownloads';
 import { waDigits } from '../../../shared/support';
 import {
   PAY_VALUES, fetchWaNumbers, fetchWaTemplates, msg91Ready, sendWaTemplate, waSettings, widgetRetryOtp, widgetSendOtp,
@@ -139,7 +141,7 @@ export async function extendLicense(db: any, shopId: string, planId: string, yea
   if (!plan || plan.id === 'trial') throw badRequest('Choose a paid plan');
   const s = await one(
     db,
-    `UPDATE shops SET plan_id = $2, license_end = GREATEST(license_end, current_date) + ($3::int * 365), last_expiry_reminder = NULL
+    `UPDATE shops SET plan_id = $2, billing_cycle = 'yearly', license_end = GREATEST(license_end, current_date) + ($3::int * 365), last_expiry_reminder = NULL
       WHERE id = $1 RETURNING *`,
     [shopId, planId, years],
   );
@@ -497,6 +499,20 @@ platformRouter.put('/app-downloads/android', h(async (req, res) => {
   res.json(r);
 }));
 
+/**
+ * Where shops get the scanner's Windows driver. Normally a link to Mantra's own download page, because the
+ * driver is theirs to give out, not ours; a file can be uploaded here instead if that ever changes.
+ */
+platformRouter.put('/app-downloads/driver', h(async (req, res) => {
+  const b = parse(z.object({
+    fileBase64: z.string().max(60_000_000).optional(), fileName: z.string().trim().max(120).optional(),
+    version: z.string().trim().max(20).optional(), linkUrl: z.string().trim().max(400).optional(), removeFile: z.boolean().optional(),
+  }), req.body);
+  const r = await setDriver(req.ctx?.kind === 'super' ? req.ctx.id : null, b);
+  await tx((db) => audit(db, req, null, 'update', 'app_download', 'driver', { hosted: !!r.driver?.hosted, link: r.driver?.hosted ? '' : (r.driver?.url ?? ''), removed: !!b.removeFile }));
+  res.json(r);
+}));
+
 /** The Windows fingerprint bridge installer, built by CI (Actions -> Fingerprint bridge -> Artifacts). */
 platformRouter.put('/app-downloads/bridge', h(async (req, res) => {
   const b = parse(z.object({
@@ -534,8 +550,32 @@ platformRouter.get(
   }),
 );
 
+/* ---------- How monthly subscriptions are billed ---------- */
+
+/**
+ * The part month a shop starts on is either charged in proportion to the days left or as a whole month. Which
+ * one is a decision, not a default buried in code, so it is set here and shown to the shop in those words.
+ */
+platformRouter.get('/billing-policy', h(async (_req, res) => res.json(await billingPolicy())));
+
+platformRouter.put(
+  '/billing-policy',
+  h(async (req, res) => {
+    const b = parse(z.object({ firstPeriod: z.enum(['prorated', 'full']), graceDays: z.number().int().min(0).max(31) }), req.body);
+    await tx(async (db) => {
+      await db.query('UPDATE platform_config SET billing = $1 WHERE id = 1', [JSON.stringify(b)]);
+      await audit(db, req, null, 'update', 'billing_policy', 'platform', b);
+    });
+    res.json(await billingPolicy());
+  }),
+);
+
 /* ---------- Plans ---------- */
-const serializePlan = (p: any) => ({ id: p.id, name: p.name, pricePerYear: Number(p.price_per_year), trialDays: p.trial_days, maxUsers: p.max_users, maxBranches: p.max_branches, maxInvoicesPerMonth: p.max_invoices_per_month });
+const serializePlan = (p: any) => ({
+  id: p.id, name: p.name, pricePerYear: Number(p.price_per_year), pricePerMonth: Number(p.price_per_month ?? 0),
+  trialDays: p.trial_days, maxUsers: p.max_users, maxBranches: p.max_branches, maxInvoicesPerMonth: p.max_invoices_per_month,
+  compare: comparePrices({ perYear: Number(p.price_per_year), perMonth: Number(p.price_per_month ?? 0) }),
+});
 
 platformRouter.get('/plans', h(async (_req, res) => res.json((await query('SELECT * FROM plans ORDER BY sort')).map(serializePlan))));
 
@@ -543,12 +583,17 @@ platformRouter.put(
   '/plans/:id',
   h(async (req, res) => {
     const b = parse(
-      z.object({ pricePerYear: z.number().min(0), maxUsers: z.number().int().min(1), maxBranches: z.number().int().min(1), maxInvoicesPerMonth: z.number().int().min(1).nullable() }),
+      z.object({
+        pricePerYear: z.number().min(0),
+        /** Zero means this plan cannot be bought by the month. Shops are only offered monthly once it is set. */
+        pricePerMonth: z.number().min(0).default(0),
+        maxUsers: z.number().int().min(1), maxBranches: z.number().int().min(1), maxInvoicesPerMonth: z.number().int().min(1).nullable(),
+      }),
       req.body,
     );
     const p = await tx(async (db) => {
-      const row = await one(db, 'UPDATE plans SET price_per_year=$2, max_users=$3, max_branches=$4, max_invoices_per_month=$5 WHERE id=$1 RETURNING *', [
-        req.params.id, b.pricePerYear, b.maxUsers, b.maxBranches, b.maxInvoicesPerMonth,
+      const row = await one(db, 'UPDATE plans SET price_per_year=$2, price_per_month=$6, max_users=$3, max_branches=$4, max_invoices_per_month=$5 WHERE id=$1 RETURNING *', [
+        req.params.id, b.pricePerYear, b.maxUsers, b.maxBranches, b.maxInvoicesPerMonth, b.pricePerMonth,
       ]);
       if (!row) throw notFound('Plan');
       await audit(db, req, null, 'update_plan', 'plan', row.id, b);

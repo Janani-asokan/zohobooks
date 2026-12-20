@@ -172,7 +172,8 @@ export interface Shop {
   id: string; shopName: string; ownerName: string; email: string; phone: string; city: string; planId: string; planName: string;
   licenseStart: string; licenseEnd: string; active: boolean; revenue: number; users: number; createdAt: string;
 }
-export interface Plan { id: string; name: string; pricePerYear: number; trialDays: number | null; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null }
+export interface PlanCompare { perMonth: number; perYear: number; annualEffectiveMonthly: number; monthlyTwelve: number; annualSaving: number; monthlyUpliftPct: number }
+export interface Plan { id: string; name: string; pricePerYear: number; pricePerMonth: number; trialDays: number | null; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null; compare: PlanCompare }
 export interface PlatformConfig { customerIdPrefix: string; fyStartMonth: number; autoResetInvoiceNumbering: boolean; taxSlabs: TaxSlab[] }
 
 export type { InvoiceStatus };

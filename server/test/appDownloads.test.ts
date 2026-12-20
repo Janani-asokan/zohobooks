@@ -19,7 +19,7 @@ beforeAll(async () => { await freshDb(); });
 describe('apps on the website', () => {
   it('nothing to offer for Android until the super admin adds it; Windows is always there', async () => {
     const r = (await request(app).get('/api/public/apps')).body;
-    expect(r).toEqual({ android: { apk: null, playUrl: '' }, windows: { url: '/downloads/CorpusLite-Setup.exe' }, bridge: null });
+    expect(r).toEqual({ android: { apk: null, playUrl: '' }, driver: null, windows: { url: '/downloads/CorpusLite-Setup.exe' }, bridge: null });
     expect((await request(app).get('/downloads/CorpusLite.apk')).status).toBe(404);
   });
 

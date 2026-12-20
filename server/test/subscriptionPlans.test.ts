@@ -224,3 +224,130 @@ describe('what an expired shop can still do', () => {
     expect(after).toBe(before);
   });
 });
+
+/**
+ * Paying by the month, on calendar months.
+ *
+ * The shop asked for this in plain terms: pay on the 20th and be billed to the 31st, then the 1st of every
+ * month after that. The arithmetic is tested on its own in shared/billing.test.ts; what is pinned here is that
+ * the licence, the payment row and the invoice all agree with it, and that nothing renews by itself.
+ */
+describe('paying by the month', () => {
+  const lastOfThisMonth = () => {
+    const now = new Date();
+    const t = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+    return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+  };
+  const today = () => {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  };
+
+  it('quotes the real calendar month, never a 31st that does not exist', async () => {
+    await setShop('trial', -1); // lapsed, so the month starts today
+    const r = await owner.get('/api/billing/cycle-quote?planId=standard&cycle=monthly');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.cycle).toBe('monthly');
+    expect(r.body.period.start).toBe(today());
+    expect(r.body.period.end).toBe(lastOfThisMonth());
+    expect(Number(r.body.tax.total)).toBeGreaterThan(0);
+  });
+
+  it('charges only the days left in the month under the prorated policy, and says so', async () => {
+    await query("UPDATE platform_config SET billing = '{\"firstPeriod\":\"prorated\",\"graceDays\":5}' WHERE id = 1");
+    await setShop('trial', -1);
+    const [plan] = await query("SELECT price_per_month FROM plans WHERE id = 'standard'");
+    const r = await owner.get('/api/billing/cycle-quote?planId=standard&cycle=monthly');
+    const d = new Date(`${r.body.period.end}T00:00:00Z`).getUTCDate();
+    const left = d - new Date(`${r.body.period.start}T00:00:00Z`).getUTCDate() + 1;
+    if (left < d) {
+      expect(r.body.base).toBeCloseTo(Number(plan.price_per_month) * left / d, 1);
+      expect(r.body.note).toMatch(/Only the \d+ days left of this month are charged/);
+    } else {
+      expect(r.body.base).toBeCloseTo(Number(plan.price_per_month), 2);
+    }
+  });
+
+  it('charges a whole month under the full-month policy, and says that instead', async () => {
+    await query("UPDATE platform_config SET billing = '{\"firstPeriod\":\"full\",\"graceDays\":5}' WHERE id = 1");
+    await setShop('trial', -1);
+    const [plan] = await query("SELECT price_per_month FROM plans WHERE id = 'standard'");
+    const r = await owner.get('/api/billing/cycle-quote?planId=standard&cycle=monthly');
+    expect(r.body.base).toBeCloseTo(Number(plan.price_per_month), 2);
+    await query("UPDATE platform_config SET billing = '{\"firstPeriod\":\"prorated\",\"graceDays\":5}' WHERE id = 1");
+  });
+
+  it('puts the shop on the plan to the end of the month, and records the period it paid for', async () => {
+    await setShop('trial', -1);
+    const calls = stub(() => json({ order_id: 'x', payment_session_id: 's' }));
+    const made = await owner.post('/api/billing/cashfree/order').send({ planId: 'standard', years: 1, cycle: 'monthly' });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const orderId = String(calls[0].body.order_id);
+    stub(() => json({ order_status: 'PAID', order_amount: 1, cf_order_id: `cf-${orderId}` }));
+    expect((await owner.post('/api/billing/cashfree/verify').send({ orderId })).body.ok).toBe(true);
+
+    const s = (await query('SELECT plan_id, billing_cycle, to_char(license_end, \'YYYY-MM-DD\') AS license_end FROM shops WHERE id = $1', [shopId]))[0];
+    expect(s.plan_id).toBe('standard');
+    expect(s.billing_cycle).toBe('monthly');
+    expect(s.license_end).toBe(lastOfThisMonth());
+    const [row] = await query('SELECT cycle, to_char(period_end, \'YYYY-MM-DD\') AS period_end FROM subscription_payments WHERE gateway_order_id = $1', [orderId]);
+    expect(row.cycle).toBe('monthly');
+    expect(row.period_end).toBe(lastOfThisMonth());
+  });
+
+  it('the next month starts on the 1st and runs to that month’s real last day', async () => {
+    // The shop is paid up to the end of this month from the test above, so the next quote is the whole of next.
+    const r = await owner.get('/api/billing/cycle-quote?planId=standard&cycle=monthly');
+    const end = lastOfThisMonth();
+    const first = new Date(Date.parse(`${end}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    expect(r.body.period.start).toBe(first);
+    expect(r.body.period.whole).toBe(true);
+    const [y, m] = first.split('-').map(Number);
+    expect(r.body.period.end).toBe(new Date(Date.UTC(y!, m!, 0)).toISOString().slice(0, 10));
+  });
+
+  it('settling the same monthly order twice does not buy a second month', async () => {
+    const before = (await query('SELECT license_end FROM shops WHERE id = $1', [shopId]))[0].license_end;
+    const [row] = await query("SELECT gateway_order_id FROM subscription_payments WHERE shop_id = $1 AND cycle = 'monthly' ORDER BY created_at DESC LIMIT 1", [shopId]);
+    stub(() => json({ order_status: 'PAID', order_amount: 1, cf_order_id: 'cf-again' }));
+    await owner.post('/api/billing/cashfree/verify').send({ orderId: row.gateway_order_id });
+    expect((await query('SELECT license_end FROM shops WHERE id = $1', [shopId]))[0].license_end).toEqual(before);
+  });
+
+  it('will not sell a month for a plan that has no monthly price', async () => {
+    await query("UPDATE plans SET price_per_month = 0 WHERE id = 'premium'");
+    const r = await owner.get('/api/billing/cycle-quote?planId=premium&cycle=monthly');
+    expect(r.status).toBe(400);
+    expect((await owner.get('/api/billing')).body.plans.find((p: any) => p.id === 'premium').monthly).toBe(false);
+    await query("UPDATE plans SET price_per_month = 2499 WHERE id = 'premium'");
+  });
+
+  it('shows both prices side by side, so neither way of paying is hidden', async () => {
+    const r = await owner.get('/api/billing');
+    const std = r.body.plans.find((p: any) => p.id === 'standard');
+    expect(std.pricePerMonth).toBeGreaterThan(0);
+    expect(std.compare.annualEffectiveMonthly).toBeCloseTo(std.pricePerYear / 12, 2);
+    expect(std.compare.monthlyTwelve).toBeCloseTo(std.pricePerMonth * 12, 2);
+    expect(std.compare.annualSaving).toBeCloseTo(std.pricePerMonth * 12 - std.pricePerYear, 2);
+    // Monthly has to be the dearer way, or the whole offer makes no sense.
+    expect(std.pricePerMonth).toBeGreaterThan(std.compare.annualEffectiveMonthly);
+  });
+
+  it('renewal is a notice, not a charge: nothing extends a licence without a settled payment', async () => {
+    await query("UPDATE shops SET billing_cycle = 'monthly', plan_id = 'standard', license_end = current_date, last_expiry_reminder = NULL WHERE id = $1", [shopId]);
+    const before = (await query('SELECT license_end FROM shops WHERE id = $1', [shopId]))[0].license_end;
+    const { runMonthlyRenewalNotices } = await import('../src/jobs');
+    expect(await runMonthlyRenewalNotices()).toBeGreaterThan(0);
+    // The notice went out and the licence is exactly where it was.
+    expect((await query('SELECT license_end FROM shops WHERE id = $1', [shopId]))[0].license_end).toEqual(before);
+    // And it is sent once a day, not on every pass of the job.
+    expect(await runMonthlyRenewalNotices()).toBe(0);
+  });
+
+  it('leaves yearly shops to the yearly reminders, so nobody is told twice', async () => {
+    await query("UPDATE shops SET billing_cycle = 'yearly', license_end = current_date + 7, last_expiry_reminder = NULL WHERE id = $1", [shopId]);
+    const { runMonthlyRenewalNotices, runLicenseReminders } = await import('../src/jobs');
+    expect(await runMonthlyRenewalNotices()).toBe(0);
+    expect(await runLicenseReminders()).toBeGreaterThan(0);
+  });
+});

@@ -237,3 +237,6 @@
 }
 @media (prefers-reduced-motion: reduce) { .lx-progress { animation: none; width: 100%; } .lx *, .lx *::before { transition: none !important; } }
 .lx-foot .lx-apps a, .lx-foot .lx-apps button { color: rgba(255, 255, 255, .85) !important; }
+
+/* Under a plan's price: the other way of paying, so neither number is hidden. */
+.lx-price-note { margin: -4px 0 14px; font-size: 12.5px; line-height: 1.5; color: var(--ink-500, #64748b); }

@@ -11,11 +11,18 @@ export const ANDROID_PATH = '/downloads/CorpusLite.apk';
 export const WINDOWS_PATH = '/downloads/CorpusLite-Setup.exe';
 /** The fingerprint bridge a shop installs to use a thumb scanner on its Windows PC. */
 export const BRIDGE_PATH = '/downloads/Corpus360-Fingerprint-Setup.exe';
+/**
+ * The scanner maker's own Windows driver. It is not ours to give out, so by default the shop is sent to Mantra
+ * for it and the super admin sets that address in Configuration -> App downloads. If Mantra ever agrees to let
+ * us hand the file out, the same screen takes the file and this path serves it instead of sending anyone away.
+ */
+export const DRIVER_PATH = '/downloads/MFS100-Driver.exe';
 const PLAY_RE = /^https:\/\/play\.google\.com\/store\/apps\/details\?id=[A-Za-z0-9._]+/;
 
 export async function appsInfo() {
   const [a] = await query('SELECT version, file_name, bytes, play_url, updated_at, (file IS NOT NULL) AS has_file FROM app_downloads WHERE platform = $1', ['android']);
   const [b] = await query('SELECT version, file_name, bytes, updated_at, (file IS NOT NULL) AS has_file FROM app_downloads WHERE platform = $1', ['bridge']);
+  const [d] = await query('SELECT version, file_name, bytes, link_url, updated_at, (file IS NOT NULL) AS has_file FROM app_downloads WHERE platform = $1', ['driver']);
   return {
     android: {
       apk: a?.has_file ? { url: ANDROID_PATH, version: a.version as string, bytes: a.bytes as number, fileName: a.file_name as string, updatedAt: a.updated_at } : null,
@@ -24,6 +31,13 @@ export async function appsInfo() {
     windows: { url: WINDOWS_PATH },
     // null until a build has been uploaded, so the setup page offers a download only when there is one.
     bridge: b?.has_file ? { url: BRIDGE_PATH, version: b.version as string, bytes: b.bytes as number, fileName: b.file_name as string, updatedAt: b.updated_at } : null,
+    /**
+     * Either a file we serve or a page to send the shop to, and null when neither has been set — in which case
+     * the setup screen says to ask support rather than showing a button that goes nowhere.
+     */
+    driver: d?.has_file
+      ? { url: DRIVER_PATH, hosted: true, version: (d.version as string) || '', bytes: (d.bytes as number) || 0, fileName: (d.file_name as string) || '', updatedAt: d.updated_at }
+      : d?.link_url ? { url: d.link_url as string, hosted: false, version: (d.version as string) || '', bytes: 0, fileName: '', updatedAt: d.updated_at } : null,
   };
 }
 
@@ -86,5 +100,40 @@ export async function setAndroid(by: string | null, b: { fileBase64?: string; fi
 
 export async function androidFile() {
   const [r] = await query('SELECT file, version, sha256 FROM app_downloads WHERE platform = $1 AND file IS NOT NULL', ['android']);
+  return r ? { file: r.file as Buffer, version: r.version as string, sha256: r.sha256 as string } : null;
+}
+
+/**
+ * The scanner driver: either a file to serve, or (the usual case) the maker's own download page to send shops
+ * to. A link is checked for being an ordinary https address so a broken or hostile one cannot be saved.
+ */
+export async function setDriver(by: string | null, b: { fileBase64?: string; fileName?: string; version?: string; linkUrl?: string; removeFile?: boolean }) {
+  let file: Buffer | null = null;
+  if (b.fileBase64) {
+    file = Buffer.from(b.fileBase64, 'base64');
+    const pe = file.length > 0x40 ? file.readUInt32LE(0x3c) : 0;
+    const looksLikeExe = file.length > 100_000 && file[0] === 0x4d && file[1] === 0x5a
+      && pe > 0 && pe + 4 <= file.length && file.readUInt32LE(pe) === 0x00004550;
+    if (!looksLikeExe) throw badRequest('That isn’t a Windows installer (.exe).');
+  }
+  if (b.linkUrl && !/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(b.linkUrl)) {
+    throw badRequest('Paste the full address of the driver page, starting https://');
+  }
+  const version = (b.version ?? '').trim();
+  await query(`INSERT INTO app_downloads (platform, version, file_name, file, bytes, sha256, link_url, uploaded_by, updated_at)
+      VALUES ('driver', $1, $2, $3, $4, $5, $6, $7, now())
+      ON CONFLICT (platform) DO UPDATE SET
+        version = CASE WHEN $3::bytea IS NOT NULL OR $8 THEN $1 ELSE app_downloads.version END,
+        file_name = CASE WHEN $3::bytea IS NOT NULL THEN $2 WHEN $8 THEN '' ELSE app_downloads.file_name END,
+        file = CASE WHEN $3::bytea IS NOT NULL THEN $3 WHEN $8 THEN NULL ELSE app_downloads.file END,
+        bytes = CASE WHEN $3::bytea IS NOT NULL THEN $4 WHEN $8 THEN 0 ELSE app_downloads.bytes END,
+        sha256 = CASE WHEN $3::bytea IS NOT NULL THEN $5 WHEN $8 THEN '' ELSE app_downloads.sha256 END,
+        link_url = COALESCE($9, app_downloads.link_url), uploaded_by = $7, updated_at = now()`,
+  [version, b.fileName ?? '', file, file?.length ?? 0, file ? crypto.createHash('sha256').update(file).digest('hex') : '', b.linkUrl ?? '', by, !!b.removeFile, b.linkUrl ?? null]);
+  return appsInfo();
+}
+
+export async function driverFile() {
+  const [r] = await query('SELECT file, version, sha256 FROM app_downloads WHERE platform = $1 AND file IS NOT NULL', ['driver']);
   return r ? { file: r.file as Buffer, version: r.version as string, sha256: r.sha256 as string } : null;
 }

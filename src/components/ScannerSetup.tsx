@@ -20,6 +20,8 @@ import { BookOpen } from 'lucide-react';
 
 interface AppsInfo {
   bridge: { url: string; version: string; bytes: number } | null;
+  /** Where the scanner maker's driver comes from: a file we serve, or their own page. Null when neither is set. */
+  driver: { url: string; hosted: boolean; version: string; bytes: number } | null;
 }
 
 const LOOK_AGAIN_MS = 4000;
@@ -143,14 +145,28 @@ export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: Scann
 
             {probe.state === 'no-driver' && (
               <div style={{ marginTop: 12 }}>
-                <a className="btn btn-primary" href="https://download.mantratecapp.com/Index/Driver" target="_blank" rel="noreferrer">
-                  <Download size={15} /> Get the Mantra driver
-                </a>
-                <p className="muted small" style={{ margin: '10px 0 0' }}>
-                  {/* Honest about why this is a second download rather than hiding it behind a spinner. */}
-                  This one comes from Mantra, the people who make the scanner — only they are allowed to give it
-                  out. Install <strong>MFS100 Driver</strong>, then come back to this page.
-                </p>
+                {/* The address is set in Super admin, not written into the page: Mantra moved their download
+                    once already and left this button on a 404, which is the worst thing a setup step can do. */}
+                {apps?.driver ? (
+                  <>
+                    <a className="btn btn-primary" href={apps.driver.url} {...(apps.driver.hosted ? { download: true } : { target: '_blank', rel: 'noreferrer' })}>
+                      <Download size={15} /> Get the Mantra driver
+                      {apps.driver.hosted && apps.driver.bytes ? ` (${Math.round(apps.driver.bytes / 1024 / 1024 * 10) / 10} MB)` : ''}
+                    </a>
+                    <p className="muted small" style={{ margin: '10px 0 0' }}>
+                      {apps.driver.hosted
+                        ? <>Run the file and say <strong>Yes</strong> to Windows, then come back to this page.</>
+                        : <>This one comes from Mantra, the people who make the scanner — only they are allowed to
+                           give it out. Install <strong>MFS100 Driver</strong>, then come back to this page.</>}
+                    </p>
+                  </>
+                ) : (
+                  <p className="muted small" style={{ margin: 0 }}>
+                    The scanner needs Mantra’s own <strong>MFS100 Driver</strong> for Windows, which only Mantra may
+                    give out. Please ask Corpus360 Lite support for the current download — we would rather send you
+                    nothing than send you to a page that has moved.
+                  </p>
+                )}
               </div>
             )}
 

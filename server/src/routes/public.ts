@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { parse } from '../http';
 import { LEAD_SOURCES, salesContact, waDigits } from '../../../shared/support';
 import { saveLead } from '../services/salesLeads';
+import { comparePrices } from '../../../shared/billing';
 
 /** Unauthenticated, read-only invoice view behind an unguessable token (for WhatsApp / email links). */
 export const publicRouter = Router();
@@ -89,8 +90,14 @@ publicRouter.get(
 /** Plans and add-on prices for the public Pricing page (no shop data). */
 publicRouter.get('/pricing', h(async (_req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=300');
-  const plans = (await query('SELECT id, name, price_per_year, trial_days, max_users, max_branches, max_invoices_per_month FROM plans ORDER BY sort'))
-    .map((p) => ({ id: p.id, name: p.name, pricePerYear: Number(p.price_per_year), trialDays: p.trial_days, maxUsers: p.max_users, maxBranches: p.max_branches, maxInvoicesPerMonth: p.max_invoices_per_month }));
+  const plans = (await query('SELECT id, name, price_per_year, price_per_month, trial_days, max_users, max_branches, max_invoices_per_month FROM plans ORDER BY sort'))
+    .map((p) => ({
+      id: p.id, name: p.name, pricePerYear: Number(p.price_per_year), pricePerMonth: Number(p.price_per_month ?? 0),
+      trialDays: p.trial_days, maxUsers: p.max_users, maxBranches: p.max_branches, maxInvoicesPerMonth: p.max_invoices_per_month,
+      // Monthly against yearly, worked out from the price list so the public page shows the same numbers the
+      // checkout will charge.
+      compare: comparePrices({ perYear: Number(p.price_per_year), perMonth: Number(p.price_per_month ?? 0) }),
+    }));
   const prices = await priceList();
   // Core features (counter billing, staff attendance) come with every plan, so they are not priced here.
   const addons = FEATURES.filter((f) => f.available && !f.retired && !CORE_FEATURES.has(f.key)).map((f) => ({

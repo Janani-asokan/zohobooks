@@ -10,7 +10,7 @@
  */
 import type { Db } from '../db';
 import { one } from '../db';
-import { extendLicense } from '../routes/platform';
+import { applyPaidPeriod } from './subscriptionCycle';
 import { activateFeature } from './features';
 import { assignInvoiceNo } from './licenseInvoice';
 import { featureByKey } from '../../../shared/features';
@@ -18,6 +18,8 @@ import { featureByKey } from '../../../shared/features';
 export interface PendingPayment {
   id: string; shop_id: string; plan_id: string; years: number; status: string;
   kind?: string | null; feature_key?: string | null; feature_level?: string | null;
+  /** How the licence was bought. A monthly row carries the calendar month it paid for. */
+  cycle?: string | null; period_start?: string | null; period_end?: string | null;
 }
 
 /**
@@ -53,7 +55,10 @@ export async function settlePaidOrder(db: Db, sp: PendingPayment, reference: str
     const ends = new Date(Date.parse(`${base}T00:00:00Z`) + sp.years * 365 * 86400000).toISOString().slice(0, 10);
     await activateFeature(db, sp.shop_id, key, { level, source: 'paid', endsOn: ends, note: 'Paid online' }, 'cashfree');
   } else {
-    await extendLicense(db, sp.shop_id, sp.plan_id, sp.years);
+    // The period was worked out and charged for when the order was made, so settling uses that same period
+    // rather than recomputing it from today: a payment that lands a day late still buys what it paid for.
+    const periodEnd = sp.period_end ? String(sp.period_end).slice(0, 10) : null;
+    await applyPaidPeriod(db, sp.shop_id, sp.plan_id, { cycle: sp.cycle === 'monthly' ? 'monthly' : 'yearly', periodEnd, years: sp.years });
   }
 
   await db.query("UPDATE subscription_payments SET status = 'paid', reference = $2, paid_at = now() WHERE id = $1", [sp.id, reference]);

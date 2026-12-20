@@ -26,7 +26,7 @@ export function AppDownloadsCard() {
   const [busy, setBusy] = useState('');
   const [play, setPlay] = useState<string | null>(null);
   const a = q.data?.android;
-  const save = async (what: string, body: Record<string, unknown>, ok: string, which: 'android' | 'bridge' = 'android') => {
+  const save = async (what: string, body: Record<string, unknown>, ok: string, which: 'android' | 'bridge' | 'driver' = 'android') => {
     setBusy(what);
     try {
       await api.put(`/platform/app-downloads/${which}`, body);
@@ -36,6 +36,8 @@ export function AppDownloadsCard() {
     } catch (e) { toast('error', (e as Error).message); } finally { setBusy(''); }
   };
   const b = q.data?.bridge;
+  const d = q.data?.driver;
+  const [driverLink, setDriverLink] = useState<string | null>(null);
   const bridgeRef = useRef<HTMLInputElement>(null);
   /*
    * The fingerprint bridge is built on a Windows machine by GitHub Actions, not with the server, so it cannot
@@ -90,6 +92,25 @@ export function AppDownloadsCard() {
           <input ref={bridgeRef} type="file" accept=".exe,application/octet-stream" hidden onChange={(e) => void uploadBridge(e.target.files?.[0])} />
           <button className="btn btn-secondary" disabled={!!busy} onClick={() => bridgeRef.current?.click()}>{busy === 'bridge-upload' ? <Loader2 size={15} className="spin" /> : <Upload size={15} />} {b ? 'Upload a new fingerprint setup (.exe)' : 'Upload the fingerprint setup (.exe)'}</button>
           {b && <button className="btn btn-ghost" disabled={!!busy} onClick={() => window.confirm('Take the fingerprint setup off the website? Shops will not be able to set up a thumb scanner until it is back.') && void save('bridge-remove', { removeFile: true }, 'Fingerprint setup removed', 'bridge')}><Trash2 size={15} /> Remove</button>}
+        </div>
+        {/* Mantra moved their driver download once and left our button on a 404. The address lives here now, so
+            it can be put right in a minute without waiting for a release. */}
+        <div className="small" style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+          <Fingerprint size={14} style={{ verticalAlign: -2 }} /> <strong>Scanner driver (Mantra MFS100):</strong>{' '}
+          {d
+            ? d.hosted
+              ? <>a file we serve · {(d.bytes / 1_048_576).toFixed(1)} MB · <a href={d.url} download>download to check</a></>
+              : <><a href={d.url} target="_blank" rel="noreferrer">{d.url}</a> — open it now and then to be sure it still works.</>
+            : <span className="muted">not set. Shops are told to ask support, rather than being sent to a page that may have moved.</span>}
+        </div>
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <Field label="Mantra’s driver download page" hint="The driver is Mantra’s to give out, not ours. Paste their current page here and the Attendance setup screen links to it.">
+            <input className="input" style={{ width: 420, maxWidth: '100%' }} placeholder="https://…" value={driverLink ?? (d && !d.hosted ? d.url : '')} onChange={(e) => setDriverLink(e.target.value)} />
+          </Field>
+          <button className="btn btn-secondary" disabled={!!busy || driverLink === null || driverLink === (d && !d.hosted ? d.url : '')}
+            onClick={() => void save('driver-link', { linkUrl: (driverLink ?? '').trim() }, (driverLink ?? '').trim() ? 'Driver link saved' : 'Driver link removed', 'driver').then(() => setDriverLink(null))}>
+            {busy === 'driver-link' && <Loader2 size={15} className="spin" />} Save link
+          </button>
         </div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="Google Play link (once the app is live there)" hint="Android phones then go to the Play Store, which keeps the app updated by itself.">

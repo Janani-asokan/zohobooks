@@ -14,6 +14,8 @@ import { getOrg, planLimits, requireRow } from '../../services/common';
 import { cashfreeEnabled, createOrder, fetchOrder } from '../../integrations/cashfree';
 import { EMAIL_RE, GSTIN_RE, gstinMatchesState } from '../../../../shared/gst';
 import { licenseTax, LICENSE_GST_RATE } from '../../../../shared/licenseTax';
+import { comparePrices } from '../../../../shared/billing';
+import { billingPolicy, quoteCycle } from '../../services/subscriptionCycle';
 import { emailLicenseInvoice, invoicePdfFor, invoicingReady } from '../../services/licenseInvoice';
 import { settlePaidOrder } from '../../services/settle';
 import { isStrongPassword, PASSWORD_RULE, STAFF_ROLES } from '../../../../shared/permissions';
@@ -443,15 +445,54 @@ billingRouter.get(
     return {
       planId: shop.plan_id,
       planName: shop.plan_name,
+      /** How this shop pays today. A monthly shop renews on the 1st of each month; a yearly one once a year. */
+      billingCycle: shop.billing_cycle === 'monthly' ? 'monthly' : 'yearly',
+      /** What a part month at the start costs, and how long a late renewal keeps working. Set by us, shown here. */
+      billingPolicy: await billingPolicy(),
       licenseStart: shop.license_start,
       licenseEnd: shop.license_end,
       onlinePayments: cashfreeEnabled(),
       // Our prices exclude GST, so the screen has to show the tax before asking anyone to pay it.
       gstRate: LICENSE_GST_RATE,
       placeOfSupply: String(org?.state ?? ''),
-      plans: plans.map((p) => ({ id: p.id, name: p.name, pricePerYear: Number(p.price_per_year), maxUsers: p.max_users, maxBranches: p.max_branches, maxInvoicesPerMonth: p.max_invoices_per_month, buyable: p.id !== 'trial' })),
-      payments: payments.map((p) => ({ id: p.id, amount: Number(p.amount), tax: Number(p.tax_amount ?? 0), years: p.years, planId: p.plan_id, method: p.method, status: p.status, paidAt: p.paid_at, createdAt: p.created_at, invoiceNo: p.invoice_no ?? null })),
+      plans: plans.map((p) => ({
+        id: p.id, name: p.name, pricePerYear: Number(p.price_per_year), pricePerMonth: Number(p.price_per_month ?? 0),
+        maxUsers: p.max_users, maxBranches: p.max_branches, maxInvoicesPerMonth: p.max_invoices_per_month,
+        buyable: p.id !== 'trial',
+        /** Monthly against yearly, worked out from the price list so the screen never does the sums itself. */
+        compare: comparePrices({ perYear: Number(p.price_per_year), perMonth: Number(p.price_per_month ?? 0) }),
+        /** A plan can only be bought by the month once a monthly price has been set for it. */
+        monthly: p.id !== 'trial' && Number(p.price_per_month ?? 0) > 0,
+      })),
+      payments: payments.map((p) => ({
+        id: p.id, amount: Number(p.amount), tax: Number(p.tax_amount ?? 0), years: p.years, planId: p.plan_id,
+        method: p.method, status: p.status, paidAt: p.paid_at, createdAt: p.created_at, invoiceNo: p.invoice_no ?? null,
+        cycle: p.cycle === 'monthly' ? 'monthly' : 'yearly', periodStart: p.period_start ?? null, periodEnd: p.period_end ?? null,
+      })),
     };
+  }),
+);
+
+/** What this payment is called on the gateway page and on the invoice. */
+const label = (_plan: string, q: { cycle: string; years: number; period: { start: string; end: string } }) =>
+  q.cycle === 'monthly' ? `${q.period.start} to ${q.period.end}` : `${q.years} year${q.years > 1 ? 's' : ''}`;
+
+/**
+ * What the next payment would cost and cover, without starting one. The screen asks this whenever the plan, the
+ * term or the way of paying changes, so what is shown is what the order route will charge.
+ */
+billingRouter.get(
+  '/cycle-quote',
+  perm('admin'),
+  T(async (db, req, c) => {
+    const planId = String(req.query.planId ?? '');
+    const cycle = req.query.cycle === 'monthly' ? 'monthly' : 'yearly';
+    const years = Math.min(3, Math.max(1, Math.trunc(Number(req.query.years ?? 1)) || 1));
+    const [plan] = await query("SELECT * FROM plans WHERE id = $1 AND id <> 'trial'", [planId]);
+    if (!plan) throw badRequest('Choose a paid plan');
+    const q = await quoteCycle(db, c.shopId, plan as never, { cycle, years });
+    const [org] = await query('SELECT state FROM organizations WHERE shop_id = $1', [c.shopId]);
+    return { ...q, tax: licenseTax(q.base, String(org?.state ?? '')) };
   }),
 );
 
@@ -459,19 +500,28 @@ billingRouter.post(
   '/cashfree/order',
   perm('admin'),
   T(async (_db, req, c) => {
-    const b = parse(z.object({ planId: z.string(), years: z.number().int().min(1).max(3) }), req.body);
+    const b = parse(z.object({
+      planId: z.string(),
+      years: z.number().int().min(1).max(3),
+      /** Paying for whole years, or month by month on calendar months. Yearly unless the shop asks otherwise. */
+      cycle: z.enum(['yearly', 'monthly']).default('yearly'),
+    }), req.body);
     const [plan] = await query("SELECT * FROM plans WHERE id = $1 AND id <> 'trial'", [b.planId]);
     if (!plan) throw badRequest('Choose a paid plan');
+    // What this payment buys and what it costs, worked out once here and written on the row, so the period
+    // charged for is the period the licence gets — even if the money arrives a day later.
+    const q = await quoteCycle(_db, c.shopId, plan as never, { cycle: b.cycle, years: b.years });
     // Our prices are exclusive of GST, as every published policy says, so the tax goes on top of the plan price.
     const [org] = await query('SELECT state FROM organizations WHERE shop_id = $1', [c.shopId]);
-    const tax = licenseTax(Number(plan.price_per_year) * b.years, String(org?.state ?? ''));
+    const tax = licenseTax(q.base, String(org?.state ?? ''));
     // Our own id, written to our own row before the customer ever reaches the payment page, so a payment can
     // always be traced back to what it was for -- even if the browser never comes back.
     const orderId = `lic_${c.shopId.slice(0, 8)}_${Date.now()}`;
     const [shop] = await query('SELECT name, phone FROM shops WHERE id = $1', [c.shopId]);
     await query(
-      "INSERT INTO subscription_payments (shop_id, plan_id, years, amount, tax_amount, place_of_supply, method, status, gateway_order_id) VALUES ($1,$2,$3,$4,$5,$6,'cashfree','created',$7)",
-      [c.shopId, b.planId, b.years, tax.base, tax.total - tax.base, tax.placeOfSupply, orderId],
+      `INSERT INTO subscription_payments (shop_id, plan_id, years, amount, tax_amount, place_of_supply, method, status, gateway_order_id, cycle, period_start, period_end)
+         VALUES ($1,$2,$3,$4,$5,$6,'cashfree','created',$7,$8,$9,$10)`,
+      [c.shopId, b.planId, q.years, tax.base, tax.total - tax.base, tax.placeOfSupply, orderId, q.cycle, q.period.start, q.period.end],
     );
     const order = await createOrder({
       orderId,
@@ -481,9 +531,9 @@ billingRouter.post(
       customerEmail: c.email,
       customerPhone: String(shop?.phone ?? ''),
       returnUrl: `${config.appUrl.replace(/\/$/, '')}/app/billing?order={order_id}`,
-      note: `${plan.name} · ${b.years} year${b.years > 1 ? 's' : ''}`,
+      note: `${plan.name} · ${label(plan.name, q)}`,
     });
-    return { ...order, tax, name: 'Corpus360 Lite', description: `${plan.name} · ${b.years} year${b.years > 1 ? 's' : ''}` };
+    return { ...order, tax, quote: q, name: 'Corpus360 Lite', description: `${plan.name} · ${label(plan.name, q)}` };
   }),
 );
 

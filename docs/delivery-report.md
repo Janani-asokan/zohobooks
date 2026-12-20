@@ -544,3 +544,139 @@ depths under three coloured lights; nine distinct module illustrations that tilt
 a stacked product-showcase section; a closing panel lit from the brand mark; and underneath all of
 it a complete CSS composition for anyone whose device cannot or should not run WebGL. Colours,
 copy, routes, APIs and authentication are exactly as they were.
+
+---
+
+# 10. Monthly billing, renewal and the fingerprint switch
+
+*Brief: "CORPUS360 – CRITICAL BILLING, SUBSCRIPTION, AUTOMATIC RENEWAL AND BIOMETRIC ATTENDANCE LOGIC CORRECTION".*
+
+## 10.1 The fingerprint switch did nothing
+
+The shop reported that "attendance marking is happening without any fingerprint" and asked whether there is a
+setting to turn it on and off. There was a setting — Attendance → Shifts & setup → "Fingerprint scanner" — and it
+was wired end to end from the screen to `shops.attendance_method`. It enforced nothing.
+
+In `server/src/routes/shop/attendance.ts`, `needs()` returned `{ selfie: false, biometric: false }` for every
+mode, and the only use of the mode in the check-in path was line 134, which *waived* the location requirement
+for a fingerprint shop. So choosing the scanner made check-in **less** strict, not more: anyone could open the
+app and tap Check in with no finger ever touching the reader.
+
+What it does now:
+
+| | Manual attendance allowed | Fingerprint required |
+|---|---|---|
+| Tap Check in in a browser | Allowed, location recorded | **Refused** (`400 fingerprint_required`) |
+| Punch carrying a reading from the shop's scanner | Allowed | Allowed |
+| Same reading sent twice | Refused (replay) | Refused (replay) |
+| Owner marks someone in by hand | Allowed, reason required, audited | Allowed, reason required, audited |
+
+The refusal is specific: someone who has never registered a finger is told to register one, someone at a
+computer with no reader is told to use the one the reader is plugged into, and both are told the owner can mark
+them in by hand meanwhile. The Check in button is disabled until a finger has actually been read, so nobody
+presses a button that cannot work. The by-hand route (`POST /attendance/manual`) is unchanged and is the audited
+correction workflow the brief asks for: it demands a reason of at least three characters, stores
+`method: 'manual'` with `marked_by`, and writes an audit row.
+
+The two modes are now named for what they do — **Fingerprint required** and **Manual attendance allowed** —
+because "Fingerprint scanner" described equipment, not a rule.
+
+## 10.2 Monthly subscriptions, on calendar months
+
+The stakeholder's words: "Add Monthly payment also · Like 1 Month · If a person is paying today. It should be
+billed upto 31 · Next month onwards every 1st · It will renew · And slight more amount than Annual payment."
+
+The month arithmetic is in `shared/billing.ts` and tested in `shared/billing.test.ts` (15 cases). **The last day
+of a month is never hardcoded as 31.** It is computed as day 0 of the following month, so 30-day months,
+February, leap years and the non-leap century year 2100 all come out right without a special case.
+
+- Buy on 20 December → the first period is 20–31 December.
+- Then 1–31 January, 1–28 February, 1–31 March, 1–30 April: always the 1st to that month's real last day.
+- Buying while a licence still has time left starts the month after it ends, so paying early loses no days.
+- A lapsed shop starts today and is not charged for the gap.
+
+Prices come from the price list, never from code. `plans.price_per_month` is a column the super admin edits in
+**Plans & limits**, beside the yearly price; zero means the plan is sold by the year only and the monthly option
+is not offered for it. The seeded starting values are the yearly price over twelve plus a fifth, rounded to a
+round hundred less one: Standard ₹1,199/month against ₹11,999/year, Premium ₹2,499/month against ₹24,999/year.
+
+Every screen that offers the choice shows all six numbers the brief asks for — monthly price, annual price, what
+a year works out to per month, what twelve months cost, the annual saving, and the GST and total at checkout:
+
+> By the month ₹1,199 /month · By the year ₹11,999 /year · A year works out to ₹999.92 /month · Paying yearly
+> saves ₹2,389 a year. Paying by the month costs 19.9% more than the same months bought as a year (₹14,388
+> against ₹11,999). All prices are before GST.
+
+**The part month is an explicit, configurable policy,** not a default buried in code. Super admin → Plans &
+limits → Monthly billing offers "Charge only the days left in the month" (the default) or "Charge a whole
+month", and whichever is set is what the shop is charged *and* what the shop is told before paying. A prorated
+first period on 20 December reads "Only the 12 days left of this month are charged, out of 31"; the full-month
+policy reads "A whole month is charged for the part month you are starting in (12 of 31 days)". Neither is
+misrepresented as the other.
+
+The period is worked out and written to the payment row when the order is created, and settlement applies *that*
+period — so a payment that lands a day late still buys exactly what it was quoted and charged for. Settlement
+stays idempotent: replaying an order does not buy a second month.
+
+## 10.3 Automatic renewal — what the gateway actually supports
+
+The brief says not to assume a saved payment method authorizes recurring charges, and to check what the gateway
+really supports before implementing anything.
+
+**This integration has no recurring mechanism, and none is in use.** Payments go through Cashfree's hosted
+checkout (`createOrder` / `fetchOrder` in `server/src/services/cashfree.ts`, `payWith` in `src/lib/cashfree.ts`)
+one order at a time. No mandate, UPI Autopay, eMandate or Subscriptions API is called anywhere in the codebase,
+and no payment instrument is stored. There is therefore no standing authority to charge anyone.
+
+So renewal is implemented as **notification plus one-tap checkout**, and labelled as exactly that:
+
+- `runMonthlyRenewalNotices()` runs hourly. Three days before a month ends, and again once it has fallen due, it
+  emails the owner the period that is coming up and a link to pay. At most one notice per shop per day.
+- The email says in plain words: *"This is a reminder, not a charge: we do not hold any standing authority to
+  take the money, so nothing is collected until you pay."*
+- The Subscription page says the same before anyone commits: *"nothing is taken from your account on its own,
+  because we hold no standing authority to charge you."*
+- **No licence is ever extended without a settled payment.** A regression test asserts this directly: it runs
+  the notice job against a shop whose month has ended and checks `license_end` is unchanged.
+- Monthly shops are excluded from the 15/7/1-day yearly reminder, so nobody is told twice.
+- A configurable grace period (default 5 days, Super admin → Monthly billing) keeps the workspace working after a
+  month ends, so a late payment does not lock a shop out mid-trade.
+
+**Not delivered, and why:** true auto-debit. Enabling it needs Cashfree Subscriptions (UPI Autopay / eMandate)
+activated on the merchant account, which cannot be verified or switched on from the codebase. If that product is
+active on the account, the renewal flow above is the place it would attach. Until then nothing in the product
+claims a subscription renews by itself.
+
+## 10.4 The Mantra driver link was dead
+
+Attendance → Thumb scanner offered **Get the Mantra driver** pointing at
+`download.mantratecapp.com/Index/Driver`, which now returns *404 – File or directory not found*. A setup step
+that sends a customer to a 404 is worse than no button.
+
+The address is no longer written into the page. It is set in Super admin → Configuration → Apps on the website,
+beside the Android and bridge uploads, so it can be corrected in a minute without a release. The same screen
+accepts a hosted `.exe` instead, for the day Mantra grants redistribution rights. With neither set, the setup
+page says to ask support rather than offering a link that may have moved.
+
+**Open for the business owner:** paste Mantra's current driver page into that field. Their download has moved at
+least once, and no URL has been verified from this environment — the hosts are outside the sandbox's network
+allowlist, so guessing one would have swapped a known 404 for an unknown one.
+
+## 10.5 Still outstanding from this brief
+
+Honest list of what this slice does *not* cover: add-on billing does not yet follow the subscription's monthly
+cycle (add-ons remain yearly); the multiple check-in/check-out state machine already pairs in/out per day but
+has no debounce window; and the MFS100 V54 hardware acceptance test remains **NOT VERIFIED** — it needs the
+physical device, and no mocked scan has been or will be reported as a hardware test.
+
+## 10.6 Verification
+
+| Check | Result |
+|---|---|
+| `shared/billing.test.ts` — calendar months, leap years, proration, price comparison, grace | 15/15 |
+| `server/test/subscriptionPlans.test.ts` — monthly quote, settlement, period recorded, replay, notice-not-charge | 28/28 |
+| `server/test/attendance.test.ts` — fingerprint required, refusals, replay, by-hand correction | 13/13 |
+| `tsc --noEmit` | clean |
+| Production build | succeeds |
+| Billing page, real browser, both cycles | correct period, prices, tax and total; overflow 0; 0 page errors |
+| Public pricing page, both tabs | real monthly rate and the yearly comparison on every paid plan |

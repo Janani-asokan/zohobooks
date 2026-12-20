@@ -11,6 +11,11 @@ export interface AppsInfo {
   windows: { url: string };
   /** The Windows fingerprint bridge, when a build has been published. Null until one is uploaded. */
   bridge: { url: string; version: string; bytes: number; fileName: string } | null;
+  /**
+   * Where the scanner maker's Windows driver comes from: a file we serve (hosted), or their own download page.
+   * Null when neither is set, and then nothing offers a link that might have moved.
+   */
+  driver: { url: string; hosted: boolean; version: string; bytes: number; fileName: string } | null;
 }
 const ua = () => (typeof navigator === 'undefined' ? '' : navigator.userAgent);
 export const onAndroid = () => /Android/i.test(ua());
