@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Check, Crown, Headset, Sparkles } from 'lucide-react';
 import { api } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
+import { AddonArt } from '@/components/site/AddonArt';
 import { openHelpDesk } from '@/components/PublicHelp';
 import { LxFooter, LxHeader } from './LandingChrome';
 import '@/styles/landing-lx.css';
@@ -79,6 +80,7 @@ export default function Pricing() {
                   const from = prices.length ? Math.min(...prices) : null;
                   return (
                     <Link key={a.key} to={addonHref(a.key)} className="lx-addon">
+                      <AddonArt feature={a.key} />
                       <b>{a.name}</b><p>{a.summary}</p>
                       <span>{from != null ? `${a.levels.length > 1 ? 'from ' : ''}₹${inr(from)}/month` : 'Included'}</span>
                       <em className="lx-addon-go">{inApp ? 'Add it' : 'Start free, add it later'} <ArrowRight size={14} /></em>

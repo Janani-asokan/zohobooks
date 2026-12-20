@@ -147,17 +147,20 @@ export function requireSuper(req: Request, _res: Response, next: NextFunction) {
 
 /**
  * Shop users only; also enforces workspace active + license validity + first-login password change.
- * allowExpired lets the owner reach license renewal after expiry.
+ * allowExpired lets the owner reach license renewal after expiry. expiryExempt does the same for named paths
+ * inside an otherwise gated mount -- the add-on marketplace, which a lapsed shop has to be able to read and buy
+ * from. Everything else under that mount stays shut, so expiry is never a way round the licence.
  */
 export const requireShopUser =
-  (opts: { allowExpired?: boolean } = {}) =>
+  (opts: { allowExpired?: boolean; expiryExempt?: RegExp[] } = {}) =>
   async (req: Request, _res: Response, next: NextFunction) => {
     try {
       const ctx = req.ctx;
       if (ctx?.kind !== 'user') throw new HttpError(401, 'Please sign in', 'unauthenticated');
       const [shop] = await query('SELECT active, license_end FROM shops WHERE id = $1', [ctx.shopId]);
       if (!shop?.active) throw new HttpError(403, 'This workspace has been deactivated. Contact your service provider.', 'workspace_inactive');
-      if (!opts.allowExpired && shop.license_end < todayISO()) throw new HttpError(402, 'Your software license has expired. Please renew to continue.', 'license_expired');
+      const exempt = opts.allowExpired || (opts.expiryExempt ?? []).some((re) => re.test(req.path));
+      if (!exempt && shop.license_end < todayISO()) throw new HttpError(402, 'Your software license has expired. Please renew to continue.', 'license_expired');
       if (ctx.mustChangePassword) throw new HttpError(403, 'Please set a new password to continue', 'password_change_required');
       next();
     } catch (e) {

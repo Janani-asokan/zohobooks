@@ -40,7 +40,7 @@ import { inventoryRouter } from './routes/shop/inventory';
 import { accountingRouter } from './routes/shop/accounting';
 import { lendingRouter } from './routes/shop/lending';
 import { adminRouter } from './routes/shop/admin';
-import { featuresRouter } from './routes/shop/features';
+import { featuresRouter, marketplaceRouter } from './routes/shop/features';
 import { featureGate } from './services/features';
 import { aiContext } from './services/aiUsage';
 import { outboundStore } from './services/outbound';
@@ -151,7 +151,11 @@ export function createApp() {
   app.use('/api/kiosk', kioskRouter);
   app.use('/api/platform', platformRouter);
   app.use('/api/billing', requireShopUser({ allowExpired: true }), billingRouter);
-  app.use('/api/shop', requireShopUser(), idempotency, featureGate, aiContext, shopOutboundCtx, auditWrites, featuresRouter, coreRouter, catalogRouter, labelsRouter, appDevicesRouter, supportRouter, licensesRouter, transfersRouter, salesRouter, moneyRouter, purchasingRouter, reportsRouter, filesRouter, challansRouter, offersRouter, dataRouter, fieldRouter, attendanceRouter, hrRouter, peopleRouter, gstinRouter, smsRouter, briefingRouter, inventoryRouter, accountingRouter, lendingRouter, adminRouter);
+  // The add-on marketplace: list, ask for, order and settle. These and nothing else.
+  const MARKETPLACE = /^\/features(\/|$)/;
+  // The add-on marketplace stays open to a lapsed shop, exactly like the renewal page, so it can see what it
+  // owns, choose what it wants and pay; the rest of /api/shop stays shut until the licence is live again.
+  app.use('/api/shop', requireShopUser({ expiryExempt: [MARKETPLACE] }), idempotency, featureGate, aiContext, shopOutboundCtx, auditWrites, marketplaceRouter, featuresRouter, coreRouter, catalogRouter, labelsRouter, appDevicesRouter, supportRouter, licensesRouter, transfersRouter, salesRouter, moneyRouter, purchasingRouter, reportsRouter, filesRouter, challansRouter, offersRouter, dataRouter, fieldRouter, attendanceRouter, hrRouter, peopleRouter, gstinRouter, smsRouter, briefingRouter, inventoryRouter, accountingRouter, lendingRouter, adminRouter);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found', 'not_found')));
   app.use('/api', errorHandler);
 

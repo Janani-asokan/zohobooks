@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Check, Clock, CreditCard, Loader2, Puzzle, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import { api, ApiError } from '@/api/client';
@@ -10,6 +10,7 @@ import { useMut, useOrg } from '@/api/hooks';
 import { templateByKey } from '../../../shared/templates';
 import { useAuth, useShopUser } from '@/context/AuthContext';
 import { Badge, Field, Modal, PageHeader } from '@/components/ui';
+import { AddonArt } from '@/components/site/AddonArt';
 import { fmtDate, money } from '@/lib/format';
 
 interface Level { key: string; name: string; description: string; monthly: number; yearly: number }
@@ -109,13 +110,27 @@ export default function Features() {
       <PageHeader title="Features & add-ons" icon={Puzzle}
         subtitle="Pay only for what your business uses. Turning something off hides it; nothing you saved is ever deleted." />
 
+      {me.shop.licenseExpired && (
+        <div className="card card-body" style={{ borderColor: 'var(--amber-300, #fcd34d)', background: 'var(--amber-50, #fffbeb)', marginBottom: 16 }}>
+          <div className="row between" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div>
+              <strong>Your licence expired on {fmtDate(me.shop.licenseEnd)}.</strong>
+              <p className="small muted" style={{ margin: '4px 0 0' }}>Nothing has been deleted. Choose the add-ons you want to keep or add, then renew — they switch on with the licence.</p>
+            </div>
+            <Link to="/app/billing" className="btn btn-primary"><CreditCard size={15} /> Renew the licence</Link>
+          </div>
+        </div>
+      )}
+
       <section className="card card-body feature-core">
         <div><h3 style={{ margin: 0 }}><Check size={16} /> Included for every business</h3>
           <ul className="feature-includes cols">{CORE.map((c) => <li key={c}><Check size={14} /> {c}</li>)}</ul></div>
         {monthly > 0 && <div className="feature-total"><span className="small muted">Your add-ons</span><strong>{money(monthly)}</strong><span className="small muted">per month</span></div>}
       </section>
 
-      {me.has('ai') && <AiCreditsCard />}
+      {/* AI credits are a working feature, not a shop window: with the licence lapsed the call is refused, so the
+          card would sit there as a grey block forever. */}
+      {me.has('ai') && !me.shop.licenseExpired && <AiCreditsCard />}
 
       {q.isLoading && <div className="skeleton mt-16" style={{ height: 320 }} />}
       {/* One continuous grid (each card names its area), so a group with a single add-on leaves no empty half-row. */}
@@ -127,6 +142,7 @@ export default function Features() {
               return (
                 <article key={f.key} id={`feature-${f.key}`} className={`card feature-card ${f.on ? 'is-on' : ''} ${focus === f.key ? 'is-focus' : ''}`}>
                   <span className="feature-area">{group}</span>
+                  <AddonArt feature={f.key} />
                   <div className="row between" style={{ alignItems: 'flex-start', gap: 8 }}>
                     <div style={{ minWidth: 0 }}><h4>{f.name}</h4>{trade?.features.includes(f.key) && <span className="small" style={{ color: 'var(--brand-700)', fontWeight: 600 }}>Recommended for {trade.name.toLowerCase()}</span>}</div>
                     {f.on ? <Badge tone={f.source === 'trial' ? 'amber' : 'green'}>{SOURCE[f.source ?? ''] ?? 'On'}{f.endsOn ? ` till ${fmtDate(f.endsOn)}` : ''}</Badge>
@@ -291,6 +307,8 @@ function AiCreditsCard() {
   const ask = useMut(() => api.post('/shop/ai/topup', {}), [['ai-usage']], { success: 'Request sent. We will call you to add the credits.' });
   const withdraw = useMut(() => api.del('/shop/ai/topup'), [['ai-usage']], { success: 'Request withdrawn' });
   const d = q.data;
+  // A failed call must not leave a grey block on the page for ever.
+  if (q.isError) return null;
   if (!d) return <div className="skeleton mt-16" style={{ height: 160 }} />;
   const b = d.balance;
   const tone = b.pct >= 100 ? 'full' : b.pct >= 80 ? 'warn' : '';

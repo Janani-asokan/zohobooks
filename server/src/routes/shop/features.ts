@@ -16,10 +16,19 @@ import { notFound } from '../../http';
 import { cancelRequest, loadEntitlements, priceList, requestFeature, shopFeatureHistory } from '../../services/features';
 import { T } from './ctx';
 
-/** The owner's Features page: what can be switched on, what it costs, what this shop has, and asking for more. */
+/**
+ * The add-on marketplace: what can be switched on, what it costs, what this shop has, and buying it.
+ *
+ * Mounted so that a shop whose licence has EXPIRED can still reach it. An expired shop has to be able to see its
+ * plan, see the add-ons it owns, pick what it wants and pay -- locking it out of the shop window is how you lose
+ * a renewal. Nothing here turns a feature on by itself; only a verified payment does that.
+ */
+export const marketplaceRouter = Router();
+
+/** The rest of the Features page -- AI credits -- which needs a live licence like any other working feature. */
 export const featuresRouter = Router();
 
-featuresRouter.get(
+marketplaceRouter.get(
   '/features',
   perm('admin'),
   T(async (_db, _req, c) => {
@@ -50,7 +59,7 @@ featuresRouter.get(
   }),
 );
 
-featuresRouter.post(
+marketplaceRouter.post(
   '/features/:key/request',
   perm('admin'),
   T(async (db, req, c) => {
@@ -61,7 +70,7 @@ featuresRouter.post(
   }),
 );
 
-featuresRouter.delete(
+marketplaceRouter.delete(
   '/features/:key/request',
   perm('admin'),
   T(async (db, req, c) => {
@@ -80,7 +89,7 @@ featuresRouter.delete(
  * Nothing is turned on here. The row is written first, with the price and tax we worked out on the server, so the
  * add-on can only ever be switched on by a payment Cashfree itself confirms.
  */
-featuresRouter.post(
+marketplaceRouter.post(
   '/features/:key/order',
   perm('admin'),
   T(async (_db, req, c) => {
@@ -126,7 +135,7 @@ featuresRouter.post(
  * Did that add-on payment go through? Cashfree is asked, not the browser. Safe to call twice: the second call
  * sees the row is already paid and changes nothing.
  */
-featuresRouter.post(
+marketplaceRouter.post(
   '/features/checkout/verify',
   perm('admin'),
   T(async (_db, req, c) => {

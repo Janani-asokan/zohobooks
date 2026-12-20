@@ -2,9 +2,9 @@ import { SalesPanel } from '@/components/SalesPanel';
 import { isPaidShop } from '../../../shared/support';
 import '@/styles/sales.css';
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CreditCard, ShieldCheck, Loader2, AlertTriangle, CheckCircle2, Phone, Download } from 'lucide-react';
+import { CreditCard, ShieldCheck, Loader2, AlertTriangle, CheckCircle2, Phone, Download, Puzzle } from 'lucide-react';
 import { api, ApiError, download } from '@/api/client';
 import { useAuth, useShopUser } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -109,6 +109,14 @@ export default function Billing() {
       {me.shop.licenseExpired && (
         <div className="row" style={{ gap: 10, padding: '14px 16px', borderRadius: 8, background: 'var(--red-50)', color: 'var(--red-600)', marginBottom: 16, fontWeight: 600 }}>
           <AlertTriangle size={18} /> Your license expired on {fmtDate(me.shop.licenseEnd)}. Renew to unlock your workspace — your data is safe.
+        </div>
+      )}
+      {/* Expiry must not shut the shop window. The add-ons it already owns, and the ones it could add, stay one
+          click away so a renewal can be decided in full rather than guessed at. */}
+      {me.shop.licenseExpired && (
+        <div className="row" style={{ gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
+          <Link to="/app/features" className="btn btn-secondary"><Puzzle size={15} /> See your add-ons</Link>
+          <span className="small muted">Everything you have bought is still here. Pick what you want to keep, then renew.</span>
         </div>
       )}
       {/* The licence, as a card the business owns: plan edition, licensed-to name, number, dates and add-ons. */}

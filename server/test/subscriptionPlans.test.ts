@@ -185,3 +185,42 @@ describe('never charging twice for the same thing', () => {
     expect(Number(row.amount)).toBeGreaterThan(0);
   });
 });
+
+/**
+ * An expired licence locks the shop out of its workspace -- but not out of the shop window. It still has to be
+ * able to see the add-ons it owns, see what else is on offer, and pay. Shutting that door is how a renewal is
+ * lost, so these are pinned down rather than left to the page to get right.
+ */
+describe('what an expired shop can still do', () => {
+  it('can still read the add-on marketplace', async () => {
+    await setShop('standard', -14);
+    const r = await owner.get('/api/shop/features');
+    expect(r.status).toBe(200);
+    expect(Array.isArray(r.body.features)).toBe(true);
+    expect(r.body.features.length).toBeGreaterThan(0);
+  });
+
+  it('can still start an add-on purchase, and the order is written down against the shop', async () => {
+    await setShop('standard', -14);
+    const calls = stub(() => json({ order_id: 'x', payment_session_id: 's' }));
+    const made = await owner.post('/api/shop/features/lending/order').send({ level: 'standard', years: 1 });
+    expect(made.status).toBe(200);
+    const row = (await query('SELECT * FROM subscription_payments WHERE gateway_order_id = $1', [String(calls[0].body.order_id)]))[0];
+    expect(row.kind).toBe('addon');
+    expect(row.feature_key).toBe('lending');
+  });
+
+  it('still refuses the working parts of the app, so expiry is not a way round the licence', async () => {
+    await setShop('standard', -14);
+    const r = await owner.get('/api/shop/ai/usage');
+    expect(r.status).toBe(402);
+  });
+
+  it('keeps every add-on the shop already bought -- expiry deletes nothing', async () => {
+    await setShop('standard', 30);
+    const before = (await query("SELECT count(*)::int AS n FROM shop_features WHERE shop_id = $1", [shopId]))[0].n;
+    await setShop('standard', -14);
+    const after = (await query("SELECT count(*)::int AS n FROM shop_features WHERE shop_id = $1", [shopId]))[0].n;
+    expect(after).toBe(before);
+  });
+});

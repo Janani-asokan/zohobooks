@@ -4,6 +4,9 @@ import { Loader2 } from 'lucide-react';
 import { homeFor, useAuth } from '@/context/AuthContext';
 import ForcePasswordChange from '@/pages/ForcePasswordChange';
 
+/** The only pages an expired shop may open: renew, or choose the add-ons to renew with. */
+const EXPIRED_OK: string[] = ['/app/billing', '/app/features'];
+
 export function FullPageSpinner() {
   // Normally gone in a second. If the connection is slow, say so; if it stalls, the request gives up after 25 s
   // (api/client) and the app moves on (login page, or the last copy it saw when offline).
@@ -35,7 +38,10 @@ export function ProtectedRoute({ kind }: { kind: 'super' | 'user' }) {
   if (me.kind === 'super' && me.user.mustChangePassword) return <ForcePasswordChange />;
   if (me.kind === 'user') {
     if (me.user.mustChangePassword) return <ForcePasswordChange />;
-    if (me.shop.licenseExpired && !location.pathname.startsWith('/app/billing')) return <Navigate to="/app/billing" replace />;
+    // An expired shop is held to the two pages that can end the expiry: the renewal page and the add-on
+    // marketplace. It has to be able to see what it owns and pick what it wants before it pays, not be bounced
+    // to a single price list.
+    if (me.shop.licenseExpired && !EXPIRED_OK.some((p) => location.pathname.startsWith(p))) return <Navigate to="/app/billing" replace />;
   }
   return <Outlet />;
 }
