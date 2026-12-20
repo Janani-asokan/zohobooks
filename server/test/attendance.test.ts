@@ -16,7 +16,7 @@ beforeAll(async () => {
   await freshDb();
   shopId = (await query("SELECT shop_id FROM users WHERE email = 'owner@shop.com'"))[0].shop_id;
   await query("DELETE FROM shop_features WHERE shop_id = $1 AND feature_key = 'attendance'", [shopId]);
-  await setLevel('thumb');
+  await setLevel('manual');
 });
 
 describe('what a check-in has to prove', () => {
@@ -32,12 +32,12 @@ describe('what a check-in has to prove', () => {
     for (const lvl of ['manual', 'thumb']) {
       await setLevel(lvl);
       const me = (await sales.get('/api/shop/attendance/me')).body;
-      expect(me, lvl).toMatchObject({ level: lvl, needs: { selfie: false, biometric: false }, canManage: false });
+      expect(me, lvl).toMatchObject({ level: lvl, needs: { selfie: false, biometric: false, fingerprint: lvl === 'thumb' }, canManage: false });
     }
   });
 
   it('checks in and out on a plain tap, and will not punch the same way twice', async () => {
-    await setLevel('thumb');
+    await setLevel('manual');
     const i = await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, accuracy: 12 });
     expect(i.status, JSON.stringify(i.body)).toBe(200);
     expect(i.body).toMatchObject({ kind: 'in', method: 'location' });
@@ -59,6 +59,59 @@ describe('what a check-in has to prove', () => {
   it('staff see only their own and cannot open the register', async () => {
     expect((await sales.get('/api/shop/attendance/day')).status).toBe(403);
     expect((await sales.get('/api/shop/attendance/me')).status).toBe(200);
+  });
+});
+
+/*
+ * The owner's switch has to mean something. With "Fingerprint required" on, a punch from a browser that carries no
+ * finger read is refused outright — the whole complaint was that attendance was being marked with no fingerprint
+ * while the setting said otherwise.
+ */
+describe('fingerprint required', () => {
+  let sales: Awaited<ReturnType<typeof login>>;
+  beforeAll(async () => { sales = await login('sales@shop.com', 'sales123'); });
+
+  it('refuses a plain tap and says the finger has to be registered first', async () => {
+    await setLevel('thumb');
+    await query('DELETE FROM attendance_thumbs WHERE shop_id = $1', [shopId]);
+    const r = await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, accuracy: 12 });
+    expect(r.status, JSON.stringify(r.body)).toBe(400);
+    expect(r.body.code).toBe('fingerprint_required');
+    expect(JSON.stringify(r.body)).toMatch(/haven’t registered one yet/);
+    expect((await sales.get('/api/shop/attendance/me')).body).toMatchObject({ needs: { fingerprint: true }, enrolled: false });
+  });
+
+  it('still refuses a plain tap once a finger is registered, and points at the reader', async () => {
+    const uid = (await query("SELECT id FROM users WHERE email = 'sales@shop.com'"))[0].id;
+    await query("INSERT INTO attendance_thumbs (shop_id, user_id, scanner_id, finger, template, template_v, enrol_group) VALUES ($1,$2,$3,'right_thumb',$4,0,gen_random_uuid())",
+      [shopId, uid, '11317173', Buffer.from('test-template')]);
+    expect((await sales.get('/api/shop/attendance/me')).body).toMatchObject({ enrolled: true });
+    const r = await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, accuracy: 12 });
+    expect(r.status).toBe(400);
+    expect(JSON.stringify(r.body)).toMatch(/scanner/);
+  });
+
+  it('takes the punch when it carries a finger read, and will not take the same reading twice', async () => {
+    const rd = { serial: '11317173', model: 'MFS100', quality: 66, hash: 'a'.repeat(64) };
+    const i = await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, accuracy: 12, rd });
+    expect(i.status, JSON.stringify(i.body)).toBe(200);
+    expect(i.body).toMatchObject({ kind: 'in', method: 'rd' });
+    const again = await sales.post('/api/shop/attendance/mark').send({ kind: 'out', ...SHOP, rd });
+    expect(again.status).toBe(409);
+    expect(JSON.stringify(again.body)).toMatch(/already been used/);
+    const o = await sales.post('/api/shop/attendance/mark').send({ kind: 'out', ...SHOP, rd: { ...rd, hash: 'b'.repeat(64) } });
+    expect(o.status, JSON.stringify(o.body)).toBe(200);
+  });
+
+  it('leaves the owner a by-hand correction, recorded as one, while the finger is required', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const wh = (await query("SELECT id FROM users WHERE email = 'warehouse@shop.com'"))[0].id;
+    const m = await owner.post('/api/shop/attendance/manual').send({ userId: wh, kind: 'in', at: new Date(Date.now() - 60_000).toISOString(), note: 'Reader was down' });
+    expect(m.status, JSON.stringify(m.body)).toBe(200);
+    expect(m.body).toMatchObject({ method: 'manual', manual: true });
+    expect(m.body.note).toMatch(/Reader was down \(marked by /);
+    await query('DELETE FROM attendance_marks WHERE shop_id = $1', [shopId]);
+    await setLevel('manual');
   });
 });
 

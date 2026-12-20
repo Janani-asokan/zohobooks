@@ -526,8 +526,8 @@ interface StaffRow { id: string; name: string; role: string; active: boolean; sh
  * buying a level. Location-only is the default so nobody is shut out by a phone without a fingerprint reader.
  */
 const METHODS: Array<{ key: 'manual' | 'thumb'; name: string; text: string }> = [
-  { key: 'thumb', name: 'Fingerprint scanner', text: 'Staff place a finger on the reader at the shop. The finger is the proof — nothing to type, nothing to tap, no password. Pick this if you have an MFS100.' },
-  { key: 'manual', name: 'Location only', text: 'Staff tap Check in on their own phone; where they were is recorded. For staff who work away from the shop.' },
+  { key: 'thumb', name: 'Fingerprint required', text: 'Every check-in and check-out must be a finger read on the shop’s reader. A punch without one is refused — nobody can check in by tapping a button. Pick this if you have an MFS100. You can still mark someone in by hand from Team today, with a reason, and it is recorded as a manual mark.' },
+  { key: 'manual', name: 'Manual attendance allowed', text: 'Staff tap Check in on their own phone; where they were is recorded. No fingerprint is asked for. For staff who work away from the shop.' },
 ];
 
 function CheckinMethod() {
@@ -536,7 +536,7 @@ function CheckinMethod() {
   const now = me.data?.level ?? 'manual';
   return (
     <section className="card">
-      <div className="card-header"><div><h3>What a check-in must prove</h3><p>Included for every business. Pick what staff have to give when they check in.</p></div></div>
+      <div className="card-header"><div><h3>Attendance verification mode</h3><p>Included for every business. Pick whether a fingerprint is required to check in and out.</p></div></div>
       <div className="card-body hr-methods">
         {METHODS.map((m) => (
           <label key={m.key} className={`hr-method ${now === m.key ? 'is-on' : ''}`}>

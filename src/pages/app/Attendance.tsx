@@ -20,7 +20,7 @@ import { istTime } from '../../../shared/support';
 
 interface MarkRow { id: string; userId: string; userName: string; kind: 'in' | 'out'; day: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; distanceM: number | null; outside: boolean; hasSelfie: boolean; method: 'biometric' | 'selfie' | 'location' | 'manual' | 'thumb' | 'rd'; manual: boolean; note: string; deviceLabel: string | null; late?: boolean }
 interface Me {
-  level: 'manual' | 'biometric' | 'thumb'; needs: { selfie: boolean; biometric: boolean }; canManage: boolean; reportees: number; day: string; state: 'in' | 'out'; marks: MarkRow[];
+  level: 'manual' | 'biometric' | 'thumb'; needs: { selfie: boolean; biometric: boolean; fingerprint: boolean }; enrolled: boolean; canManage: boolean; reportees: number; day: string; state: 'in' | 'out'; marks: MarkRow[];
   branch: { id: string; name: string; located: boolean; radiusM: number } | null;
   devices: Array<{ id: string; credentialId: string; label: string; createdAt: string; lastUsedAt: string | null }>;
   role: string; business: string;
@@ -60,7 +60,7 @@ export default function Attendance() {
   const go = (t: string) => setParams(t === 'me' ? {} : { tab: t }, { replace: true });
   return (
     <div className="page">
-      <PageHeader title="Attendance" subtitle={d ? `${d.level === 'thumb' ? 'Fingerprint scanner' : d.level === 'biometric' ? 'Fingerprint and location' : 'Location'} at every check-in · shifts, leave and holidays` : ' '} />
+      <PageHeader title="Attendance" subtitle={d ? `${d.level === 'thumb' ? 'Fingerprint required' : 'Manual attendance allowed'} at every check-in · shifts, leave and holidays` : ' '} />
       {d && (
         <div className="tabs hr-tabs" role="tablist" style={{ marginBottom: 16 }}>
           {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => go(k)}>{l}</button>)}
@@ -151,6 +151,12 @@ function MyAttendance({ me }: { me: Me }) {
           {me.state === 'in' ? <><LogOut size={18} /> Check out</> : <><LogIn size={18} /> Check in</>}
         </button>
         <ul className="att-needs small muted">
+          {me.needs.fingerprint && (
+            <li style={me.enrolled ? undefined : { color: 'var(--amber-700)' }}>
+              <Fingerprint size={14} /> Your fingerprint on the shop’s scanner
+              {me.enrolled ? '' : ' — register it first under “My fingerprint”'}
+            </li>
+          )}
           <li><MapPin size={14} /> Your location{me.branch?.located ? ` (within ${me.branch.radiusM} m of ${me.branch.name})` : ''}</li>
         </ul>
         {me.marks.length > 0 && (
@@ -189,7 +195,9 @@ function CheckModal({ me, onClose }: { me: Me; onClose: () => void }) {
   // punch through with the reason written on it, which the owner sees on the register. Nobody is kept standing
   // at the door arguing with a browser permission.
   const locationReady = !!fix || !!geoErr;
-  const ready = locationReady;
+  // Where the owner has turned the fingerprint on, the button stays off until a finger has actually been read on
+  // the scanner. The server refuses such a punch anyway; this is so nobody presses a button that cannot work.
+  const ready = locationReady && (!me.needs.fingerprint || !!scan);
   const submit = async () => {
     setBusy(true);
     const madeAt = new Date();
@@ -246,7 +254,7 @@ function CheckModal({ me, onClose }: { me: Me; onClose: () => void }) {
             </span>
           ) : <span className="muted"><Loader2 size={14} className="spin" /> Finding your location…</span>}
       </div>
-      <RdStep scan={scan} onScan={setScan} needed={false} />
+      <RdStep scan={scan} onScan={setScan} needed={me.needs.fingerprint} enrolled={me.enrolled} />
     </Modal>
   );
 }
@@ -255,11 +263,42 @@ function CheckModal({ me, onClose }: { me: Me; onClose: () => void }) {
  * A UIDAI registered fingerprint scanner (Mantra MFS100 / MFS110 and the like) plugged into this computer. It is offered when
  * one is found, and takes the place of the device's own fingerprint or face unlock on PCs that have none.
  */
-function RdStep({ scan, onScan, needed }: { scan: RdCapture | null; onScan: (c: RdCapture) => void; needed: boolean }) {
+function RdStep({ scan, onScan, needed, enrolled = true }: { scan: RdCapture | null; onScan: (c: RdCapture) => void; needed: boolean; enrolled?: boolean }) {
   const [dev, setDev] = useState<RdDevice | null | undefined>(undefined);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { void rdAvailable().then((d) => setDev(d)); }, []);
+  // The finger is required here, so a missing reader or an unregistered finger has to be said out loud rather
+  // than leaving the person pressing a button that will be refused.
+  if (needed && !enrolled) {
+    return (
+      <div className="att-step warn" style={{ flexWrap: 'wrap' }}>
+        <Fingerprint size={16} />
+        <span>
+          <strong>Register your fingerprint first.</strong>
+          <span className="small muted" style={{ display: 'block', marginTop: 4 }}>
+            This business checks people in on its fingerprint scanner. Open the <strong>My fingerprint</strong> tab to
+            register yours, or ask the owner to mark you in by hand today.
+          </span>
+        </span>
+      </div>
+    );
+  }
+  if (dev === undefined && needed) return <div className="att-step"><ScanLine size={16} /><span className="muted"><Loader2 size={14} className="spin" /> Looking for the fingerprint scanner…</span></div>;
+  if (dev === null && needed) {
+    return (
+      <div className="att-step warn" style={{ flexWrap: 'wrap' }}>
+        <ScanLine size={16} />
+        <span>
+          <strong>No fingerprint scanner found on this device.</strong>
+          <span className="small muted" style={{ display: 'block', marginTop: 4 }}>
+            Check in at the computer or tablet the shop’s reader is plugged into. If the reader is broken, the owner
+            can mark you in by hand from <strong>Team today</strong>.
+          </span>
+        </span>
+      </div>
+    );
+  }
   if (dev === undefined || dev === null) return null;
   const go = async () => {
     setBusy(true); setErr('');

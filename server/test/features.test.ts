@@ -211,7 +211,8 @@ describe('core features every shop gets', () => {
     expect(me.body.level).toBe('manual');
     const set = await basic.put('/api/shop/attendance/method').send({ method: 'thumb' });
     expect(set.status).toBe(200);
-    expect(set.body.needs).toEqual({ selfie: false, biometric: false }); // every method is reachable without paying
+    // Every method is reachable without paying; picking the scanner is what makes a finger compulsory.
+    expect(set.body.needs).toEqual({ selfie: false, biometric: false, fingerprint: true });
     await basic.put('/api/shop/attendance/method').send({ method: 'manual' });
   });
 

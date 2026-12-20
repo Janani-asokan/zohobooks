@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { rateLimit, type UserCtx } from '../../auth';
 import { audit } from '../../audit';
 import { many, one, type Db } from '../../db';
-import { badRequest, conflict, forbidden, notFound, parse } from '../../http';
+import { HttpError, badRequest, conflict, forbidden, notFound, parse } from '../../http';
 import { istDate } from '../../../../shared/support';
 import { attendanceSummary, type Mark } from '../../../../shared/attendance';
 import { km } from './field';
@@ -38,12 +38,16 @@ const level = async (db: Db, shopId: string) =>
 /**
  * Nothing is demanded at the gate but the finger. No level asks for a selfie, and none asks the person to
  * confirm with their device's passkey either: both were steps people got stuck on, and neither proved anything
- * the shop's own fingerprint reader doesn't prove better. 'thumb' means the shop punches on that reader.
+ * the shop's own fingerprint reader doesn't prove better. 'thumb' means the shop punches on that reader, and
+ * then a punch must carry a finger read on it — that is what the owner is turning on.
  * Location is recorded when the device offers it, as it is at every level.
  */
-const needs = (_lvl: string) => ({ selfie: false, biometric: false });
+const needs = (lvl: string) => ({ selfie: false, biometric: false, fingerprint: lvl === 'thumb' });
 /** The shop punches on a fingerprint reader, so the finger is the proof and nothing else is demanded. */
 const thumbOnly = (lvl: string) => lvl === 'thumb';
+/** Has this person registered a finger? Without one they cannot punch where the finger is required. */
+const hasThumb = async (db: Db, shopId: string, userId: string) =>
+  !!(await one(db, 'SELECT 1 FROM attendance_thumbs WHERE shop_id = $1 AND user_id = $2 LIMIT 1', [shopId, userId]));
 
 const markOut = (m: any) => ({
   id: m.id, userId: m.user_id, userName: m.user_name, kind: m.kind, day: typeof m.day === 'string' ? m.day : istDate(m.day), at: m.at,
@@ -72,6 +76,8 @@ attendanceRouter.get('/attendance/me', T(async (db, req, c) => {
   const b = await homeBranch(db, c.shopId, c.id);
   return {
     level: lvl, needs: needs(lvl), canManage: canManage(c), day: today(),
+    /** Whether this person has a finger registered: where the finger is required, they cannot punch without one. */
+    enrolled: await hasThumb(db, c.shopId, c.id),
     // Said out loud so a manager who cannot see the register and the team board is told why, and in which
     // business: the permission comes from the role held in the business being worked in, not the home one.
     role: c.role, business: (await one(db, 'SELECT name FROM shops WHERE id = $1', [c.shopId]))?.name ?? '',
@@ -129,6 +135,17 @@ attendanceRouter.post('/attendance/mark', rateLimit('att-mark', 30, 60 * 60_000)
   if (b.kind === 'out' && state === 'out') throw conflict('You haven’t checked in today.');
   const selfie = b.selfie ? selfieBytes(b.selfie) : null;
   if (need.selfie && !selfie) throw badRequest('Take a selfie to check in.');
+  // The owner has turned the fingerprint on for this business, so a punch from a browser has to carry a finger
+  // read on the shop's own scanner. Without one it is refused outright — turning the setting on and still letting
+  // people tap "Check in" would be worse than not having the setting. Someone who genuinely cannot scan (reader
+  // broken, finger injured) is marked in by hand by the owner on /attendance/manual, which is recorded as a
+  // manual mark with a reason against the manager's name.
+  if (need.fingerprint && !b.rd) {
+    throw new HttpError(400, (await hasThumb(db, c.shopId, c.id))
+      ? 'This business needs a fingerprint to check in. Place your finger on the shop’s scanner.'
+      : 'This business needs a fingerprint to check in, and you haven’t registered one yet. Open “My fingerprint” to register, or ask the owner to mark you by hand.',
+    'fingerprint_required');
+  }
   if (b.lat === undefined || b.lng === undefined) {
     // A shop on the fingerprint reader has already proved who it is; a missing location is noted, not refused.
     if (!b.noLocation && !thumbOnly(lvl)) throw badRequest('Your location is needed to check in.');
