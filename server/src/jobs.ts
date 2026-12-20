@@ -13,6 +13,7 @@ import { todayISO } from './auth';
 import { runLicenseJob } from './services/licenses';
 import { lastDayOfMonth, monthlyGraceEnd, nextDay } from '../../shared/billing';
 import { billingPolicy } from './services/subscriptionCycle';
+import { featureByKey } from '../../shared/features';
 
 const addPeriod = (iso: string, f: string) => {
   const d = new Date(iso + 'T00:00:00');
@@ -122,31 +123,56 @@ export async function runLicenseReminders() {
  */
 export async function runMonthlyRenewalNotices() {
   const policy = await billingPolicy();
+  // Every shop with something monthly falling due: the licence, an add-on, or both. One email covers the lot,
+  // because three separate emails about the same 1st of the month is how people stop reading them.
   const rows = await query(
-    `SELECT s.id, s.name, to_char(s.license_end, 'YYYY-MM-DD') AS license_end, u.email, u.name AS owner,
+    `SELECT s.id, s.name, to_char(s.license_end, 'YYYY-MM-DD') AS license_end, s.billing_cycle, u.email, u.name AS owner,
             s.license_end - current_date AS days
        FROM shops s JOIN users u ON u.shop_id = s.id AND u.role = 'Owner'
-      WHERE s.active AND s.billing_cycle = 'monthly' AND s.plan_id <> 'trial'
-        AND s.license_end - current_date <= 3
-        AND (s.last_expiry_reminder IS NULL OR s.last_expiry_reminder < current_date)`,
+      WHERE s.active AND s.plan_id <> 'trial'
+        AND (s.last_expiry_reminder IS NULL OR s.last_expiry_reminder < current_date)
+        AND (
+          (s.billing_cycle = 'monthly' AND s.license_end - current_date <= 3)
+          OR EXISTS (SELECT 1 FROM shop_features f WHERE f.shop_id = s.id AND f.status = 'active'
+                       AND f.cycle = 'monthly' AND f.source = 'paid'
+                       AND f.ends_on IS NOT NULL AND f.ends_on - current_date <= 3)
+        )`,
   );
+  let sent = 0;
   for (const r of rows) {
-    const next = nextDay(String(r.license_end));
-    const period = `${next} to ${lastDayOfMonth(next)}`;
-    const over = Number(r.days) < 0;
+    const addons = await query(
+      `SELECT f.feature_key, to_char(f.ends_on, 'YYYY-MM-DD') AS ends_on FROM shop_features f
+        WHERE f.shop_id = $1 AND f.status = 'active' AND f.cycle = 'monthly' AND f.source = 'paid'
+          AND f.ends_on IS NOT NULL AND f.ends_on - current_date <= 3
+        ORDER BY f.ends_on, f.feature_key`,
+      [r.id],
+    );
+    const licenceDue = r.billing_cycle === 'monthly' && Number(r.days) <= 3;
+    const lines: string[] = [];
+    if (licenceDue) {
+      const next = nextDay(String(r.license_end));
+      lines.push(`· Your subscription, paid up to ${r.license_end}. The next month runs ${next} to ${lastDayOfMonth(next)}.`);
+    }
+    for (const a of addons) {
+      const next = nextDay(String(a.ends_on));
+      lines.push(`· ${featureByKey(String(a.feature_key))?.name ?? a.feature_key}, paid up to ${a.ends_on}. The next month runs ${next} to ${lastDayOfMonth(next)}.`);
+    }
+    if (!lines.length) continue;
+    const over = licenceDue && Number(r.days) < 0;
     const grace = monthlyGraceEnd(String(r.license_end), policy.graceDays);
     await sendMail({
       kind: 'licence_expiry', shopId: r.id,
       to: r.email,
-      subject: over ? `Your Corpus360 Lite monthly payment is due` : `Your Corpus360 Lite month ends on ${r.license_end}`,
-      text: `Hi ${r.owner},\n\nThe monthly subscription for "${r.name}" is paid up to ${r.license_end}.`
-        + `\n\nThe next month runs ${period}. Pay for it at ${config.appUrl}/app/billing.`
+      subject: over ? 'Your Corpus360 Lite monthly payment is due' : `Corpus360 Lite: what renews next for ${r.name}`,
+      text: `Hi ${r.owner},\n\nThese are the monthly items coming up for "${r.name}":\n\n${lines.join('\n')}`
+        + `\n\nPay for them at ${config.appUrl}/app/billing (subscription) and ${config.appUrl}/app/features (add-ons).`
         + `\n\nThis is a reminder, not a charge: we do not hold any standing authority to take the money, so nothing`
-        + ` is collected until you pay.${over ? ` The licence keeps working until ${grace}.` : ''}`,
+        + ` is collected until you pay.${over ? ` Your licence keeps working until ${grace}.` : ''}`,
     });
     await query('UPDATE shops SET last_expiry_reminder = current_date WHERE id = $1', [r.id]);
+    sent += 1;
   }
-  return rows.length;
+  return sent;
 }
 
 export function startJobs() {

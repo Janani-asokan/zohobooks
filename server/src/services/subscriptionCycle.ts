@@ -142,3 +142,50 @@ export async function monthlyRenewalsDue(withinDays = 3): Promise<RenewalDue[]> 
     };
   });
 }
+
+/**
+ * The same calendar-month rule for an add-on.
+ *
+ * An add-on bought by the month runs to the last day of the month it starts in, then whole months from the 1st —
+ * so a shop paying monthly has its licence and its add-ons falling due together, on one date, instead of a
+ * different renewal every few weeks. Time already paid for is never thrown away: a month bought while an add-on
+ * is still running starts the day after it ends.
+ */
+export async function quoteAddonCycle(
+  db: Db,
+  shopId: string,
+  featureKey: string,
+  price: { monthly: number; yearly: number },
+  want: { cycle: BillingCycle; years: number },
+): Promise<CycleQuote> {
+  const today = businessToday();
+  const cur = await one<{ ends_on: string | null }>(
+    db,
+    `SELECT to_char(ends_on, 'YYYY-MM-DD') AS ends_on FROM shop_features
+       WHERE shop_id = $1 AND feature_key = $2 AND status = 'active'
+         AND starts_on <= current_date AND (ends_on IS NULL OR ends_on >= current_date)
+     ORDER BY ends_on DESC NULLS FIRST LIMIT 1`,
+    [shopId, featureKey],
+  );
+  const start = cur?.ends_on && cur.ends_on >= today ? nextDay(cur.ends_on) : today;
+
+  if (want.cycle === 'yearly') {
+    const endMs = Date.parse(`${start}T00:00:00Z`) + want.years * 365 * 86400000 - 86400000;
+    const end = new Date(endMs).toISOString().slice(0, 10);
+    return {
+      cycle: 'yearly', years: want.years, base: price.yearly * want.years,
+      period: { start, end, days: want.years * 365, whole: true },
+      note: `${want.years} year${want.years > 1 ? 's' : ''}, ${start} to ${end}.`,
+      partMonth: false,
+    };
+  }
+
+  if (!(price.monthly > 0)) throw badRequest('This add-on is not sold by the month. Pay for the year, or ask us.');
+  const policy = await billingPolicy();
+  const charge = firstMonthlyCharge(price.monthly, start, policy.firstPeriod);
+  return {
+    cycle: 'monthly', years: 1, base: charge.amount, period: charge.period,
+    note: `${charge.period.start} to ${charge.period.end}. ${charge.note}`,
+    partMonth: !charge.period.whole,
+  };
+}

@@ -662,21 +662,45 @@ page says to ask support rather than offering a link that may have moved.
 least once, and no URL has been verified from this environment — the hosts are outside the sandbox's network
 allowlist, so guessing one would have swapped a known 404 for an unknown one.
 
-## 10.5 Still outstanding from this brief
+## 10.5 Add-ons follow the subscription
 
-Honest list of what this slice does *not* cover: add-on billing does not yet follow the subscription's monthly
-cycle (add-ons remain yearly); the multiple check-in/check-out state machine already pairs in/out per day but
-has no debounce window; and the MFS100 V54 hardware acceptance test remains **NOT VERIFIED** — it needs the
+Add-ons can now be bought by the month on the same calendar months, so a shop paying monthly has **one** date to
+remember rather than a separate renewal for every add-on it owns. The buy screen offers "By the year" or "By the
+month" and shows both prices with the yearly saving; an add-on with no monthly price stays yearly-only and the
+choice is not offered for it.
+
+Worked example from the live screen, on 20 December: AI assistant · Plus is ₹999 a month or ₹9,990 a year
+(saving ₹1,998). Bought monthly today it reads *"This payment covers 20 Dec 2026 – 31 Dec 2026. Only the 12 days
+left of this month are charged, out of 31."* — ₹386.71 + GST = **₹456.32**. The next period is 1–31 January.
+
+The same rules as the subscription apply: the period is quoted, charged and settled as one, so a late payment
+still buys what it paid for; replaying an order does not buy a second month; buying while an add-on is still
+running starts the day after it ends; and the part month follows the super admin's policy. `shop_features.cycle`
+records which way each add-on is paid for, the card shows "monthly, paid to <date>", and its action button reads
+"Pay for next month".
+
+Renewal notices are **one email, not several**: the job now gathers the subscription and every monthly add-on
+falling due within three days for a shop and lists them in a single message, because three separate emails about
+the same 1st of the month is how people stop reading them. It still only notifies — a regression test asserts the
+add-on's `ends_on` is unchanged after the job runs.
+
+## 10.6 Still outstanding from this brief
+
+Honest list of what is *not* covered: the multiple check-in/check-out state machine already pairs in/out per day
+but has no debounce window; and the MFS100 V54 hardware acceptance test remains **NOT VERIFIED** — it needs the
 physical device, and no mocked scan has been or will be reported as a hardware test.
 
-## 10.6 Verification
+## 10.7 Verification
 
 | Check | Result |
 |---|---|
 | `shared/billing.test.ts` — calendar months, leap years, proration, price comparison, grace | 15/15 |
 | `server/test/subscriptionPlans.test.ts` — monthly quote, settlement, period recorded, replay, notice-not-charge | 28/28 |
+| `server/test/addonCheckout.test.ts` — monthly add-on quote, period, cycle recorded, replay, one notice | 19/19 |
+| Full suite | 919/919 |
 | `server/test/attendance.test.ts` — fingerprint required, refusals, replay, by-hand correction | 13/13 |
 | `tsc --noEmit` | clean |
 | Production build | succeeds |
 | Billing page, real browser, both cycles | correct period, prices, tax and total; overflow 0; 0 page errors |
 | Public pricing page, both tabs | real monthly rate and the yearly comparison on every paid plan |
+| Add-on buy modal, real browser, both cycles | 20–31 Dec for ₹386.71 + GST = ₹456.32 on a ₹999/month add-on; overflow 0; 0 page errors |

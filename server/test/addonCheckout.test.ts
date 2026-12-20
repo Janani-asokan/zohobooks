@@ -211,3 +211,109 @@ describe('the webhook, for the shop that closed the tab', () => {
     expect(await liveLevel('recurring')).toBeUndefined();
   });
 });
+
+/**
+ * Buying an add-on by the month.
+ *
+ * It follows the subscription's calendar months rather than keeping a renewal date of its own: a shop paying
+ * monthly should have one date to remember, not one per thing it bought.
+ */
+describe('an add-on bought by the month', () => {
+  const lastOfMonth = (iso: string) => {
+    const [y, m] = iso.split('-').map(Number);
+    return new Date(Date.UTC(y!, m!, 0)).toISOString().slice(0, 10);
+  };
+  const today = () => {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  };
+  const clear = (key: string) => query(
+    `UPDATE shop_features SET status = 'ended',
+       ends_on = CASE WHEN starts_on < current_date THEN current_date - 1 ELSE starts_on END
+     WHERE shop_id = $1 AND feature_key = $2 AND status <> 'ended'`, [shopId, key]);
+
+  beforeAll(async () => {
+    withKeys();
+    await query("UPDATE platform_config SET billing = '{\"firstPeriod\":\"prorated\",\"graceDays\":5}' WHERE id = 1");
+  });
+
+  it('quotes the real calendar month and a part month costs only the days left', async () => {
+    await clear('tally');
+    const r = await owner.get('/api/shop/features/tally/quote?level=standard&cycle=monthly');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.cycle).toBe('monthly');
+    expect(r.body.period.start).toBe(today());
+    expect(r.body.period.end).toBe(lastOfMonth(today()));
+    const [price] = await query("SELECT monthly FROM feature_prices WHERE feature_key = 'tally' AND level = 'standard'");
+    const monthly = price ? Number(price.monthly) : null;
+    if (monthly) {
+      const days = Number(r.body.period.end.slice(8));
+      const left = days - Number(r.body.period.start.slice(8)) + 1;
+      expect(Number(r.body.base)).toBeCloseTo(left === days ? monthly : (monthly * left) / days, 1);
+    }
+    expect(Number(r.body.tax.total)).toBeGreaterThan(Number(r.body.base));
+  });
+
+  it('costs less than the same add-on bought for a year, and says which it is', async () => {
+    const m = await owner.get('/api/shop/features/tally/quote?level=standard&cycle=monthly');
+    const y = await owner.get('/api/shop/features/tally/quote?level=standard&cycle=yearly&years=1');
+    expect(Number(m.body.base)).toBeLessThan(Number(y.body.base));
+    expect(y.body.period.days).toBe(365);
+    expect(m.body.note).toMatch(/\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}/);
+  });
+
+  it('turns the add-on on to the end of the month, and records that it is monthly', async () => {
+    await clear('tally');
+    const calls = stubCashfree(() => json({ order_id: 'ignored', payment_session_id: 's' }));
+    const made = await owner.post('/api/shop/features/tally/order').send({ level: 'standard', years: 1, cycle: 'monthly' });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const orderId = String(calls[0].body.order_id);
+    stubCashfree(() => json({ order_status: 'PAID', order_amount: 1, cf_order_id: `cf-${orderId}` }));
+    expect((await owner.post('/api/shop/features/checkout/verify').send({ orderId })).body.ok).toBe(true);
+
+    const row = await rowFor(orderId);
+    expect(row.cycle).toBe('monthly');
+    expect(String(row.period_end).slice(0, 10)).not.toBe('');
+    const live = await liveLevel('tally');
+    expect(new Date(live.ends_on).toISOString().slice(0, 10)).toBe(lastOfMonth(today()));
+    const [sf] = await query("SELECT cycle FROM shop_features WHERE shop_id = $1 AND feature_key = 'tally' AND status = 'active'", [shopId]);
+    expect(sf.cycle).toBe('monthly');
+    // And the screen says so.
+    const card = (await owner.get('/api/shop/features')).body.features.find((f: any) => f.key === 'tally');
+    expect(card.cycle).toBe('monthly');
+  });
+
+  it('the next month starts on the 1st, so nothing already paid for is lost', async () => {
+    const end = lastOfMonth(today());
+    const r = await owner.get('/api/shop/features/tally/quote?level=standard&cycle=monthly');
+    const first = new Date(Date.parse(`${end}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    expect(r.body.period.start).toBe(first);
+    expect(r.body.period.whole).toBe(true);
+    expect(r.body.period.end).toBe(lastOfMonth(first));
+  });
+
+  it('settling the same monthly add-on order twice does not buy a second month', async () => {
+    const before = (await liveLevel('tally')).ends_on;
+    const [row] = await query("SELECT gateway_order_id FROM subscription_payments WHERE shop_id = $1 AND kind = 'addon' AND cycle = 'monthly' ORDER BY created_at DESC LIMIT 1", [shopId]);
+    stubCashfree(() => json({ order_status: 'PAID', order_amount: 1, cf_order_id: 'cf-again' }));
+    await owner.post('/api/shop/features/checkout/verify').send({ orderId: row.gateway_order_id });
+    expect((await liveLevel('tally')).ends_on).toEqual(before);
+  });
+
+  it('a monthly add-on is named in the renewal notice, and the notice changes nothing', async () => {
+    await query("UPDATE shop_features SET ends_on = current_date WHERE shop_id = $1 AND feature_key = 'tally' AND status = 'active'", [shopId]);
+    await query('UPDATE shops SET last_expiry_reminder = NULL WHERE id = $1', [shopId]);
+    const before = (await liveLevel('tally')).ends_on;
+    const { runMonthlyRenewalNotices } = await import('../src/jobs');
+    expect(await runMonthlyRenewalNotices()).toBeGreaterThan(0);
+    expect((await liveLevel('tally')).ends_on).toEqual(before);
+    // One notice a day, not one per pass.
+    expect(await runMonthlyRenewalNotices()).toBe(0);
+  });
+
+  it('refuses a month for an add-on that has no monthly price', async () => {
+    await query("INSERT INTO feature_prices (feature_key, level, monthly, updated_by) VALUES ('lending','standard',0,'test') ON CONFLICT (feature_key, level) DO UPDATE SET monthly = 0, updated_by = 'test'");
+    const r = await owner.get('/api/shop/features/lending/quote?level=standard&cycle=monthly');
+    expect(r.status).toBe(400);
+  });
+});

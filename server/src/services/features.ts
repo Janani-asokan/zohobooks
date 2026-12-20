@@ -89,6 +89,7 @@ export async function shopFeatureHistory(shopId: string) {
     id: r.id, feature: r.feature_key, level: r.level, status: r.status, source: r.source, live: r.live,
     startsOn: r.starts_on, endsOn: r.ends_on, monthlyPrice: r.monthly_price == null ? null : Number(r.monthly_price),
     note: r.note, requestedBy: r.requested_by, decidedBy: r.decided_by, createdAt: r.created_at,
+    cycle: r.cycle === 'monthly' ? 'monthly' : 'yearly',
   }));
 }
 
@@ -113,7 +114,9 @@ export async function cancelRequest(shopId: string, feature: string, by: string)
 
 export interface Activation { level: string; source: 'trial' | 'paid' | 'complimentary'; endsOn: string | null; monthlyPrice?: number | null; note?: string;
   /** Only for setting up a new shop (demo data): the period starts on this date instead of today. */
-  startsOn?: string }
+  startsOn?: string;
+  /** How it was paid for. A monthly add-on runs to the end of a calendar month and falls due with the licence. */
+  cycle?: 'yearly' | 'monthly' }
 
 /** Turns a feature on (or changes its level or end date). The previous period is ended, never deleted. */
 export async function activateFeature(db: Db, shopId: string, feature: string, a: Activation, by: string) {
@@ -125,8 +128,9 @@ export async function activateFeature(db: Db, shopId: string, feature: string, a
   await db.query(`UPDATE shop_features SET status = 'ended', decided_by = $3, note = trim(note || ' Approved.'), updated_at = now()
       WHERE shop_id = $1 AND feature_key = $2 AND status = 'requested'`, [shopId, feature, by]);
   const price = a.monthlyPrice ?? (a.source === 'paid' ? await priceOf(feature, a.level) : 0);
-  await db.query(`INSERT INTO shop_features (shop_id, feature_key, level, status, source, starts_on, ends_on, monthly_price, note, decided_by)
-      VALUES ($1,$2,$3,'active',$4,coalesce($9::date, current_date),$5,$6,$7,$8)`, [shopId, feature, a.level, a.source, a.endsOn, price, a.note ?? '', by, a.startsOn ?? null]);
+  await db.query(`INSERT INTO shop_features (shop_id, feature_key, level, status, source, starts_on, ends_on, monthly_price, note, decided_by, cycle)
+      VALUES ($1,$2,$3,'active',$4,coalesce($9::date, current_date),$5,$6,$7,$8,$10)`,
+  [shopId, feature, a.level, a.source, a.endsOn, price, a.note ?? '', by, a.startsOn ?? null, a.cycle === 'monthly' ? 'monthly' : 'yearly']);
 }
 
 /** Turns a feature off from today. Its data stays; turning it on again shows everything. */

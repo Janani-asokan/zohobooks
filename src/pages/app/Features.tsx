@@ -13,10 +13,17 @@ import { Badge, Field, Modal, PageHeader } from '@/components/ui';
 import { AddonArt } from '@/components/site/AddonArt';
 import { fmtDate, money } from '@/lib/format';
 
+type Cycle = 'yearly' | 'monthly';
+/** What the server says a purchase covers and costs: the calendar period, the price and the tax on it. */
+interface FeatureQuote {
+  cycle: Cycle; years: number; base: number; note: string; partMonth: boolean;
+  period: { start: string; end: string; days: number; whole: boolean };
+  tax: { base: number; cgst: number; sgst: number; igst: number; total: number; interState: boolean };
+}
 interface Level { key: string; name: string; description: string; monthly: number; yearly: number }
 interface ShopFeature {
   key: string; name: string; group: string; summary: string; includes: string[]; levels: Level[]; retired?: string | null;
-  on: boolean; level: string | null; source: string | null; endsOn: string | null; requested: { level: string; at: string } | null;
+  on: boolean; level: string | null; source: string | null; endsOn: string | null; cycle: Cycle; requested: { level: string; at: string } | null;
 }
 interface HistoryRow { id: string; feature: string; level: string; status: string; source: string; startsOn: string; endsOn: string | null; monthlyPrice: number | null; createdAt: string }
 
@@ -35,7 +42,7 @@ export default function Features() {
   const focus = params.get('f');
   const toast = useToast();
   const q = useQuery({ queryKey: ['features'], queryFn: () => api.get<{ features: ShopFeature[]; history: HistoryRow[]; onlinePayments: boolean; placeOfSupply: string }>('/shop/features') });
-  const [buy, setBuy] = useState<{ f: ShopFeature; level: string; years: number } | null>(null);
+  const [buy, setBuy] = useState<{ f: ShopFeature; level: string; years: number; cycle: Cycle } | null>(null);
   const [paying, setPaying] = useState(false);
   const [ask, setAsk] = useState<{ f: ShopFeature; level: string; note: string } | null>(null);
   const request = useMut((v: { key: string; level: string; note: string }) => api.post(`/shop/features/${v.key}/request`, { level: v.level, note: v.note }), [['features']],
@@ -81,7 +88,7 @@ export default function Features() {
     setPaying(true);
     try {
       const order = await api.post<{ orderId: string; paymentSessionId: string; mode: string }>(
-        `/shop/features/${buy.f.key}/order`, { level: buy.level, years: buy.years },
+        `/shop/features/${buy.f.key}/order`, { level: buy.level, years: buy.years, cycle: buy.cycle },
       );
       const r = await payWith(order.mode, order.paymentSessionId);
       if (r?.error) {
@@ -145,7 +152,7 @@ export default function Features() {
                   <AddonArt feature={f.key} />
                   <div className="row between" style={{ alignItems: 'flex-start', gap: 8 }}>
                     <div style={{ minWidth: 0 }}><h4>{f.name}</h4>{trade?.features.includes(f.key) && <span className="small" style={{ color: 'var(--brand-700)', fontWeight: 600 }}>Recommended for {trade.name.toLowerCase()}</span>}</div>
-                    {f.on ? <Badge tone={f.source === 'trial' ? 'amber' : 'green'}>{SOURCE[f.source ?? ''] ?? 'On'}{f.endsOn ? ` till ${fmtDate(f.endsOn)}` : ''}</Badge>
+                    {f.on ? <Badge tone={f.source === 'trial' ? 'amber' : 'green'}>{SOURCE[f.source ?? ''] ?? 'On'}{f.endsOn ? `${f.cycle === 'monthly' ? ' · monthly, paid to ' : ' till '}${fmtDate(f.endsOn)}` : ''}</Badge>
                       : f.requested ? <Badge tone="violet"><Clock size={12} /> Asked {fmtDate(String(f.requested.at).slice(0, 10))}</Badge> : <Badge tone="gray">Off</Badge>}
                   </div>
                   <p className="small muted">{f.summary}</p>
@@ -157,7 +164,7 @@ export default function Features() {
                   </div>
                   {f.on && f.levels.length > 1 && <p className="small muted">Level: {lvl.name}</p>}
                   <CardAction f={f} pay={q.data?.onlinePayments ?? false} busy={withdraw.isPending}
-                    onBuy={(level) => setBuy({ f, level, years: 1 })} onAsk={(level) => setAsk({ f, level, note: '' })}
+                    onBuy={(level) => setBuy({ f, level, years: 1, cycle: 'yearly' })} onAsk={(level) => setAsk({ f, level, note: '' })}
                     onWithdraw={() => withdraw.mutate(f.key)} />
                 </article>
               );
@@ -205,7 +212,8 @@ export default function Features() {
       </Modal>
 
       <BuyModal buy={buy} place={q.data?.placeOfSupply ?? ''} paying={paying} onLevel={(level) => buy && setBuy({ ...buy, level })}
-        onYears={(years) => buy && setBuy({ ...buy, years })} onClose={() => setBuy(null)} onPay={payNow} />
+        onYears={(years) => buy && setBuy({ ...buy, years })} onCycle={(cycle) => buy && setBuy({ ...buy, cycle })}
+        onClose={() => setBuy(null)} onPay={payNow} />
     </div>
   );
 }
@@ -237,7 +245,7 @@ function CardAction({ f, pay, busy, onBuy, onAsk, onWithdraw }: {
     return <button className="btn btn-secondary btn-block" onClick={start}><Icon size={15} /> {pay ? 'Add more or change level' : 'Ask to change level'}</button>;
   }
   if (f.endsOn) {
-    return <button className="btn btn-secondary btn-block" onClick={start}><Icon size={15} /> {pay ? `Keep it after ${fmtDate(f.endsOn)}` : 'Ask to keep it'}</button>;
+    return <button className="btn btn-secondary btn-block" onClick={start}><Icon size={15} /> {pay ? (f.cycle === 'monthly' ? 'Pay for next month' : `Keep it after ${fmtDate(f.endsOn)}`) : 'Ask to keep it'}</button>;
   }
   if (f.source === 'paid') {
     return <button className="btn btn-secondary btn-block" onClick={start}><Icon size={15} /> {pay ? 'Renew for another year' : 'Ask to renew'}</button>;
@@ -246,18 +254,34 @@ function CardAction({ f, pay, busy, onBuy, onAsk, onWithdraw }: {
 }
 
 /** What the shop is about to pay for one add-on, with the GST our prices exclude spelled out before the gateway. */
-function BuyModal({ buy, place, paying, onLevel, onYears, onClose, onPay }: {
-  buy: { f: ShopFeature; level: string; years: number } | null; place: string; paying: boolean;
-  onLevel: (level: string) => void; onYears: (years: number) => void; onClose: () => void; onPay: () => void;
+function BuyModal({ buy, place, paying, onLevel, onYears, onCycle, onClose, onPay }: {
+  buy: { f: ShopFeature; level: string; years: number; cycle: Cycle } | null; place: string; paying: boolean;
+  onLevel: (level: string) => void; onYears: (years: number) => void; onCycle: (c: Cycle) => void;
+  onClose: () => void; onPay: () => void;
 }) {
   const lvl = buy?.f.levels.find((l) => l.key === buy.level);
-  const quote = buy && lvl ? licenseTax(lvl.yearly * buy.years, place) : null;
+  // An add-on with no monthly price is sold by the year only, so the choice is not offered for it.
+  const canMonthly = !!lvl && lvl.monthly > 0;
+  const cycle: Cycle = buy?.cycle === 'monthly' && canMonthly ? 'monthly' : 'yearly';
+  /**
+   * The period and the price come from the server: a month runs on the calendar, and what the part month at the
+   * start costs is a policy, not something to work out in the browser.
+   */
+  const q = useQuery({
+    queryKey: ['feature-quote', buy?.f.key, buy?.level, cycle, buy?.years],
+    queryFn: () => api.get<FeatureQuote>(`/shop/features/${buy!.f.key}/quote?level=${buy!.level}&cycle=${cycle}&years=${buy!.years}`),
+    enabled: !!buy && !!lvl,
+  });
+  const period = q.data && q.data.cycle === cycle ? q.data : null;
+  const quote = period ? period.tax : buy && lvl ? licenseTax(lvl.yearly * buy.years, place) : null;
   return (
     <Modal open={!!buy} onClose={onClose}
       title={buy ? `${buy.f.on ? (buy.f.levels.length > 1 ? 'Change level' : 'Renew') : 'Turn on'} \u2014 ${buy.f.name}` : ''}
-      subtitle={buy?.f.on
-        ? 'Pay once for the year. The new level applies the moment the payment is confirmed, and any time left on the current one is added to it.'
-        : 'Pay once for the year. It switches on the moment the payment is confirmed.'}
+      subtitle={cycle === 'monthly'
+        ? 'Billed by calendar month, the same way the subscription is, so everything falls due on one date. It switches on the moment the payment is confirmed.'
+        : buy?.f.on
+          ? 'Pay once for the year. The new level applies the moment the payment is confirmed, and any time left on the current one is added to it.'
+          : 'Pay once for the year. It switches on the moment the payment is confirmed.'}
       footer={<><button className="btn btn-secondary" onClick={onClose} disabled={paying}>Cancel</button>
         <button className="btn btn-primary" disabled={paying || !quote} onClick={onPay}>
           {paying ? <Loader2 size={15} className="spin" /> : <CreditCard size={15} />} Pay {quote ? money(quote.total) : ''}</button></>}>
@@ -268,17 +292,39 @@ function BuyModal({ buy, place, paying, onLevel, onYears, onClose, onPay }: {
               {buy.f.levels.map((l) => (
                 <label key={l.key} className={`feature-level ${buy.level === l.key ? 'active' : ''}`}>
                   <input type="radio" name="buy-level" checked={buy.level === l.key} onChange={() => onLevel(l.key)} />
-                  <span><strong>{l.name}</strong> · {money(l.yearly)} / year<br /><span className="small muted">{l.description}</span></span>
+                  <span><strong>{l.name}</strong> · {cycle === 'monthly' && l.monthly > 0 ? `${money(l.monthly)} / month` : `${money(l.yearly)} / year`}<br /><span className="small muted">{l.description}</span></span>
                 </label>
               ))}
             </div>
           )}
-          <div className="row" style={{ gap: 10 }}>
-            <span className="small muted">Term</span>
-            <div className="segmented">{[1, 2, 3].map((y) => <button key={y} className={buy.years === y ? 'active' : ''} onClick={() => onYears(y)}>{y} year{y > 1 ? 's' : ''}</button>)}</div>
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+            <span className="small muted">How you pay</span>
+            <div className="segmented">
+              <button className={cycle === 'yearly' ? 'active' : ''} onClick={() => onCycle('yearly')}>By the year</button>
+              <button className={cycle === 'monthly' ? 'active' : ''} disabled={!canMonthly} onClick={() => onCycle('monthly')}
+                title={canMonthly ? undefined : 'This add-on has no monthly price'}>By the month</button>
+            </div>
           </div>
+          {canMonthly && (
+            <p className="small muted" style={{ margin: 0 }}>
+              {money(lvl.monthly)} a month, or {money(lvl.yearly)} for a year — paying yearly saves{' '}
+              {money(Math.max(0, lvl.monthly * 12 - lvl.yearly))}. Prices are before GST.
+            </p>
+          )}
+          {cycle === 'yearly' ? (
+            <div className="row" style={{ gap: 10 }}>
+              <span className="small muted">Term</span>
+              <div className="segmented">{[1, 2, 3].map((y) => <button key={y} className={buy.years === y ? 'active' : ''} onClick={() => onYears(y)}>{y} year{y > 1 ? 's' : ''}</button>)}</div>
+            </div>
+          ) : (
+            <p className="small muted" style={{ margin: 0 }}>
+              {period
+                ? <>This payment covers <strong>{fmtDate(period.period.start)} – {fmtDate(period.period.end)}</strong>. {period.note.replace(/^\S+ to \S+\. /, '')} After this it runs from the 1st to the last day of each month, and we email you before each one is due — nothing is charged on its own.</>
+                : 'Working out this month…'}
+            </p>
+          )}
           <div className="lic-quote small muted">
-            <div className="row"><span>{buy.f.name}{buy.f.levels.length > 1 ? ` · ${lvl.name}` : ''} · {buy.years} year{buy.years > 1 ? 's' : ''}</span><span style={{ marginLeft: 'auto' }}>{money(quote.base)}</span></div>
+            <div className="row"><span>{buy.f.name}{buy.f.levels.length > 1 ? ` · ${lvl.name}` : ''} · {cycle === 'monthly' ? (period ? `${fmtDate(period.period.start)} – ${fmtDate(period.period.end)}` : 'this month') : `${buy.years} year${buy.years > 1 ? 's' : ''}`}</span><span style={{ marginLeft: 'auto' }}>{money(quote.base)}</span></div>
             {quote.interState
               ? <div className="row"><span>IGST 18%</span><span style={{ marginLeft: 'auto' }}>{money(quote.igst)}</span></div>
               : <><div className="row"><span>CGST 9%</span><span style={{ marginLeft: 'auto' }}>{money(quote.cgst)}</span></div>

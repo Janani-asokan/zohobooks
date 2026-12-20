@@ -15,6 +15,7 @@ import { one, tx } from '../../db';
 import { notFound } from '../../http';
 import { cancelRequest, loadEntitlements, priceList, requestFeature, shopFeatureHistory } from '../../services/features';
 import { T } from './ctx';
+import { quoteAddonCycle } from '../../services/subscriptionCycle';
 
 /**
  * The add-on marketplace: what can be switched on, what it costs, what this shop has, and buying it.
@@ -51,6 +52,8 @@ marketplaceRouter.get(
           level: ent[f.key] ?? null,
           source: current?.source ?? null,
           endsOn: current?.endsOn ?? null,
+          /** Monthly add-ons end with the calendar month and fall due alongside the subscription. */
+          cycle: current?.cycle ?? 'yearly',
           requested: request ? { level: request.level, at: request.createdAt } : null,
         };
       }),
@@ -83,17 +86,47 @@ marketplaceRouter.delete(
 /* ---------------- Buying an add-on online ---------------- */
 
 /**
- * Starts a Cashfree order for one add-on, for a whole year (or two or three). Add-ons are priced per month but
- * sold by the year, which is the "pay yearly and get two months free" price the Pricing page publishes.
+ * Starts a Cashfree order for one add-on, by the year (one, two or three) or by the month.
+ *
+ * By the year is the "pay yearly and get two months free" price the Pricing page publishes. By the month follows
+ * the same calendar months the subscription does — to the last day of the month it starts in, then whole months
+ * from the 1st — so a shop paying monthly has one renewal date for everything rather than several.
  *
  * Nothing is turned on here. The row is written first, with the price and tax we worked out on the server, so the
  * add-on can only ever be switched on by a payment Cashfree itself confirms.
  */
+/**
+ * What an add-on would cost and cover, without starting a payment. The buy screen asks this whenever the level,
+ * the term or the way of paying changes, so what it shows is what the order route will charge.
+ */
+marketplaceRouter.get(
+  '/features/:key/quote',
+  perm('admin'),
+  T(async (db, req, c) => {
+    const key = String(req.params.key);
+    const f = featureByKey(key);
+    if (!f) throw notFound('Add-on');
+    const level = String(req.query.level ?? '');
+    const cycle = req.query.cycle === 'monthly' ? 'monthly' : 'yearly';
+    const years = Math.min(3, Math.max(1, Math.trunc(Number(req.query.years ?? 1)) || 1));
+    if (!f.levels.some((l) => l.key === level)) throw badRequest(`${f.name} has no level “${level}”`);
+    const price = (await priceList()).find((p) => p.feature === key && p.level === level);
+    if (!price || price.yearly <= 0) throw badRequest(`${f.name} is not on sale online. Ask us and we will set it up for you.`);
+    const q = await quoteAddonCycle(db, c.shopId, key, price, { cycle, years });
+    const [org] = await query('SELECT state FROM organizations WHERE shop_id = $1', [c.shopId]);
+    return { ...q, tax: licenseTax(q.base, String(org?.state ?? '')) };
+  }),
+);
+
 marketplaceRouter.post(
   '/features/:key/order',
   perm('admin'),
   T(async (_db, req, c) => {
-    const b = parse(z.object({ level: z.string().min(1).max(40), years: z.number().int().min(1).max(3).default(1) }), req.body);
+    const b = parse(z.object({
+      level: z.string().min(1).max(40),
+      years: z.number().int().min(1).max(3).default(1),
+      cycle: z.enum(['yearly', 'monthly']).default('yearly'),
+    }), req.body);
     const key = String(req.params.key);
     const f = featureByKey(key);
     if (!f) throw notFound('Add-on');
@@ -106,16 +139,20 @@ marketplaceRouter.post(
     const price = (await priceList()).find((p) => p.feature === key && p.level === b.level);
     if (!price || price.yearly <= 0) throw badRequest(`${f.name} is not on sale online. Ask us and we will set it up for you.`);
 
+    // What this payment buys and what it costs, worked out once on the server and written on the row, so the
+    // add-on gets exactly the period that was charged for even if the money lands a day later.
+    const q = await quoteAddonCycle(_db, c.shopId, key, price, { cycle: b.cycle, years: b.years });
     const [org] = await query('SELECT state FROM organizations WHERE shop_id = $1', [c.shopId]);
-    const tax = licenseTax(price.yearly * b.years, String(org?.state ?? ''));
+    const tax = licenseTax(q.base, String(org?.state ?? ''));
     const orderId = `add_${c.shopId.slice(0, 8)}_${Date.now()}`;
     const [shop] = await query('SELECT name, phone, plan_id FROM shops WHERE id = $1', [c.shopId]);
     const level = f.levels.find((l) => l.key === b.level)!;
-    const note = `${f.name}${f.levels.length > 1 ? ` · ${level.name}` : ''} · ${b.years} year${b.years > 1 ? 's' : ''}`;
+    const term = q.cycle === 'monthly' ? `${q.period.start} to ${q.period.end}` : `${q.years} year${q.years > 1 ? 's' : ''}`;
+    const note = `${f.name}${f.levels.length > 1 ? ` · ${level.name}` : ''} · ${term}`;
     await query(
-      `INSERT INTO subscription_payments (shop_id, plan_id, years, amount, tax_amount, place_of_supply, method, status, gateway_order_id, kind, feature_key, feature_level)
-       VALUES ($1,$2,$3,$4,$5,$6,'cashfree','created',$7,'addon',$8,$9)`,
-      [c.shopId, shop.plan_id, b.years, tax.base, tax.total - tax.base, tax.placeOfSupply, orderId, key, b.level],
+      `INSERT INTO subscription_payments (shop_id, plan_id, years, amount, tax_amount, place_of_supply, method, status, gateway_order_id, kind, feature_key, feature_level, cycle, period_start, period_end)
+       VALUES ($1,$2,$3,$4,$5,$6,'cashfree','created',$7,'addon',$8,$9,$10,$11,$12)`,
+      [c.shopId, shop.plan_id, q.years, tax.base, tax.total - tax.base, tax.placeOfSupply, orderId, key, b.level, q.cycle, q.period.start, q.period.end],
     );
     const order = await createOrder({
       orderId,
@@ -127,7 +164,7 @@ marketplaceRouter.post(
       returnUrl: `${config.appUrl.replace(/\/$/, '')}/app/features?order={order_id}`,
       note,
     });
-    return { ...order, tax, description: note };
+    return { ...order, tax, quote: q, description: note };
   }),
 );
 

@@ -40,20 +40,27 @@ export async function settlePaidOrder(db: Db, sp: PendingPayment, reference: str
     const level = String(sp.feature_level);
     const f = featureByKey(key);
     if (!f) throw new Error(`paid for an unknown add-on: ${key}`);
-    // Paid time is added to whatever is left of a period the shop already has, so buying early never loses days.
-    const cur = await one<{ ends_on: string | null }>(
-      db,
-      `SELECT ends_on FROM shop_features WHERE shop_id = $1 AND feature_key = $2 AND status = 'active'
-         AND starts_on <= current_date AND (ends_on IS NULL OR ends_on >= current_date)
-       ORDER BY ends_on DESC NULLS FIRST LIMIT 1`,
-      [sp.shop_id, key],
-    );
-    // Whole calendar days, anchored at UTC midnight so the arithmetic is exact, with "today" read in the
-    // business timezone the rest of the system uses. Reading it off toISOString() instead would hand a shop
-    // buying at 1am IST an expiry a day short, because UTC is still on yesterday's date.
-    const base = cur?.ends_on && cur.ends_on > today() ? cur.ends_on : today();
-    const ends = new Date(Date.parse(`${base}T00:00:00Z`) + sp.years * 365 * 86400000).toISOString().slice(0, 10);
-    await activateFeature(db, sp.shop_id, key, { level, source: 'paid', endsOn: ends, note: 'Paid online' }, 'cashfree');
+    // A month bought on the calendar ends on the day it was quoted and charged for, which is written on the row.
+    // A year is still whole days added to whatever is left of a period the shop already has, so buying early
+    // never loses days.
+    let ends: string;
+    if (sp.cycle === 'monthly' && sp.period_end) {
+      ends = String(sp.period_end).slice(0, 10);
+    } else {
+      const cur = await one<{ ends_on: string | null }>(
+        db,
+        `SELECT ends_on FROM shop_features WHERE shop_id = $1 AND feature_key = $2 AND status = 'active'
+           AND starts_on <= current_date AND (ends_on IS NULL OR ends_on >= current_date)
+         ORDER BY ends_on DESC NULLS FIRST LIMIT 1`,
+        [sp.shop_id, key],
+      );
+      // Whole calendar days, anchored at UTC midnight so the arithmetic is exact, with "today" read in the
+      // business timezone the rest of the system uses. Reading it off toISOString() instead would hand a shop
+      // buying at 1am IST an expiry a day short, because UTC is still on yesterday's date.
+      const base = cur?.ends_on && cur.ends_on > today() ? cur.ends_on : today();
+      ends = new Date(Date.parse(`${base}T00:00:00Z`) + sp.years * 365 * 86400000).toISOString().slice(0, 10);
+    }
+    await activateFeature(db, sp.shop_id, key, { level, source: 'paid', endsOn: ends, cycle: sp.cycle === 'monthly' ? 'monthly' : 'yearly', note: sp.cycle === 'monthly' ? `Paid online · ${sp.period_start ? String(sp.period_start).slice(0, 10) : ends} to ${ends}` : 'Paid online' }, 'cashfree');
   } else {
     // The period was worked out and charged for when the order was made, so settling uses that same period
     // rather than recomputing it from today: a payment that lands a day late still buys what it paid for.
