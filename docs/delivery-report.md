@@ -1002,3 +1002,28 @@ Once fingerprint is chosen, the behaviour already shipped in §14 takes over: th
 one reader, automatic in→out→in per person, enrolment offered for an unknown finger, and a server that refuses
 `fingerprint_required` for any punch without a signed reading. Covered by a test that switches the shop and
 asserts a located tap is refused with that code.
+
+## 17. The deploy that reported success and changed nothing
+
+Twice in one day a deploy finished, the app logged `Corpus360 API listening on :10000 (production)`, and the
+site went on serving the previous commit's bundle. The cause was 9 GB of old images and 3 GB of build cache on
+a 24 GB disk: `docker pull` failed for want of space, the script fell through to the image already present, and
+`docker compose up -d` restarted the app on it. Every signal said healthy, because the app *was* healthy — it
+was simply the wrong one.
+
+`deploy/digitalocean/update.sh` now:
+
+- **frees space before the pull, not after.** The old clean-up ran at the end of a run and only removed images
+  older than seven days, which never touched the ones yesterday's three deploys left behind. A deploy now
+  checks for 6 GB first; short of that it clears aged leftovers, and if that is not enough, every image no
+  container is using and the whole build cache. Running containers' images are never in scope, and volumes —
+  the database — are never touched at all;
+- **says why a pull failed.** `docker pull`'s error was going to `/dev/null`, so a failure left no trace and the
+  next line of output was a cheerful restart. It is printed now;
+- **checks that the app actually came up on the new image**, comparing the running container's image id with
+  the one the run prepared, and prints a loud `ERROR: the app is still running the previous image. The site has
+  NOT been updated.` with the command to force it, rather than ending on a success line.
+
+Each branch of the new `make_room` was exercised against a stubbed `docker` and `df`: enough space (does
+nothing), short but recoverable by the aged filter, recoverable only by a full clean, and unrecoverable (warns
+and points at `du`).

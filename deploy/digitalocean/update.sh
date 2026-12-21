@@ -41,15 +41,47 @@ fi
 # be downloaded (the package isn't public), build here as before so updates never get stuck.
 IMAGE=ghcr.io/janani-asokan/zohobooks-server
 PULLED=0
+
+# Free kilobytes on /, which is the only disk here.
+free_kb() { df -P / | awk 'NR==2 {print $4}'; }
+# How much room a deploy needs before it starts: the image is around 1 GB and docker unpacks it beside the copy
+# it already has, so anything under this is asking for a half-finished pull.
+NEED_KB=6291456   # 6 GB
+# Makes room before pulling, not after.
+#
+# This is here because of a deploy that looked like a success and was not. Old images had built up to 9 GB, the
+# pull failed for want of space, the script fell through to the image already on disk, and `docker compose up`
+# restarted the app on week-old code -- logging a perfectly healthy start while the site served the wrong
+# version. Twice. Cleaning up only after a deploy cannot help the deploy that is short of space now, and a
+# seven-day age filter never touched images from yesterday's three deploys, which is where the 9 GB came from.
+#
+# Nothing a running container uses is removed by any of this -- not the live app image, and no volume, so the
+# database is never in scope. Each step is tried only if the one before it did not free enough.
+make_room() {
+  [ "$(free_kb)" -ge "$NEED_KB" ] && return 0
+  echo "$(date -Is) only $(( $(free_kb) / 1024 )) MB free; clearing docker leftovers before the pull"
+  docker image prune -af --filter 'until=168h' >/dev/null 2>&1 || true
+  docker builder prune -af --filter 'unused-for=168h' >/dev/null 2>&1 || true
+  [ "$(free_kb)" -ge "$NEED_KB" ] && { echo "    freed enough: $(( $(free_kb) / 1024 )) MB"; return 0; }
+  # Still short: drop every image no container is using, whatever its age, and the whole build cache.
+  docker image prune -af >/dev/null 2>&1 || true
+  docker builder prune -af >/dev/null 2>&1 || true
+  echo "    after a full clean-up: $(( $(free_kb) / 1024 )) MB free"
+  [ "$(free_kb)" -ge "$NEED_KB" ] || echo "    WARNING: still under $(( NEED_KB / 1024 )) MB. Something other than docker is filling the disk: du -xh --max-depth=2 / | sort -h | tail"
+}
 if [ "$NEEDS_BUILD" = 1 ]; then
   # The newest commit may only touch what GitHub doesn't build an image for (the phone app, docs): then the image of
   # the last commit that changed the server is the same thing.
   BASE=$(git log -1 --format=%H "$REMOTE" -- . ':!mobile' ':!e2e' ':!docs' ':!*.md' ':!.env.app' ':!.github/workflows/corpuslite.yml' 2>/dev/null)
-  if docker pull -q "$IMAGE:$REMOTE" >/dev/null 2>&1; then
+  make_room
+  if PULL_ERR=$(docker pull -q "$IMAGE:$REMOTE" 2>&1); then
     PULLED=1; echo "downloaded the ready-made image for $REMOTE"
   elif [ -n "$BASE" ] && [ "$BASE" != "$REMOTE" ] && docker pull -q "$IMAGE:$BASE" >/dev/null 2>&1; then
     PULLED=1; docker tag "$IMAGE:$BASE" "$IMAGE:$REMOTE"; echo "downloaded the ready-made image for $BASE (later commits don't change the server)"
   else
+    # Said out loud. A pull that fails for want of disk, or for a login, used to leave no trace at all, and the
+    # next line of output was a cheerful restart on the old image.
+    [ -n "${PULL_ERR:-}" ] && echo "could not download $IMAGE:$REMOTE -- $(echo "$PULL_ERR" | tail -2 | tr '\n' ' ')"
     RUN=$(curl -fsS -m 15 "https://api.github.com/repos/Janani-asokan/zohobooks/actions/workflows/server-image.yml/runs?head_sha=$REMOTE&per_page=1" 2>/dev/null \
       | python3 -c 'import json,sys; r=(json.load(sys.stdin).get("workflow_runs") or [{}])[0]; print(r.get("status","none"), r.get("conclusion") or "")' 2>/dev/null || echo "unknown")
     AGE=$(( $(date +%s) - $(git log -1 --format=%ct "$REMOTE" 2>/dev/null || date +%s) ))
@@ -84,6 +116,18 @@ fi
 # The 24 GB disk filled up once and stopped every deploy: a run leaves behind the old app image and, when it has
 # to build here, a layer cache that nothing clears. Drop images no container uses and build cache older than a
 # week; the running containers, their images and every volume (the database) are untouched.
+# Did the app actually come up on the image this run prepared? Twice the answer was no and nothing said so:
+# compose restarted the container on the image it already had, the app logged a healthy start, and the site
+# served old code for the rest of the day. A deploy that did not deploy must not read as a success.
+WANT=$(docker image inspect -f '{{.Id}}' corpus360-app:latest 2>/dev/null || echo unknown)
+GOT=$(docker inspect -f '{{.Image}}' "$($DC ps -q app 2>/dev/null | head -1)" 2>/dev/null || echo unknown)
+if [ "$WANT" != "unknown" ] && [ "$GOT" != "unknown" ] && [ "$WANT" != "$GOT" ]; then
+  echo "$(date -Is) ERROR: the app is still running the previous image. The site has NOT been updated."
+  echo "    wanted $WANT"
+  echo "    running $GOT"
+  echo "    Try: cd $ROOT/src/deploy/digitalocean && $DC up -d --force-recreate app"
+fi
+
 docker image prune -af --filter 'until=168h' >/dev/null
 docker builder prune -af --filter 'unused-for=168h' >/dev/null 2>&1 || true
 AVAIL=$(df -P / | awk 'NR==2 {print $4}')
