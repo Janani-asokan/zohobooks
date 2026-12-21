@@ -6,7 +6,8 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { Badge, EmptyState, Field, Modal, Toggle } from '@/components/ui';
 import { PUBLIC_ORIGIN } from '@/lib/platform';
-import { bridgePaired, enrolRead, pairBridge, sameFinger, type ScannerProbe } from '@/lib/thumbScanner';
+import { bridgePaired, enrolRead, pairBridge, sameFinger, type ScannerProbe, type ScannerState } from '@/lib/thumbScanner';
+import { STAFF_ROLES } from '../../../shared/permissions';
 import ScannerSetup from '@/components/ScannerSetup';
 
 type Kiosk = { id: string; label: string; branch: string | null; createdAt: string; lastSeenAt: string | null };
@@ -40,7 +41,7 @@ export function ThumbScanner({ canManage }: { canManage: boolean }) {
         says which single thing is missing, and moves on when that is fixed.
       */}
       <ScannerSetup onProbe={onProbe} />
-      {canManage ? <ScannerAdmin ready={ready} /> : <MyFinger ready={ready} />}
+      {canManage ? <ScannerAdmin ready={ready} state={probe?.state} /> : <MyFinger ready={ready} state={probe?.state} />}
     </>
   );
 }
@@ -181,17 +182,33 @@ export function ScanModal({ who, userId, mine, onClose }: { who: string; userId:
  * What to do when the reader is not on this computer. It is deliberately a dead end with two doors rather than a
  * third mode on the main screen: almost every shop registers at the desk, and the rest should not pay for it.
  */
-function NoReaderModal({ who, userId, onClose }: { who: string; userId: string; onClose: () => void }) {
+function NoReaderModal({ who, userId, state, onClose }: { who: string; userId: string; state?: ScannerState; onClose: () => void }) {
   const toast = useToast();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
   const [scannerId, setScannerId] = useState('');
   const [typing, setTyping] = useState(false);
+  const [elsewhere, setElsewhere] = useState(false);
   const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } catch (e) { toast('error', e instanceof ApiError ? e.message : (e as Error).message); } finally { setBusy(false); } };
+  /*
+   * What is actually in the way, in the shop's own words. This modal used to open on a six-digit kiosk code
+   * whatever the reason was -- including "Chrome has not been asked yet", which is one button, and "the driver
+   * is not installed", which is one download. Shops read that code as the only way in and told us registering
+   * was complicated. It is the rarest way in, so it is now the last thing on the screen, behind a link.
+   */
+  const why: Record<string, string> = {
+    ask: 'Chrome has not been allowed to reach the scanner yet. Close this and press “Allow this page to use the scanner” at the top of the page — then Register works straight away.',
+    blocked: 'Chrome is blocking this page from reaching the scanner. Close this and follow the two steps at the top of the page.',
+    'no-bridge': 'The fingerprint service isn’t installed on this computer yet. Close this and download it at the top of the page — it takes about a minute.',
+    'no-driver': 'The Mantra driver isn’t installed on this computer yet. Close this and download it at the top of the page.',
+    'no-device': 'No scanner is plugged into this computer. Plug the MFS100 into any USB socket and the page will notice by itself.',
+  };
+  const reason = (state && why[state]) || 'The scanner isn’t reachable from this computer yet. The panel at the top of the page says what is missing.';
+
   return (
-    <Modal open onClose={onClose} title="The scanner isn’t on this computer"
-      footer={<button className="btn btn-secondary" onClick={() => { onClose(); void qc.invalidateQueries({ queryKey: ['attendance'] }); }}>Close</button>}>
+    <Modal open onClose={onClose} title="The scanner isn’t ready on this computer"
+      footer={<button className="btn btn-primary" onClick={() => { onClose(); void qc.invalidateQueries({ queryKey: ['attendance'] }); }}>Close</button>}>
       {code ? (
         <>
           <p className="small muted" style={{ marginTop: 0 }}>At the kiosk, tap <strong>Register a thumb</strong>, type this code, then {who} places their finger on the scanner. Good for 15 minutes, once.</p>
@@ -199,25 +216,33 @@ function NoReaderModal({ who, userId, onClose }: { who: string; userId: string; 
         </>
       ) : (
         <div className="stack" style={{ gap: 12 }}>
-          <p className="small" style={{ margin: 0 }}>
-            Plug the MFS100 into <strong>this</strong> computer and the panel at the top of the page will pick it up — then registering is one tap. If the reader lives on a tablet by the door instead, use a one-time code.
+          <p style={{ margin: 0 }}>{reason}</p>
+          <p className="small muted" style={{ margin: 0 }}>
+            Once the panel at the top says <strong>Scanner ready</strong>, press <strong>Register</strong> next to {who === 'you' ? 'your name' : who} and put the finger on the glass. There is nothing to type and no code to carry.
           </p>
-          <button className="btn btn-secondary" disabled={busy} onClick={() => void run(async () => {
-            const r = await api.post<{ code: string }>('/shop/attendance/thumbs/enrol-code', { userId, finger: FINGERS[0] });
-            setCode(r.code);
-          })}>{busy && <Loader2 size={15} className="spin" />} Get a code for the door kiosk</button>
-          {typing ? (
-            <div className="stack" style={{ gap: 8 }}>
-              <Field label="Scanner ID" hint="Only for older scanners that type an ID, like a barcode reader">
-                <input className="input mono" value={scannerId} autoFocus onChange={(e) => setScannerId(e.target.value.trim())} placeholder="e.g. 7" />
-              </Field>
-              <button className="btn btn-primary btn-sm" disabled={busy || !scannerId} onClick={() => void run(async () => {
-                await api.post('/shop/attendance/thumbs', { userId, scannerId, finger: FINGERS[0] });
-                toast('success', 'Linked'); await qc.invalidateQueries({ queryKey: ['attendance'] }); onClose();
-              })}>Link it</button>
+          {elsewhere ? (
+            <div className="stack" style={{ gap: 10, borderTop: '1px solid var(--ink-100, #e6e6e6)', paddingTop: 12 }}>
+              <p className="small" style={{ margin: 0 }}>The reader is on a tablet by the door, not on this computer. Get a one-time code and type it there.</p>
+              <button className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => void run(async () => {
+                const r = await api.post<{ code: string }>('/shop/attendance/thumbs/enrol-code', { userId, finger: FINGERS[0] });
+                setCode(r.code);
+              })}>{busy && <Loader2 size={15} className="spin" />} Get a code for the door kiosk</button>
+              {typing ? (
+                <div className="stack" style={{ gap: 8 }}>
+                  <Field label="Scanner ID" hint="Only for older scanners that type an ID, like a barcode reader">
+                    <input className="input mono" value={scannerId} autoFocus onChange={(e) => setScannerId(e.target.value.trim())} placeholder="e.g. 7" />
+                  </Field>
+                  <button className="btn btn-primary btn-sm" disabled={busy || !scannerId} onClick={() => void run(async () => {
+                    await api.post('/shop/attendance/thumbs', { userId, scannerId, finger: FINGERS[0] });
+                    toast('success', 'Linked'); await qc.invalidateQueries({ queryKey: ['attendance'] }); onClose();
+                  })}>Link it</button>
+                </div>
+              ) : (
+                <a href="#" className="small muted" onClick={(e) => { e.preventDefault(); setTyping(true); }}>My scanner types an ID instead</a>
+              )}
             </div>
           ) : (
-            <a href="#" className="small muted" onClick={(e) => { e.preventDefault(); setTyping(true); }}>My scanner types an ID instead</a>
+            <a href="#" className="small muted" onClick={(e) => { e.preventDefault(); setElsewhere(true); }}>The reader is on another device, not this computer</a>
           )}
         </div>
       )}
@@ -228,7 +253,7 @@ function NoReaderModal({ who, userId, onClose }: { who: string; userId: string; 
 /* ---------------------------------------------------------------- my own finger */
 
 /** Everyone who is not running attendance: one button, their own finger. */
-function MyFinger({ ready }: { ready: boolean }) {
+function MyFinger({ ready, state }: { ready: boolean; state?: ScannerState }) {
   const qc = useQueryClient();
   const toast = useToast();
   const { me } = useAuth();
@@ -268,7 +293,7 @@ function MyFinger({ ready }: { ready: boolean }) {
         ) : <EmptyState icon={Fingerprint} title="No finger registered yet" text="Register a finger to punch in at the shop’s scanner." />}
       </section>
       {scan && <ScanModal who={myName} userId={myId} mine onClose={() => setScan(false)} />}
-      {noReader && <NoReaderModal who="you" userId={myId} onClose={() => setNoReader(false)} />}
+      {noReader && <NoReaderModal who="you" userId={myId} state={state} onClose={() => setNoReader(false)} />}
     </div>
   );
 }
@@ -276,7 +301,7 @@ function MyFinger({ ready }: { ready: boolean }) {
 /* ---------------------------------------------------------------- the shop's register */
 
 /** Whoever runs attendance: the staff list with a finger against each name, and the punch SMS switch. */
-function ScannerAdmin({ ready }: { ready: boolean }) {
+function ScannerAdmin({ ready, state }: { ready: boolean; state?: ScannerState }) {
   const qc = useQueryClient();
   const toast = useToast();
   const { me } = useAuth();
@@ -289,6 +314,7 @@ function ScannerAdmin({ ready }: { ready: boolean }) {
   const [smsTo, setSmsTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [adding, setAdding] = useState(false);
   const people = (staff.data ?? []).filter((s) => s.active);
   const byUser = new Map<string, Thumb[]>();
   for (const t of thumbs.data ?? []) byUser.set(t.userId, [...(byUser.get(t.userId) ?? []), t]);
@@ -326,9 +352,15 @@ function ScannerAdmin({ ready }: { ready: boolean }) {
           </div>
           {/* The punch screen on this very computer. Staff queue at the reader that is already plugged in here;
               there is nothing to name, no link to carry and no second device to set up. */}
-          <button className="btn btn-secondary" disabled={!ready || opening} onClick={() => void openPunchHere()}>
-            {opening ? <Loader2 size={15} className="spin" /> : <MonitorSmartphone size={15} />} Open the punch screen here
-          </button>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {/* A shop registering fingerprints is usually meeting its register for the first time, and the
+                person standing at the desk is often not on it yet. Sending them to Settings → Team and back
+                was the step they wrote to us about. */}
+            <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={15} /> Add a person</button>
+            <button className="btn btn-secondary" disabled={!ready || opening} onClick={() => void openPunchHere()}>
+              {opening ? <Loader2 size={15} className="spin" /> : <MonitorSmartphone size={15} />} Open the punch screen here
+            </button>
+          </div>
         </div>
         {people.length ? (
           <ul className="fp-list" style={{ marginTop: 12 }}>
@@ -359,7 +391,7 @@ function ScannerAdmin({ ready }: { ready: boolean }) {
               );
             })}
           </ul>
-        ) : <EmptyState icon={Fingerprint} title="No staff yet" text="Add your staff in Settings → Team, then register their fingerprints here." />}
+        ) : <EmptyState icon={Fingerprint} title="No one on the register yet" text="Press “Add a person” to put your first employee on the attendance register, then register their finger." />}
       </section>
 
       <section className="card card-body">
@@ -393,9 +425,71 @@ function ScannerAdmin({ ready }: { ready: boolean }) {
       <Connectors ready={ready} />
       <Kiosks />
 
+      {adding && <AddPersonModal onClose={() => setAdding(false)} onAdded={(p) => { setAdding(false); if (ready) setScan(p); }} />}
       {scan && <ScanModal who={scan.name} userId={scan.id} mine={false} onClose={() => setScan(null)} />}
-      {noReader && <NoReaderModal who={noReader.name} userId={noReader.id} onClose={() => setNoReader(null)} />}
+      {noReader && <NoReaderModal who={noReader.name} userId={noReader.id} state={state} onClose={() => setNoReader(null)} />}
     </div>
+  );
+}
+
+/**
+ * Puts a new person on the attendance register without leaving this page, and goes straight on to their finger.
+ *
+ * Only a name is required. An email address is not: plenty of the people a shop marks in -- a cleaner, a
+ * driver, a boy at the counter -- have no address and no reason to sign in, and making one up for them is
+ * busywork that was turning owners away from the register entirely. When the address is left out the server
+ * parks one that can never receive mail, and the person exists as an attendance identity only. A mobile number
+ * is worth having, because it is what lets them sign in by OTP later if the shop ever wants that.
+ */
+function AddPersonModal({ onClose, onAdded }: { onClose: () => void; onAdded: (p: { id: string; name: string }) => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [role, setRole] = useState<string>('Sales Staff');
+  const [email, setEmail] = useState('');
+  const [wantsLogin, setWantsLogin] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const body: Record<string, unknown> = { name: name.trim(), role, branchId: null, phone: phone.trim() };
+      if (wantsLogin && email.trim()) body.email = email.trim();
+      const u = await api.post<{ id: string; name: string }>('/shop/staff', body);
+      await qc.invalidateQueries({ queryKey: ['staff'] });
+      await qc.invalidateQueries({ queryKey: ['attendance'] });
+      toast('success', `${u.name} is on the register`, 'Now place their finger on the scanner.');
+      onAdded({ id: u.id, name: u.name });
+    } catch (e) { toast('error', e instanceof ApiError ? e.message : (e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} title="Add a person" subtitle="Someone who marks attendance at this shop."
+      footer={<><button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+        <button className="btn btn-primary" disabled={busy || !name.trim()} onClick={() => void save()}>
+          {busy && <Loader2 size={15} className="spin" />} Add and register the finger
+        </button></>}>
+      <div className="stack" style={{ gap: 12 }}>
+        <Field label="Name"><input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Vignesh R" /></Field>
+        <Field label="Mobile" hint="Optional. Used for punch alerts and for signing in by OTP later.">
+          <input className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10 digits" />
+        </Field>
+        <Field label="Role">
+          <select className="select" value={role} onChange={(e) => setRole(e.target.value)}>
+            {STAFF_ROLES.map((r) => <option key={r}>{r}</option>)}
+          </select>
+        </Field>
+        {wantsLogin ? (
+          <Field label="Email" hint="They will be asked to set a password the first time they sign in.">
+            <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
+          </Field>
+        ) : (
+          <p className="small muted" style={{ margin: 0 }}>
+            No email needed — this person only marks attendance.{' '}
+            <a href="#" onClick={(e) => { e.preventDefault(); setWantsLogin(true); }}>They also need a login</a>
+          </p>
+        )}
+      </div>
+    </Modal>
   );
 }
 

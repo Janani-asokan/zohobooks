@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { BUSINESS_TEMPLATES } from '../../../../shared/templates';
 import { applyTemplate } from '../../services/templates';
@@ -320,10 +321,17 @@ coreRouter.post(
     const b = parse(
       z.object({
         name: z.string().trim().min(1, 'Name is required').max(120),
-        email: z.string().trim().regex(EMAIL_RE, 'Valid email required'),
+        /*
+         * Optional, because not every person on a shop's attendance register has an email address, or wants a
+         * login. A cleaner on ₹9,000 a month has a thumb and a mobile; asking the owner to invent an address
+         * for them is the kind of step that makes a shop give up on the whole feature. With no email we mint a
+         * parked one on the .invalid domain, which RFC 2606 reserves precisely so that it can never be
+         * delivered anywhere: the row is an attendance identity, not a mailbox.
+         */
+        email: z.string().trim().regex(EMAIL_RE, 'Valid email required').optional(),
         role: z.enum(STAFF_ROLES),
         branchId: z.string().uuid().nullable(),
-        password: z.string().refine(isStrongPassword, PASSWORD_RULE),
+        password: z.string().refine(isStrongPassword, PASSWORD_RULE).optional(),
         phone: loginPhone,
       }),
       req.body,
@@ -332,15 +340,20 @@ coreRouter.post(
     const lim = await planLimits(db, c.shopId);
     const n = await one(db, 'SELECT count(*)::int AS n FROM users WHERE shop_id = $1 AND active', [c.shopId]);
     if (n.n >= lim.max_users) throw new HttpError(402, `Your ${lim.name} plan allows ${lim.max_users} users. Upgrade to add more staff.`, 'plan_limit');
-    const [dup] = await query('SELECT 1 FROM users WHERE lower(email) = lower($1) UNION SELECT 1 FROM super_admins WHERE lower(email) = lower($1)', [b.email]);
+    // No email means no password either: a long random one is set so the row is never a way in, and the
+    // person signs in by OTP on their mobile if they ever need to. The owner can add a real address later.
+    const slug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 24) || 'staff';
+    const email = b.email ?? `${slug}.${randomBytes(4).toString('hex')}@no-login.invalid`;
+    const password = b.password ?? `${randomBytes(18).toString('base64url')}aA1!`;
+    const [dup] = await query('SELECT 1 FROM users WHERE lower(email) = lower($1) UNION SELECT 1 FROM super_admins WHERE lower(email) = lower($1)', [email]);
     if (dup) throw conflict('This email is already registered');
     if (b.branchId) await requireRow(db, 'branches', c.shopId, b.branchId, 'Branch');
     const u = await one(
       db,
       'INSERT INTO users (shop_id, name, email, password_hash, role, branch_id, must_change_password, phone) VALUES ($1,$2,lower($3),$4,$5,$6,true,$7) RETURNING *',
-      [c.shopId, b.name, b.email, await hashPassword(b.password), b.role, b.branchId, b.phone],
+      [c.shopId, b.name, email, await hashPassword(password), b.role, b.branchId, b.phone],
     );
-    await audit(db, req, c.shopId, 'invite', 'user', u.id, { email: b.email, role: b.role });
+    await audit(db, req, c.shopId, 'invite', 'user', u.id, { email, role: b.role });
     return serializeUser(u);
   }),
 );

@@ -178,11 +178,12 @@ export const driverByKey = (k: string | null | undefined) => DRIVERS.find((d) =>
  *  no-driver  our service is running; Mantra's driver has not been installed
  *  no-bridge  nothing answered at all -- our service isn't installed, or Chrome refused the call
  *  blocked    Chrome is refusing this page access to this computer, and the viewer has said no
+ *  ask        Chrome will ask the viewer first, and has not been asked yet -- one button away from ready
  *
  * They are kept apart on purpose. "It isn't working" sends a shopkeeper round in circles; "the scanner is
  * unplugged" does not.
  */
-export type ScannerState = 'ready' | 'no-device' | 'no-driver' | 'no-bridge' | 'blocked';
+export type ScannerState = 'ready' | 'no-device' | 'no-driver' | 'no-bridge' | 'blocked' | 'ask';
 
 export interface ScannerProbe {
   state: ScannerState;
@@ -210,41 +211,86 @@ interface MantraInfo {
  * read first where the browser will say, to keep the shop from reinstalling software that is already there.
  * Browsers without the permission simply don't answer, which is not an error.
  */
-async function localAccessDenied(): Promise<boolean> {
+async function localAccess(): Promise<'granted' | 'prompt' | 'denied' | 'unknown'> {
   try {
     const perms = (navigator as unknown as { permissions?: { query(d: { name: string }): Promise<PermissionStatus> } }).permissions;
-    if (!perms?.query) return false;
+    if (!perms?.query) return 'unknown';
     for (const name of ['local-network-access', 'loopback-network-access']) {
       try {
         const s = await perms.query({ name });
-        if (s.state === 'denied') return true;
+        return s.state as 'granted' | 'prompt' | 'denied';
       } catch { /* this browser doesn't know that permission; try the other */ }
     }
   } catch { /* permissions API unavailable */ }
-  return false;
+  return 'unknown';
+}
+
+/**
+ * Tells the caller when Chrome changes its mind, so the screen can move on without being clicked. Returns a
+ * stop function, and does nothing at all in a browser with no such permission.
+ */
+export async function watchLocalAccess(onChange: () => void): Promise<() => void> {
+  try {
+    const perms = (navigator as unknown as { permissions?: { query(d: { name: string }): Promise<PermissionStatus> } }).permissions;
+    if (!perms?.query) return () => {};
+    for (const name of ['local-network-access', 'loopback-network-access']) {
+      try {
+        const st = await perms.query({ name });
+        const h = () => onChange();
+        st.addEventListener('change', h);
+        return () => st.removeEventListener('change', h);
+      } catch { /* try the other name */ }
+    }
+  } catch { /* no permissions API */ }
+  return () => {};
 }
 
 /**
  * Looks for the scanner, now. Never throws. Forgets anything it found before, so it is also the right call to
  * make after the shop has installed something, to see whether that fixed it.
  */
-export async function probeScanner(): Promise<ScannerProbe> {
+export async function probeScanner(opts: { gesture?: boolean } = {}): Promise<ScannerProbe> {
   mantraBase = null;
   mantraIdentify = false;
+
+  /*
+   * Ask the browser before touching this computer, not after.
+   *
+   * Chrome only shows its "allow local devices?" box for a request the viewer themselves set off. A request
+   * this page makes on its own -- the four-second look that keeps the screen up to date -- is refused on the
+   * spot, and enough of those refusals latch the permission shut for the whole site. That is what put shops in
+   * front of a red "Chrome is blocking the scanner" box they could not clear: this page had spent the
+   * permission for them, in the background, before they had ever seen it.
+   *
+   * So: while the answer is still "it will ask", nothing is fetched until a finger is actually on a button.
+   */
+  const access = await localAccess();
+  if (access === 'denied') {
+    return {
+      state: 'blocked',
+      message: 'Chrome is blocking this page from reaching the scanner on this computer. Two clicks fixes it \u2014 the steps are below.',
+    };
+  }
+  if (access === 'prompt' && !opts.gesture) {
+    return {
+      state: 'ask',
+      message: 'Chrome asks before a website may talk to a device on your own computer. Press the button and choose Allow \u2014 once per computer.',
+    };
+  }
 
   let info: MantraInfo | null = null;
   try {
     info = await mantra<MantraInfo>('info', undefined, 4000);
   } catch {
-    if (await localAccessDenied()) {
+    if (await localAccess() === 'denied') {
       return {
         state: 'blocked',
-        message: 'Chrome is blocking this page from reaching the scanner on this computer. Click the icon at the left of the address bar, allow access to local devices, then reload.',
+        message: 'Chrome is blocking this page from reaching the scanner on this computer. Two clicks fixes it \u2014 the steps are below.',
       };
     }
     return {
       state: 'no-bridge',
-      message: 'The Corpus360 Lite fingerprint service isn’t running on this computer yet. Install it once and this page will find the scanner by itself.',
+      message: 'The Corpus360 Lite fingerprint service isn\u2019t running on this computer yet. Install it once and this page will find the scanner by itself.',
     };
   }
 

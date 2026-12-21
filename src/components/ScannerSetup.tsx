@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, CheckCircle2, Circle, Download, Fingerprint, Loader2, RefreshCw, ShieldAlert, Usb, XCircle } from 'lucide-react';
+import { BookOpen, CheckCircle2, Circle, Download, Fingerprint, Loader2, RefreshCw, ShieldAlert, ShieldCheck, Usb, XCircle } from 'lucide-react';
 import { api } from '@/api/client';
-import { probeScanner, testScan, type ScannerProbe, type ScannerState } from '@/lib/thumbScanner';
+import { probeScanner, testScan, watchLocalAccess, type ScannerProbe, type ScannerState } from '@/lib/thumbScanner';
 import { isNativeApp } from '@/lib/native';
 import ScannerGuide from './ScannerGuide';
 
@@ -38,6 +38,7 @@ const TONE: Record<ScannerState, { icon: typeof Usb; tone: 'ok' | 'warn' | 'bad'
   'no-driver': { icon: Download, tone: 'warn', title: 'One more piece to install' },
   'no-bridge': { icon: Download, tone: 'warn', title: 'Set this computer up once' },
   blocked: { icon: ShieldAlert, tone: 'bad', title: 'Chrome is blocking the scanner' },
+  ask: { icon: ShieldCheck, tone: 'warn', title: 'Let this page use the scanner' },
 };
 
 /**
@@ -54,6 +55,7 @@ function steps(state: ScannerState): { service: StepState; driver: StepState; pl
     case 'no-device': return { service: 'done', driver: 'done', plug: 'now' };
     case 'no-driver': return { service: 'done', driver: 'now', plug: 'later' };
     case 'no-bridge': return { service: 'now', driver: 'later', plug: 'later' };
+    // Chrome has not let us look yet, so nothing is known about this computer and nothing is claimed.
     default: return { service: 'unknown', driver: 'unknown', plug: 'unknown' };
   }
 }
@@ -80,8 +82,8 @@ export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: Scann
     staleTime: 5 * 60_000,
   });
 
-  const look = useCallback(async () => {
-    const p = await probeScanner();
+  const look = useCallback(async (gesture = false) => {
+    const p = await probeScanner({ gesture });
     setProbe(p);
     // Whatever is underneath needs to know too: registering a finger looks completely different when the
     // reader is on this desk than when it isn't.
@@ -105,10 +107,29 @@ export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: Scann
       if (stop) return;
       // Once it works there is nothing left to wait for, so the polling stops rather than running all day.
       if (p?.state === 'ready') return;
+      /*
+       * And it stops just as firmly while the ball is in the viewer's court. Looking again every four seconds
+       * when Chrome is waiting to be answered -- or has already been answered no -- achieves nothing and, worse,
+       * each silent attempt is one more refusal on the record. The permission's own change event brings us back.
+       */
+      if (p?.state === 'ask' || p?.state === 'blocked') return;
       timer = window.setTimeout(tick, LOOK_AGAIN_MS);
     };
     void tick();
     return () => { stop = true; window.clearTimeout(timer); };
+  }, [look, phone]);
+
+  /*
+   * Chrome's answer can change without this page being touched -- the viewer presses Allow in the box, or
+   * clears the site's permissions. The browser tells us when it does, and that is what starts the search
+   * again, so nobody has to find a Check again button after pressing Allow.
+   */
+  useEffect(() => {
+    if (phone) return;
+    let off = () => {};
+    let stop = false;
+    void watchLocalAccess(() => { void look(); }).then((f) => { if (stop) f(); else off = f; });
+    return () => { stop = true; off(); };
   }, [look, phone]);
 
   if (phone) return null;
@@ -149,16 +170,38 @@ export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: Scann
             )}
 
             {/* Chrome's own permission, which no download can fix — so it is said first, with its picture. */}
+            {/*
+              * One press, and Chrome asks. This is the whole of the permission for a computer that has not been
+              * asked yet, and it has to sit under the viewer's own click: a request this page makes by itself is
+              * refused without ever being shown to them.
+              */}
+            {probe.state === 'ask' && (
+              <div className="ss-blocked" style={{ marginTop: 10 }}>
+                <button className="btn btn-primary" onClick={() => { setTest(null); void look(true); }}>
+                  <ShieldCheck size={15} /> Allow this page to use the scanner
+                </button>
+                <p className="small muted" style={{ margin: '8px 0 0' }}>
+                  Chrome will ask once, at the top of the window. Choose <strong>Allow</strong>. Nothing leaves this
+                  computer — the page only talks to the scanner plugged into it.
+                </p>
+              </div>
+            )}
+
             {probe.state === 'blocked' && (
               <div className="ss-blocked" style={{ marginTop: 10 }}>
                 <ol className="ss-chrome small">
                   <li>Click the icon at the <strong>left of the address bar</strong> (a slider or a shield, next to <em>corpus360lite.com</em>).</li>
                   <li>Turn on <strong>Local network devices</strong> (older Chrome says <em>Insecure content</em> or <em>Site settings</em>).</li>
-                  <li>Reload this page. Nothing is lost.</li>
+                  <li>Come back here — this page notices by itself, with nothing to reload.</li>
                 </ol>
-                <button className="btn btn-secondary btn-sm" onClick={() => setGuide(0)}>
-                  <BookOpen size={14} /> Show me this in pictures
-                </button>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <button className="btn btn-primary btn-sm" onClick={() => { setTest(null); void look(true); }}>
+                    <ShieldCheck size={14} /> Ask Chrome again
+                  </button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => setGuide(0)}>
+                    <BookOpen size={14} /> Show me this in pictures
+                  </button>
+                </div>
               </div>
             )}
 
@@ -232,11 +275,11 @@ export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: Scann
           </div>
 
           <div className="stack ss-actions" style={{ gap: 6 }}>
-            <button className="btn btn-ghost" onClick={() => { setTest(null); void look(); }} title="Look again">
+            <button className="btn btn-ghost" onClick={() => { setTest(null); void look(true); }} title="Look again">
               <RefreshCw size={14} /> Check again
             </button>
             {/* Every state, not only the broken ones: someone setting a second computer up wants the pictures too. */}
-            <button className="btn btn-ghost" onClick={() => setGuide(probe.state === 'blocked' ? 0 : 1)}>
+            <button className="btn btn-ghost" onClick={() => setGuide(probe.state === 'blocked' || probe.state === 'ask' ? 0 : 1)}>
               <BookOpen size={14} /> Show me, step by step
             </button>
           </div>

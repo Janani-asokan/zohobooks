@@ -100,6 +100,28 @@ describe('staff accounts & permissions', () => {
     expect((await t.get('/api/shop/items')).status).toBe(200);
   });
 
+  /*
+   * The person at a shop's fingerprint register often has no email address and no reason to sign in. Leaving
+   * the address out has to work, and what it must NOT do is quietly leave a way into the business.
+   */
+  it('adds a person with no email, and that row is not a way in', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const made = await owner.post('/api/shop/staff').send({ name: 'Cleaner Latha', role: 'Viewer', branchId: null, phone: '9876500011' });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    expect(made.body.name).toBe('Cleaner Latha');
+    // Parked on the domain the RFCs reserve for exactly this, so no mail can ever be delivered to it.
+    expect(made.body.email).toMatch(/@no-login\.invalid$/);
+    expect(made.body.email).toMatch(/^cleaner\.latha\./);
+    // She is on the register...
+    const list = (await owner.get('/api/shop/staff')).body as Array<{ id: string; name: string }>;
+    expect(list.some((u) => u.id === made.body.id)).toBe(true);
+    // ...and there is no password that opens her row.
+    for (const guess of ['', 'password', 'Welcome123', made.body.email]) {
+      const r = await request(app).post('/api/auth/login').send({ email: made.body.email, password: guess });
+      expect(r.status, `password "${guess}" was accepted`).not.toBe(200);
+    }
+  });
+
   it('enforces role permissions on the server', async () => {
     const sales = await login('sales@shop.com', 'sales123');
     const items = (await sales.get('/api/shop/items')).body;

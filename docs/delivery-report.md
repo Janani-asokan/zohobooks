@@ -964,3 +964,18 @@ has an example file.
 
 Still **NOT VERIFIED**, because it needs the physical device: a real MFS100 reading, signed by the paired
 bridge, identifying a real person at the desk. Nothing here has been tested with a simulated scan.
+
+## 15. Registering a finger: what was in the way
+
+Reported from a live shop with the MFS100 plugged in: a red *Chrome is blocking the scanner* panel that would
+not clear, a six-digit kiosk code offered instead of a registration, and no way to put a new employee on the
+register from the page that registers fingers.
+
+| What was wrong | Why | What it does now |
+| --- | --- | --- |
+| "Chrome is blocking the scanner", unclearable | The setup panel looked for the scanner every four seconds on its own. Chrome only shows its *allow local devices* box for a request the viewer set off; the page's own background look is refused silently, and enough refusals latch the permission shut for the whole site. The page was spending the permission before the shop ever saw it. | Nothing on this computer is touched while the answer is still "it will ask". The panel shows one button, **Allow this page to use the scanner**, and the request goes out under that click, so Chrome shows its box. Polling stops while the ball is in the viewer's court, and the permission's own change event starts the search again — no reload, no *Check again*. |
+| Register offered a kiosk code | The register button had two outcomes: scanner ready, or a six-digit code for a tablet by the door — whatever the real reason was, including "Chrome has not been asked yet". | The modal now names the actual obstacle in one sentence per state (permission, service, driver, unplugged) and points at the panel above. The kiosk code is behind *The reader is on another device*, where the handful of shops that need it will look. |
+| Only existing staff could be registered | The register listed `/shop/staff`, and adding someone meant Settings → Team → back. | **Add a person** on the register itself: name, mobile, role. Email is optional — a cleaner or a driver has a thumb and a mobile, not an address — and when it is left out the server parks one on the `.invalid` domain that RFC 2606 reserves so that nothing can be delivered to it, with a random password nobody holds. Verified by test that no password opens such a row. |
+
+Not verified: the MFS100 itself. That still needs the physical reader on a Windows machine with the service
+paired, and no mocked scan is reported here as a hardware test.
