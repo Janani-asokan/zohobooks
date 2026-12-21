@@ -14,7 +14,7 @@ import { badRequest, conflict, h, HttpError, notFound, parse } from '../http';
 import { notifyPunch } from '../services/punchSms';
 import { istDate } from '../../../shared/support';
 import { openTemplate, sealTemplate } from '../services/biometric';
-import { punchTime, lateNote, debounceSeconds } from '../services/punchTime';
+import { punchTime, lateNote, debounceSeconds, workedMinutes } from '../services/punchTime';
 import { pairConnector } from '../services/connector';
 
 export const kioskRouter = Router();
@@ -32,17 +32,6 @@ export async function newEnrolCode(db: Db, shopId: string, userId: string, finge
   throw new HttpError(503, 'Could not make a code just now. Try again.', 'code_busy');
 }
 
-/** Minutes worked today: each "in" paired with the "out" after it, an open "in" counted up to now. */
-function workedMinutes(marks: Array<{ kind: string; at: Date }>) {
-  let total = 0;
-  let since: Date | null = null;
-  for (const m of marks) {
-    if (m.kind === 'in') since ??= new Date(m.at);
-    else if (since) { total += (new Date(m.at).getTime() - since.getTime()) / 60_000; since = null; }
-  }
-  if (since) total += (Date.now() - since.getTime()) / 60_000;
-  return Math.max(0, Math.round(total));
-}
 
 interface Kiosk { id: string; shop_id: string; branch_id: string | null; label: string; shop: string; branch: string | null }
 

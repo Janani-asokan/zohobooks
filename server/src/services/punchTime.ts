@@ -66,3 +66,15 @@ export const debounceSeconds = async (db: Db, shopId: string) => {
   const n = Number(r?.punch_debounce_seconds ?? 60);
   return Number.isFinite(n) ? Math.min(600, Math.max(0, Math.round(n))) : 60;
 };
+
+/** Minutes worked today: each "in" paired with the "out" after it, an open "in" counted up to now. */
+export function workedMinutes(marks: Array<{ kind: string; at: Date }>) {
+  let total = 0;
+  let since: Date | null = null;
+  for (const m of marks) {
+    if (m.kind === 'in') since ??= new Date(m.at);
+    else if (since) { total += (new Date(m.at).getTime() - since.getTime()) / 60_000; since = null; }
+  }
+  if (since) total += (Date.now() - since.getTime()) / 60_000;
+  return Math.max(0, Math.round(total));
+}

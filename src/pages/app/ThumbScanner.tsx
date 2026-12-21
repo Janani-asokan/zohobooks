@@ -52,7 +52,7 @@ export function ThumbScanner({ canManage }: { canManage: boolean }) {
  * print as it works, the way every other attendance machine does — rather than a spinner and a word. The
  * template is sealed on the server the moment it arrives; there is no Save to press.
  */
-function ScanModal({ who, userId, mine, onClose }: { who: string; userId: string; mine: boolean; onClose: () => void }) {
+export function ScanModal({ who, userId, mine, onClose }: { who: string; userId: string; mine: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [finger, setFinger] = useState(FINGERS[0]!);

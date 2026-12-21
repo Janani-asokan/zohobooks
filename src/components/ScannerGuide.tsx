@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Usb, X } from 'lucide-react';
 
 /**
@@ -45,6 +45,26 @@ const Ring = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) =>
 interface Step { title: string; body: React.ReactNode; art: React.ReactNode }
 
 const STEPS: Step[] = [
+  {
+    title: 'If Chrome says it is blocking the scanner',
+    body: <>Chrome asks before a website may reach anything on your own computer. Click the icon at the <strong>left of the address bar</strong> — a slider or a shield, just before the address — turn on <strong>Local network devices</strong>, and reload the page. Older Chrome calls it <em>Site settings</em>. You only answer this once on this computer.</>,
+    art: (
+      <Screen label="The Chrome address bar, with the site settings icon and the local network switch">
+        <rect x="26" y="44" width={SW - 52} height="26" rx="13" fill="#fff" stroke="var(--border, #cfd8dc)" strokeWidth="1.5" />
+        <circle cx="46" cy="57" r="8" fill="var(--muted, #90a4ae)" opacity=".35" />
+        <path d="M42 57h8M44 53h4M44 61h4" stroke="var(--text, #16343a)" strokeWidth="1.5" strokeLinecap="round" />
+        <text x="64" y="61" fontSize="11" fill="var(--muted, #607d8b)">corpus360lite.com/app/attendance</text>
+        <Ring x={34} y={46} w={24} h={22} />
+        <rect x="40" y="84" width="230" height="96" rx="8" fill="#fff" stroke="var(--border, #cfd8dc)" strokeWidth="2" />
+        <text x="56" y="106" fontSize="11" fontWeight="700" fill="var(--text, #16343a)">Local network devices</text>
+        <rect x="216" y="96" width="34" height="18" rx="9" fill="var(--brand-600, #11705f)" />
+        <circle cx="241" cy="105" r="7" fill="#fff" />
+        <Ring x={210} y={90} w={46} h={30} />
+        <Line x={56} y={128} w={160} /><Line x={56} y={142} w={120} />
+        <text x="56" y="168" fontSize="11" fontWeight="700" fill="var(--brand-600, #11705f)">Then reload this page</text>
+      </Screen>
+    ),
+  },
   {
     title: 'Plug the scanner into the computer',
     body: <>Push the Mantra MFS100 into any USB socket on the computer. A light comes on in the scanner’s window. Nothing to switch on, and no battery.</>,
@@ -151,8 +171,11 @@ const STEPS: Step[] = [
   },
 ];
 
-export default function ScannerGuide({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [i, setI] = useState(0);
+export default function ScannerGuide({ open, onClose, start = 0 }: { open: boolean; onClose: () => void; start?: number }) {
+  const [i, setI] = useState(start);
+  // Opened from a particular problem (Chrome blocking it, most often) — start on that step rather than make
+  // somebody page through the ones they have already done.
+  useEffect(() => { if (open) setI(Math.min(Math.max(0, start), STEPS.length - 1)); }, [open, start]);
   if (!open) return null;
   const step = STEPS[i]!;
   return (

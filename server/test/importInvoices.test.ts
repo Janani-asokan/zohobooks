@@ -1,0 +1,96 @@
+/*
+ * Bringing a shop's past sales across from whatever they used before.
+ *
+ * The things that matter are not the happy path but the three promises an imported bill makes: it keeps the
+ * shop's own number and date, it moves no stock, and it leaves the live invoice series alone.
+ */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { freshDb, login } from './helpers';
+import { query } from '../src/db';
+import { importDate } from '../src/services/importInvoices';
+
+let shopId = '';
+const post = async (rows: Array<Record<string, string>>) => {
+  const owner = await login('owner@shop.com', 'owner123');
+  return owner.post('/api/shop/data-import').send({ kind: 'invoices', rows });
+};
+
+beforeAll(async () => {
+  await freshDb();
+  shopId = (await query("SELECT shop_id FROM users WHERE email = 'owner@shop.com'"))[0].shop_id;
+});
+
+describe('reading the dates Indian software writes', () => {
+  it('takes all four shapes and refuses the rest', () => {
+    expect(importDate('2026-04-01')).toBe('2026-04-01');
+    expect(importDate('01/04/2026')).toBe('2026-04-01');
+    expect(importDate('1-4-26')).toBe('2026-04-01');
+    expect(importDate('1 Apr 2026')).toBe('2026-04-01');
+    expect(importDate('last Tuesday')).toBeNull();
+    expect(importDate('')).toBeNull();
+  });
+});
+
+describe('importing past sales invoices', () => {
+  it('makes one bill out of the rows that share a number, with the file’s own number and date', async () => {
+    const r = await post([
+      { number: 'OLD-1', date: '01/04/2026', customer: 'Ravi Kumar', customer_state: 'Tamil Nadu', item: 'Ceiling fan', qty: '2', rate: '1899', tax_rate: '18' },
+      { number: 'OLD-1', date: '01/04/2026', customer: 'Ravi Kumar', customer_state: 'Tamil Nadu', item: 'Installation', qty: '1', rate: '250', tax_rate: '18' },
+      { number: 'OLD-2', date: '02/04/2026', customer: 'Ravi Kumar', item: 'Ceiling fan', qty: '1', rate: '1899', tax_rate: '18' },
+    ]);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ created: 2, lines: 3, customersAdded: 1, itemsAdded: 2 });
+    expect(r.body.errors).toEqual([]);
+
+    const rows = await query("SELECT number, to_char(date,'YYYY-MM-DD') AS d, status, source, total, jsonb_array_length(lines) AS n FROM invoices WHERE shop_id = $1 AND source = 'import' ORDER BY number", [shopId]);
+    expect(rows.map((x) => x.number)).toEqual(['OLD-1', 'OLD-2']);
+    expect(rows[0]).toMatchObject({ d: '2026-04-01', status: 'Issued', source: 'import', n: 2 });
+    // 2 × 1899 + 250 = 4048 before GST, 18% on top = 4776.64, rounded to the rupee.
+    expect(Number(rows[0]!.total)).toBeCloseTo(4777, 0);
+  });
+
+  it('moves no stock, because the opening stock a shop imports is already what is on the shelf', async () => {
+    const [item] = await query("SELECT id FROM items WHERE shop_id = $1 AND name = 'Ceiling fan'", [shopId]);
+    const moves = await query('SELECT count(*)::int AS n FROM stock_movements WHERE shop_id = $1 AND item_id = $2', [shopId, item.id]);
+    expect(moves[0]!.n).toBe(0);
+  });
+
+  it('leaves the shop’s own numbering alone', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const [cust] = await query('SELECT id FROM customers WHERE shop_id = $1 LIMIT 1', [shopId]);
+    const [item] = await query("SELECT id FROM items WHERE shop_id = $1 AND name = 'Ceiling fan'", [shopId]);
+    const made = await owner.post('/api/shop/invoices').send({
+      customerId: cust.id, date: new Date().toISOString().slice(0, 10), dueDate: new Date().toISOString().slice(0, 10),
+      lines: [{ itemId: item.id, qty: 1, tier: 'SP1', discount: 0 }], withGst: true, notes: '', issue: true,
+      // The item was created by the import with no stock, which is the point of the test above; selling one
+      // now is about the numbering, not the shelf.
+      stockOverride: { reason: 'Checking the numbering' },
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    // Not OLD-3: an imported bill never takes a number out of the live series.
+    expect(made.body.number).not.toMatch(/^OLD-/);
+  });
+
+  it('refuses a bill whose number is already here, rather than renumbering it quietly', async () => {
+    const r = await post([{ number: 'OLD-1', date: '01/04/2026', customer: 'Ravi Kumar', item: 'Ceiling fan', qty: '1', rate: '1899', tax_rate: '18' }]);
+    expect(r.body).toMatchObject({ created: 0, skipped: 1 });
+    expect((await query("SELECT count(*)::int AS n FROM invoices WHERE shop_id = $1 AND number = 'OLD-1'", [shopId]))[0]!.n).toBe(1);
+  });
+
+  it('says which row is wrong instead of refusing the file', async () => {
+    const r = await post([
+      { number: 'OLD-9', date: 'whenever', customer: 'Ravi Kumar', item: 'Ceiling fan', qty: '1', rate: '100' },
+      { number: 'OLD-10', date: '03/04/2026', customer: '', item: 'Ceiling fan', qty: '1', rate: '100' },
+      { number: 'OLD-11', date: '03/04/2026', customer: 'Ravi Kumar', item: 'Ceiling fan', qty: '1', rate: '100' },
+    ]);
+    expect(r.body.created).toBe(1);
+    expect(r.body.errors).toHaveLength(2);
+    expect(JSON.stringify(r.body.errors)).toMatch(/not a date|No customer/);
+  });
+
+  it('is refused to a role that may not write sales', async () => {
+    const wh = await login('warehouse@shop.com', 'warehouse123');
+    const r = await wh.post('/api/shop/data-import').send({ kind: 'invoices', rows: [{ number: 'X', date: '01/04/2026', customer: 'A', item: 'B', rate: '1' }] });
+    expect(r.status).toBe(403);
+  });
+});

@@ -412,9 +412,9 @@ Reply with the finished message only.`,
 
 /* ---------- Column mapping for imports ---------- */
 
-export async function mapColumns(kind: 'customers' | 'vendors' | 'items' | null, headers: string[], sample: Array<Record<string, string>>, fields: Record<string, Array<{ key: string; label: string }>>) {
+export async function mapColumns(kind: 'customers' | 'vendors' | 'items' | 'invoices' | null, headers: string[], sample: Array<Record<string, string>>, fields: Record<string, Array<{ key: string; label: string }>>) {
   const Out = z.object({
-    kind: z.enum(['customers', 'vendors', 'items']).describe('What the file lists'),
+    kind: z.enum(['customers', 'vendors', 'items', 'invoices']).describe('What the file lists: “invoices” for a sales register, one row per line of a bill'),
     mapping: z.array(z.object({ field: z.string().describe('our field key'), column: z.string().nullable().describe('exact header from the file, or null') })),
     note: z.string().nullable().describe('One short sentence if something needs the user’s attention, e.g. prices include GST, or quantities are in boxes'),
   });

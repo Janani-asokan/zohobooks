@@ -878,3 +878,89 @@ allows). Replay is still stopped by the capture hash being unique.
 The bridge itself is compiled by `.github/workflows/bridge.yml` on a Windows runner; **no runner has an MFS100
 plugged into it, so signing on real hardware is NOT VERIFIED** and has to be run once on the shop PC. No mocked
 scan has been reported as a hardware test.
+
+# 14. The driver, the scan desk and bringing old data in
+
+Three things were asked for together: a customer must be able to install the driver from inside the app, the
+check-in screen must work the way a biometric attendance system actually works, and a shop must be able to
+bring its existing records in rather than typing them again.
+
+## 14.1 The setup screen never showed the driver when it mattered
+
+The panel showed **one** problem at a time, and its "Chrome is blocking the scanner" state showed no download
+at all — which is the state a new customer meets most often, because Chrome asks before any website may reach
+anything on the computer. So the screen said something was wrong and offered nothing to do about it.
+
+It is now a three-step checklist, on screen whenever something is missing, ticked off as each step is met:
+
+1. **Install the Corpus360 Lite fingerprint service** — with the download and the warning Windows will show.
+2. **Install the Mantra MFS100 driver** — with the download.
+3. **Plug the scanner into a USB socket.**
+
+Both downloads are there in every state, including the blocked one, because installing while Chrome is being
+sorted out wastes nobody's time. The blocked state additionally gets the three clicks that fix it and a
+**Show me this in pictures** button that opens the guide on a new drawing of Chrome's address bar and its
+*Local network devices* switch.
+
+The driver itself is now **ours to serve**: Super admin → Configuration → App downloads has an upload button
+beside the link field, and accepts either Mantra's `.exe` or the `.zip` they hand out (checked by the file's
+own first bytes, not its name). Shops then get one button, no second website, no search.
+
+## 14.2 Check in was built around one person; a scanner desk is not
+
+The Check in tab offered the signed-in user a button, and gated it on their location. For a shop with seven
+staff sharing one reader that is the wrong shape entirely: each person would have to sign in, press a button
+and sign out. And location is the wrong proof — a finger on the shop's own reader already says where the
+person is.
+
+Where the shop requires a fingerprint, the Check in tab is now **the scan desk**:
+
+- nobody signs in. The finger is the identity: the reading is matched against the shop's enrolled fingers by
+  the service on that computer, and the server punches whoever it turns out to be;
+- **in or out is never asked.** The first scan of someone's day checks them in, their next checks them out,
+  and so on through as many trips as they make;
+- **one person after another.** Each card clears itself after a few seconds so the desk is never showing the
+  last person's name to the next one, and the last dozen punches stay listed underneath;
+- a finger the shop doesn't know is treated as a new employee at the desk, not an error: the screen offers to
+  register them on the spot, with the same three-press registration the owner uses, then goes back to waiting;
+- **no location, at all**, on this path;
+- the punch is only taken with a reading signed by this paired computer (§13), so the desk cannot be used to
+  mark somebody in who is not there.
+
+Staff whose role can't run the desk see one sentence telling them where to put their finger, instead of a
+button that would be refused.
+
+## 14.3 Bringing old records in
+
+The importer handled customers, vendors and items. It now also takes **past sales invoices**, and every kind
+has an example file.
+
+- **Sales register import.** One row per line of a bill, the bill number repeated down the rows — how Tally's
+  Sales Register, Vyapar's Sale sheet and Zoho's Invoice.csv all export. Rows sharing a number become one
+  invoice. Dates are read in all four shapes Indian software writes (`2026-04-01`, `01/04/2026`, `1-4-26`,
+  `1 Apr 2026`).
+- An imported bill **keeps its own number and date** — that is what the customer, the CA and the GST return
+  already have. A number already in Corpus360 is skipped, never renumbered quietly.
+- It **moves no stock**: a shop imports the stock that is on the shelf today, which is already net of these
+  sales. Deducting them again would leave every item short by a year of trading.
+- It **takes nothing out of the live number series**, so the next bill the shop writes carries on where their
+  counter is set.
+- Customers and items the file names but the shop doesn't have are created and counted, so a 400-row register
+  doesn't fail on a missing item.
+- **Example files**: one button per kind (customers, vendors, items, past sales) downloads a CSV with the
+  right column names and a filled-in row, for a shop whose data is still in a notebook.
+
+## 14.4 Verification
+
+| Check | Result |
+|---|---|
+| `server/test/connectorTrust.test.ts` — desk gallery, desk punch in → out → in, unsigned/reused/unknown refused, repeat-touch window | 8/8 |
+| Desk punches are recorded against the person whose finger it was, `rd_verified`, with the connector id | asserted |
+| `server/test/importInvoices.test.ts` — grouping, totals, no stock movement, live numbering untouched, duplicates skipped, per-row errors, role refused | 7/7 |
+| Date reader: four shapes in, rubbish out | asserted |
+| Real browser: Check in tab on a fingerprint shop | three-step setup with both downloads, then the desk's waiting state; 0 page errors |
+| Real browser: example files | `corpus360-items-example.csv` and `corpus360-invoices-example.csv` download with the right headers and sample rows |
+| Full suite, `tsc -b`, server typecheck, production build | see below |
+
+Still **NOT VERIFIED**, because it needs the physical device: a real MFS100 reading, signed by the paired
+bridge, identifying a real person at the desk. Nothing here has been tested with a simulated scan.

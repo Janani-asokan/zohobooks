@@ -12,7 +12,9 @@ import { Badge, EmptyState, Field, Modal, PageHeader } from '@/components/ui';
 import { getPosition, type Fix } from '@/lib/geo';
 import { API_BASE, IS_APP } from '@/lib/platform';
 import { rdAvailable, rdCapture, type RdCapture, type RdDevice } from '@/lib/rdService';
-import { bridgeCapture, bridgePaired, probeScanner, type SignedCapture } from '@/lib/thumbScanner';
+import { bridgeCapture, bridgePaired, probeScanner, type ScannerProbe, type SignedCapture } from '@/lib/thumbScanner';
+import ScannerSetup from '@/components/ScannerSetup';
+import ScanDesk from './ScanDesk';
 
 /** What the check-in screen got from a scanner: signed by a paired computer, or not. */
 type Reading = RdCapture | SignedCapture;
@@ -93,7 +95,7 @@ export default function Attendance() {
         </div>
       )}
       {!d ? <div className="skeleton" style={{ height: 240 }} />
-        : tab === 'me' ? <MyAttendance me={d} />
+        : tab === 'me' ? <CheckInTab me={d} />
         : tab === 'dash' ? <Dashboard goTab={go} />
         : tab === 'team' ? <TeamToday goTab={go}>{d.canManage && <><h3 className="hr-h" style={{ marginTop: 24 }}>Register and proof</h3><Today /></>}</TeamToday>
         : tab === 'summary' ? <Summary canSeeOthers={approver} />
@@ -145,6 +147,41 @@ function WaitingPunches() {
         ))}
       </div>
     </section>
+  );
+}
+
+/**
+ * The Check in tab, which is two completely different screens depending on how the shop marks attendance.
+ *
+ * Where the owner has turned the fingerprint on, the shop has one reader and everybody shares it, so this is
+ * the scan desk: no sign-in, no button, no location — a finger says who you are and whether you are arriving
+ * or leaving. Where attendance is manual, it stays the personal check-in it always was.
+ */
+function CheckInTab({ me }: { me: Me }) {
+  const [probe, setProbe] = useState<ScannerProbe | null>(null);
+  if (!me.needs.fingerprint) return <MyAttendance me={me} />;
+  return (
+    <>
+      {/* The same setup panel as the Thumb scanner tab: whoever opens the desk sees what this computer still
+          needs, with both downloads, instead of a dead screen. */}
+      {me.canManage && <ScannerSetup onProbe={setProbe} />}
+      {me.canManage
+        ? <ScanDesk probe={probe} />
+        : (
+          <section className="card card-body desk-wait">
+            <Fingerprint size={28} className="muted" />
+            <div>
+              <h3 style={{ margin: 0 }}>Check in on the shop’s scanner</h3>
+              <p className="small muted" style={{ margin: '4px 0 0' }}>
+                This business marks attendance by fingerprint. Place your finger on the reader at the shop’s
+                desk — there is nothing to sign in to and no button to press. Your fingerprint has to be
+                registered once: open <strong>My fingerprint</strong> above, or ask the owner.
+              </p>
+            </div>
+          </section>
+        )}
+      <WaitingPunches />
+    </>
   );
 }
 

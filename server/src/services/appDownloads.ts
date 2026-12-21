@@ -16,7 +16,7 @@ export const BRIDGE_PATH = '/downloads/Corpus360-Fingerprint-Setup.exe';
  * for it and the super admin sets that address in Configuration -> App downloads. If Mantra ever agrees to let
  * us hand the file out, the same screen takes the file and this path serves it instead of sending anyone away.
  */
-export const DRIVER_PATH = '/downloads/MFS100-Driver.exe';
+export const DRIVER_PATH = '/downloads/mfs100-driver';
 const PLAY_RE = /^https:\/\/play\.google\.com\/store\/apps\/details\?id=[A-Za-z0-9._]+/;
 
 export async function appsInfo() {
@@ -112,9 +112,14 @@ export async function setDriver(by: string | null, b: { fileBase64?: string; fil
   if (b.fileBase64) {
     file = Buffer.from(b.fileBase64, 'base64');
     const pe = file.length > 0x40 ? file.readUInt32LE(0x3c) : 0;
-    const looksLikeExe = file.length > 100_000 && file[0] === 0x4d && file[1] === 0x5a
+    const looksLikeExe = file[0] === 0x4d && file[1] === 0x5a
       && pe > 0 && pe + 4 <= file.length && file.readUInt32LE(pe) === 0x00004550;
-    if (!looksLikeExe) throw badRequest('That isn’t a Windows installer (.exe).');
+    // Mantra hand their driver out as a zip as often as an installer, and a shop that is sent a zip is told to
+    // unzip it and run the setup inside. Both are checked by their first bytes rather than by their name.
+    const looksLikeZip = file[0] === 0x50 && file[1] === 0x4b && (file[2] === 3 || file[2] === 5 || file[2] === 7);
+    if (file.length < 100_000 || !(looksLikeExe || looksLikeZip)) {
+      throw badRequest('That isn’t a Windows installer (.exe) or a driver zip (.zip).');
+    }
   }
   if (b.linkUrl && !/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(b.linkUrl)) {
     throw badRequest('Paste the full address of the driver page, starting https://');
@@ -134,6 +139,9 @@ export async function setDriver(by: string | null, b: { fileBase64?: string; fil
 }
 
 export async function driverFile() {
-  const [r] = await query('SELECT file, version, sha256 FROM app_downloads WHERE platform = $1 AND file IS NOT NULL', ['driver']);
-  return r ? { file: r.file as Buffer, version: r.version as string, sha256: r.sha256 as string } : null;
+  const [r] = await query('SELECT file, version, sha256, file_name FROM app_downloads WHERE platform = $1 AND file IS NOT NULL', ['driver']);
+  if (!r) return null;
+  // Whatever it was uploaded as: a zip must arrive named .zip or Windows will not open it.
+  const zip = (r.file as Buffer)[0] === 0x50 && (r.file as Buffer)[1] === 0x4b;
+  return { file: r.file as Buffer, version: r.version as string, sha256: r.sha256 as string, fileName: zip ? 'MFS100-Driver.zip' : 'MFS100-Driver.exe' };
 }

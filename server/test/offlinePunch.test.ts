@@ -247,7 +247,9 @@ describe('the thumb-scanner-only check-in method', () => {
     expect(me.body.needs.fingerprint).toBe(true);
     // The whole point of choosing the scanner: a tap with no reading behind it is refused by the server,
     // whatever the page sends.
-    const r = await sales.post('/api/shop/attendance/mark').send({ kind: 'out' });
+    // No kind: the server works out in/out itself, so this asserts the fingerprint gate whatever the
+    // earlier tests left on this day.
+    const r = await sales.post('/api/shop/attendance/mark').send({});
     expect(r.status, JSON.stringify(r.body)).toBe(400);
     expect(r.body.code).toBe('fingerprint_required');
     await query("UPDATE shops SET attendance_method = 'manual' WHERE id = $1", [shopId]);

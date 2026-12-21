@@ -18,6 +18,7 @@ import type { Request } from 'express';
 import { normalizeMobile } from '../../../../shared/phone';
 import { normalizeEmail, normalizeVendorPhone } from '../../../../shared/contact';
 import { SerialImport, looksLikeRowNumbers, splitSerialCell } from '../../services/importSerials';
+import { checkInvoiceRows, importInvoices } from '../../services/importInvoices';
 
 /* Moving data in and out: Tally XML both ways, and lists from any other software with AI column mapping. */
 export const dataRouter = Router();
@@ -55,7 +56,7 @@ dataRouter.get(
 type Row = Record<string, string>;
 interface ImportResult { created: number; skipped: number; errors: Array<{ row: number; error: string }>; warnings: string[]; serials?: number }
 
-const PERM: Record<ImportKind, Parameters<typeof allowed>[1]> = { customers: 'customers.write', vendors: 'purchases.write', items: 'items.write' };
+const PERM: Record<ImportKind, Parameters<typeof allowed>[1]> = { customers: 'customers.write', vendors: 'purchases.write', items: 'items.write', invoices: 'sales.write' };
 
 async function importRows(db: Db, req: Request, c: UserCtx, kind: ImportKind, rows: Row[]): Promise<ImportResult> {
   if (!allowed(c, PERM[kind])) throw forbidden(`Your role can’t add ${kind}`);
@@ -184,7 +185,14 @@ async function importRows(db: Db, req: Request, c: UserCtx, kind: ImportKind, ro
 dataRouter.post(
   '/data-import',
   T(async (db, req, c) => {
-    const b = parse(z.object({ kind: z.enum(['customers', 'vendors', 'items']), rows: z.array(z.record(z.string().max(1000))).min(1, 'The file has no rows').max(5000, 'Import up to 5,000 rows at a time') }), req.body);
+    const b = parse(z.object({ kind: z.enum(['customers', 'vendors', 'items', 'invoices']), rows: z.array(z.record(z.string().max(1000))).min(1, 'The file has no rows').max(5000, 'Import up to 5,000 rows at a time') }), req.body);
+    // Past sales are their own thing: rows make up bills rather than records, and nothing about them touches
+    // stock or the live invoice series. See services/importInvoices.ts.
+    if (b.kind === 'invoices') {
+      if (!allowed(c, 'sales.write')) throw forbidden('Your role can’t add invoices');
+      checkInvoiceRows(b.rows);
+      return importInvoices(db, req, c.shopId, c.id, b.rows);
+    }
     const r = await importRows(db, req, c, b.kind, b.rows);
     await audit(db, req, c.shopId, 'import', b.kind, '', { created: r.created, skipped: r.skipped, errors: r.errors.length });
     return r;
@@ -196,7 +204,7 @@ dataRouter.post(
   '/data-import/map',
   rateLimit('ai-map', 20, 60_000),
   T(async (_db, req) => {
-    const b = parse(z.object({ kind: z.enum(['customers', 'vendors', 'items']).nullable().default(null), headers: z.array(z.string().max(200)).min(1).max(80), sample: z.array(z.record(z.string().max(500))).max(10).default([]) }), req.body);
+    const b = parse(z.object({ kind: z.enum(['customers', 'vendors', 'items', 'invoices']).nullable().default(null), headers: z.array(z.string().max(200)).min(1).max(80), sample: z.array(z.record(z.string().max(500))).max(10).default([]) }), req.body);
     const guessKindNow = b.kind ?? guessKind(b.headers);
     const offline = { kind: guessKindNow, mapping: guessMapping(guessKindNow, b.headers), note: null as string | null, method: 'names' as 'names' | 'ai' };
     if (!aiEnabled()) return offline;

@@ -122,6 +122,15 @@ html.native-ios input, html.native-ios textarea, html.native-ios select { font-s
 .scanner-setup p.ss-ok,
 .scanner-setup p.ss-bad { display: flex; align-items: center; gap: 6px; }
 
+/* The three things a computer needs, ticked off as they are met. Always on screen while something is missing,
+   so the shop can see how far there is to go and both downloads stay one click away. */
+.scanner-setup .ss-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; counter-reset: ss; }
+.scanner-setup .ss-steps > li { display: grid; grid-template-columns: 20px 1fr; gap: 10px; align-items: start; }
+.scanner-setup .ss-steps > li > div > strong { display: block; font-size: 13.5px; }
+.scanner-setup .ss-steps p { margin: 2px 0 8px; }
+.scanner-setup .ss-chrome { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 4px; }
+.scanner-setup .ss-blocked { border-left: 3px solid var(--red, #dc2626); padding-left: 12px; }
+
 /* ---------- Registering a fingerprint ----------
    The shop watches this, so it has to look like a scanner working rather than a form submitting: a sweep that
    travels down the print while the reader waits, and one clear mark when it lands. */
@@ -177,3 +186,36 @@ html.native-ios input, html.native-ios textarea, html.native-ios select { font-s
 .sg-foot { display: flex; gap: 10px; justify-content: space-between; }
 .sg-help { display: flex; gap: 6px; align-items: center; margin: 14px 0 0; font-size: 12px; color: var(--muted, #90a4ae); }
 @media (max-width: 520px) { .sg-sheet { padding: 14px; } .sg-title { font-size: 16px; } }
+
+/* ---------- The scan desk (Attendance → Check in, on a shop that uses fingerprints) ----------
+   It is read from a few feet away by somebody who is still putting their bag down, so everything here is
+   bigger than the rest of the app and there is only ever one thing to look at. */
+.desk-wait { display: flex; gap: 14px; align-items: flex-start; }
+.desk { min-height: 260px; display: grid; place-items: center; text-align: center; transition: background .25s ease; }
+.desk-in { background: color-mix(in srgb, var(--green-600, #16a34a) 7%, transparent); }
+.desk-out { background: color-mix(in srgb, var(--brand, #0f766e) 7%, transparent); }
+.desk-idle { display: grid; justify-items: center; gap: 6px; }
+.desk-ring {
+  width: 108px; height: 108px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 6px;
+  color: var(--brand, #0f766e); background: color-mix(in srgb, var(--brand, #0f766e) 8%, transparent);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand, #0f766e) 35%, transparent); animation: desk-pulse 2.4s ease-out infinite;
+}
+.desk-ring.is-busy { animation-duration: .9s; }
+@keyframes desk-pulse {
+  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand, #0f766e) 32%, transparent); }
+  70%  { box-shadow: 0 0 0 22px color-mix(in srgb, var(--brand, #0f766e) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand, #0f766e) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .desk-ring { animation: none; } }
+.desk-hit { display: flex; gap: 16px; align-items: center; text-align: left; flex-wrap: wrap; justify-content: center; }
+.desk-badge { width: 72px; height: 72px; border-radius: 20px; display: grid; place-items: center; color: #fff; flex: none; }
+.desk-badge.in { background: var(--green-600, #16a34a); }
+.desk-badge.out { background: var(--brand, #0f766e); }
+.desk-badge.unknown { background: var(--amber, #d97706); }
+.desk-hit h2 { font-size: 26px; line-height: 1.15; }
+.desk-when { margin: 6px 0 0; font-size: 15px; }
+.desk-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.desk-log li { display: flex; gap: 10px; align-items: center; }
+
+/* "No file yet?" — the example files under the import drop zone. */
+.dt-samples { border-top: 1px dashed var(--border); margin-top: 14px; padding-top: 12px; }

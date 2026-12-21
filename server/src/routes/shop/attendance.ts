@@ -14,8 +14,9 @@ import { randomToken, sha256 } from '../../auth';
 import { randomInt, randomUUID } from 'node:crypto';
 import { newEnrolCode } from '../kiosk';
 import { biometricKeyMalformed, biometricKeyReady, sealTemplate } from '../../services/biometric';
-import { punchTime, lateNote, debounceSeconds } from '../../services/punchTime';
+import { punchTime, lateNote, debounceSeconds, workedMinutes } from '../../services/punchTime';
 import { checkSignature, newPairCode } from '../../services/connector';
+import { openTemplate } from '../../services/biometric';
 
 /*
  * Staff attendance (add-on). Each person checks in and out from their own phone or laptop. What a check-in must
@@ -427,6 +428,104 @@ attendanceRouter.delete('/attendance/connectors/:id', T(async (db, req, c) => {
   await audit(db, req, c.shopId, 'delete', 'attendance_connector', req.params.id, {});
   return { ok: true };
 }));
+
+/* ---------- The scan desk ---------- */
+
+/*
+ * One computer with a scanner, a queue of staff, and nobody signing in.
+ *
+ * A check-in screen built around the person looking at it was the wrong shape for a shop: seven people come
+ * through the door in two minutes and share one reader. Each would have had to sign in, tap a button and sign
+ * out again. Here the finger IS the identity — the reader is asked who this is, the server alternates that
+ * person in or out, and the next person steps up. The screen belongs to the shop, not to whoever opened it.
+ *
+ * The matching happens in the connector on this computer, because only it can compare two ISO templates; the
+ * server hands over the shop's enrolled fingers to do it. That is why the gallery needs attendance.manage and
+ * why the punch itself is taken only with a signed reading: without the signature, a page could name anyone.
+ */
+
+/** The shop's enrolled fingers, for the connector on this desk to match against. */
+attendanceRouter.get('/attendance/desk', T(async (db, _req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t run the shop’s scan desk');
+  // Most-recently-seen first: the same few people punch all day, so a match is usually found in the first few.
+  const rows = await many(db, `SELECT t.id, t.template, t.template_v, u.name FROM attendance_thumbs t JOIN users u ON u.id = t.user_id
+      WHERE t.shop_id = $1 AND t.removed_at IS NULL AND u.active AND t.template IS NOT NULL
+      ORDER BY (SELECT max(m.at) FROM attendance_marks m WHERE m.shop_id = t.shop_id AND m.user_id = t.user_id) DESC NULLS LAST, u.name`, [c.shopId]);
+  const templates = rows
+    // A row that will not open (wrong key, altered bytes) is left out rather than stopping everyone else matching.
+    .map((t) => ({ thumbId: t.id as string, name: t.name as string, template: openTemplate(t.template && Buffer.from(t.template), Number(t.template_v)) }))
+    .filter((t): t is { thumbId: string; name: string; template: Buffer } => t.template !== null)
+    .map((t) => ({ thumbId: t.thumbId, name: t.name, template: t.template.toString('base64') }));
+  const enrolled = await one(db, `SELECT count(DISTINCT t.user_id)::int AS people FROM attendance_thumbs t JOIN users u ON u.id = t.user_id
+      WHERE t.shop_id = $1 AND t.removed_at IS NULL AND u.active`, [c.shopId]);
+  const total = await one(db, 'SELECT count(*)::int AS n FROM users WHERE shop_id = $1 AND active', [c.shopId]);
+  return { templates, people: enrolled!.people as number, staff: total!.n as number };
+}));
+
+/** A finger on the desk's scanner: punch that person in, or out if they are already in. */
+attendanceRouter.post('/attendance/desk/punch', rateLimit('att-desk', 240, 60 * 60_000), T(async (db, req, c) => {
+  if (!canManage(c)) throw forbidden('Your role can’t run the shop’s scan desk');
+  const b = parse(z.object({
+    thumbId: z.string().uuid(),
+    rd: z.object({
+      serial: z.string().trim().max(64), model: z.string().trim().max(64).default(''),
+      quality: z.number().min(0).max(100).default(0), hash: z.string().regex(/^[0-9a-f]{64}$/),
+      connectorId: z.string().uuid().optional(), ts: z.number().int().optional(), sig: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+    }),
+    clientRef: z.string().trim().min(8).max(64).optional(),
+  }), req.body);
+
+  // The desk punches other people, so there is no room at all for an unsigned reading: without the signature
+  // this endpoint would be "tell me a name and I will mark them in".
+  const checked = await checkSignature(c.shopId, b.rd);
+  if (!checked.verified) throw new HttpError(400, `${checked.reason} Pair this computer in Attendance → Thumb scanner.`, 'reading_unverified');
+
+  if (b.clientRef) {
+    const had = await one(db, `${MARK_SQL} WHERE m.shop_id = $1 AND m.client_ref = $2`, [c.shopId, b.clientRef]);
+    if (had) return deskReply(db, c.shopId, had.user_id as string, markOut(had));
+  }
+  const used = await one(db, 'SELECT 1 FROM attendance_marks WHERE shop_id = $1 AND rd_hash = $2', [c.shopId, b.rd.hash]);
+  if (used) throw conflict('That reading has already been used. Place the finger again.');
+
+  const t = await one(db, `SELECT t.id, u.id AS user_id, u.name, u.active, u.branch_id FROM attendance_thumbs t JOIN users u ON u.id = t.user_id
+      WHERE t.shop_id = $1 AND t.id = $2 AND t.removed_at IS NULL`, [c.shopId, b.thumbId]);
+  if (!t) throw new HttpError(404, 'This finger isn’t registered yet.', 'thumb_unknown');
+  if (!t.active) throw new HttpError(403, `${t.name}’s login is switched off.`, 'user_inactive');
+
+  const when = punchTime(undefined);
+  const day = istDate(when.at);
+  const last = await one(db, 'SELECT kind, at FROM attendance_marks WHERE shop_id = $1 AND user_id = $2 AND day = $3 ORDER BY at DESC LIMIT 1', [c.shopId, t.user_id, day]);
+  // A finger resting on the glass reads several times a second: inside the shop's own window that is the same
+  // touch, not a check-out.
+  const gap = await debounceSeconds(db, c.shopId);
+  if (last && gap > 0 && when.at.getTime() - new Date(last.at).getTime() < gap * 1000) {
+    throw conflict(`${t.name}, you’re already punched ${last.kind === 'in' ? 'in' : 'out'}.`);
+  }
+  const kind: 'in' | 'out' = last?.kind === 'in' ? 'out' : 'in';
+  const br = await homeBranch(db, c.shopId, t.user_id as string);
+  const note = `Scan desk${b.rd.model ? `: ${b.rd.model}` : ''}${b.rd.serial ? ` (${b.rd.serial})` : ''}`;
+  const row = await one(db, `INSERT INTO attendance_marks (shop_id, user_id, user_name, branch_id, kind, day, at, method, note, rd_serial, rd_hash, client_ref, rd_verified, connector_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,'thumb',$8,$9,$10,$11,true,$12) RETURNING id, at`,
+  [c.shopId, t.user_id, t.name, br?.id ?? null, kind, day, when.at, note, b.rd.serial, b.rd.hash, b.clientRef ?? null, checked.connectorId]);
+  await audit(db, req, c.shopId, 'create', 'attendance_mark', row!.id, { kind, method: 'thumb', desk: true, for: t.name });
+  afterCommit(() => notifyPunch(c.shopId, { staff: t.name as string, kind, at: row!.at as Date, location: br?.name ?? undefined }, row!.id));
+  return deskReply(db, c.shopId, t.user_id as string, { id: row!.id, kind, at: row!.at, userName: t.name });
+}));
+
+/** What the desk shows the person who just scanned: who they are, and where their day stands. */
+async function deskReply(db: Db, shopId: string, userId: string, mark: { id: string; kind: string; at: unknown; userName: string }) {
+  const day = istDate(new Date(mark.at as string));
+  const who = await one(db, `SELECT p.designation, d.name AS department FROM hr_profiles p
+      LEFT JOIN hr_departments d ON d.id = p.department_id WHERE p.shop_id = $1 AND p.user_id = $2`, [shopId, userId]);
+  const marks = await many(db, 'SELECT kind, at FROM attendance_marks WHERE shop_id = $1 AND user_id = $2 AND day = $3 ORDER BY at', [shopId, userId, day]);
+  return {
+    markId: mark.id, name: mark.userName, kind: mark.kind, at: mark.at,
+    designation: (who?.designation as string) || '', department: (who?.department as string) || '',
+    firstIn: marks.find((m) => m.kind === 'in')?.at ?? null,
+    workedMin: workedMinutes(marks as Array<{ kind: string; at: Date }>),
+    punches: marks.length,
+  };
+}
 
 /* ---------- Staff thumbs (links between a person and the scanner) ---------- */
 

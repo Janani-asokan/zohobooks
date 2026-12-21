@@ -1,7 +1,7 @@
 /* Column mapping for imports from other software (Tally, Vyapar, Busy, Zoho, Marg, Excel sheets).
    The offline matcher handles common header names; AI handles the rest. Shared by the API and the UI. */
 
-export type ImportKind = 'customers' | 'vendors' | 'items';
+export type ImportKind = 'customers' | 'vendors' | 'items' | 'invoices';
 export interface FieldDef { key: string; label: string; required?: boolean; synonyms: string[] }
 
 export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
@@ -42,6 +42,28 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
     { key: 'serials', label: 'IMEI / serial no.', synonyms: ['imei', 'imei no', 'imei number', 'imei numbers', 'imei 1', 'imei1', 'imei no 1', 'imei/serial', 'imei / serial', 'imei/serial no', 'imei serial no', 'serial no', 'serial number', 'serial numbers', 'serial nos', 'device serial', 'serial no imei'] },
     { key: 'imei2', label: 'IMEI 2 (dual SIM)', synonyms: ['imei 2', 'imei2', 'imei no 2', 'second imei'] },
   ],
+  /*
+   * Past sales, one row per line of a bill. Rows that carry the same invoice number become one invoice, in the
+   * order they appear, which is how every other package exports a sales register — Tally's "Sales Register",
+   * Vyapar's "Sale" sheet and Zoho's "Invoice.csv" all look like this.
+   *
+   * A bill with no number still imports: the rows are taken as one invoice each, because that is the only
+   * reading that cannot silently merge two different customers' sales into one document.
+   */
+  invoices: [
+    { key: 'number', label: 'Invoice no.', synonyms: ['invoice no', 'invoice number', 'bill no', 'bill number', 'voucher no', 'voucher number', 'invoice id', 'doc no', 'document no', 'inv no', 'reference no'] },
+    { key: 'date', label: 'Invoice date', required: true, synonyms: ['date', 'invoice date', 'bill date', 'voucher date', 'transaction date', 'inv date', 'sale date'] },
+    { key: 'customer', label: 'Customer', required: true, synonyms: ['customer', 'customer name', 'party', 'party name', 'buyer', 'buyer name', 'ledger name', 'account name', 'bill to', 'client'] },
+    { key: 'customer_gstin', label: 'Customer GSTIN', synonyms: ['gstin', 'customer gstin', 'party gstin', 'gst no', 'gst number', 'buyer gstin', 'gstin/uin'] },
+    { key: 'customer_state', label: 'Place of supply', synonyms: ['state', 'state name', 'place of supply', 'customer state', 'pos'] },
+    { key: 'item', label: 'Item', required: true, synonyms: ['item', 'item name', 'product', 'product name', 'description', 'particulars', 'stock item', 'service', 'item description'] },
+    { key: 'hsn', label: 'HSN/SAC', synonyms: ['hsn', 'hsn code', 'hsn/sac', 'sac', 'hsn sac'] },
+    { key: 'qty', label: 'Quantity', synonyms: ['qty', 'quantity', 'nos', 'units', 'billed qty', 'quantity sold'] },
+    { key: 'rate', label: 'Rate', required: true, synonyms: ['rate', 'price', 'unit price', 'selling price', 'rate per unit', 'amount per unit'] },
+    { key: 'discount', label: 'Discount %', synonyms: ['discount', 'discount %', 'disc', 'disc %', 'discount percent'] },
+    { key: 'tax_rate', label: 'GST %', synonyms: ['gst', 'gst %', 'gst rate', 'tax', 'tax %', 'tax rate', 'igst %', 'igst', 'gst percent'] },
+    { key: 'notes', label: 'Notes', synonyms: ['notes', 'narration', 'remarks', 'comment', 'description of goods'] },
+  ],
 };
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9%/]+/g, ' ').trim();
@@ -67,6 +89,8 @@ export function guessMapping(kind: ImportKind, headers: string[]): Record<string
 /** Which kind of list a file most likely is, from its headers. */
 export function guessKind(headers: string[]): ImportKind {
   const h = headers.map(norm).join(' ');
+  // A bill number or a voucher date beside a party and a rate is a sales register, not a list of anything.
+  if (/invoice no|invoice number|bill no|voucher no|invoice date|bill date|voucher date/.test(h)) return 'invoices';
   if (/hsn|sku|item|product|stock|uom|unit|price|rate/.test(h) && !/supplier|vendor/.test(h)) return 'items';
   if (/supplier|vendor|creditor/.test(h)) return 'vendors';
   return 'customers';

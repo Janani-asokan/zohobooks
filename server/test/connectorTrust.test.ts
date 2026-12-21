@@ -89,3 +89,95 @@ describe('pairing a scanner computer', () => {
     expect(SIGNATURE_WINDOW_MS).toBeLessThanOrEqual(5 * 60_000);
   });
 });
+
+/*
+ * The scan desk: one computer, a queue of staff, nobody signed in as themselves. What matters here is that the
+ * desk can only name somebody by their finger — the endpoint punches *other people*, so an unsigned reading
+ * would turn it into "tell me a name and I will mark them in".
+ */
+describe('the scan desk', () => {
+  let shop = '';
+  let conn: { id: string; secret: Buffer };
+  let thumbId = '';
+  let salesId = '';
+
+  beforeAll(async () => {
+    shop = shopId;
+    const owner = await login('owner@shop.com', 'owner123');
+    const made = await owner.post('/api/shop/attendance/connectors/code').send({ label: 'Desk PC' });
+    const got = await pair(made.body.code);
+    conn = { id: got.body.connectorId, secret: Buffer.from(got.body.secret, 'hex') };
+    salesId = (await query("SELECT id FROM users WHERE email = 'sales@shop.com'"))[0].id;
+    const [t] = await query(`INSERT INTO attendance_thumbs (shop_id, user_id, scanner_id, finger, template, template_v, enrol_group)
+        VALUES ($1,$2,'desk-1','Right thumb',$3,0,gen_random_uuid()) RETURNING id`, [shop, salesId, Buffer.from('iso-template-bytes')]);
+    thumbId = t.id;
+    await query('UPDATE shops SET punch_debounce_seconds = 0 WHERE id = $1', [shop]);
+    await query('DELETE FROM attendance_marks WHERE shop_id = $1', [shop]);
+  });
+
+  const read = (hash: string) => {
+    const ts = Date.now();
+    return { serial: '11317173', model: 'MFS100', quality: 70, hash, connectorId: conn.id, ts, sig: sign(conn.secret, { connectorId: conn.id, serial: '11317173', hash, ts }) };
+  };
+
+  it('hands the desk the shop’s enrolled fingers, and only to a role that may run it', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const d = await owner.get('/api/shop/attendance/desk');
+    expect(d.status, JSON.stringify(d.body)).toBe(200);
+    expect(d.body.templates.map((t: { thumbId: string }) => t.thumbId)).toContain(thumbId);
+    expect(d.body.templates[0]).toHaveProperty('name');
+    expect(d.body.people).toBeGreaterThan(0);
+
+    const sales = await login('sales@shop.com', 'sales123');
+    expect((await sales.get('/api/shop/attendance/desk')).status).toBe(403);
+  });
+
+  it('punches whoever’s finger it is, in then out, without anyone signing in as them', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const first = await owner.post('/api/shop/attendance/desk/punch').send({ thumbId, rd: read('1'.repeat(64)) });
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body).toMatchObject({ name: 'Vignesh R', kind: 'in', punches: 1 });
+
+    const second = await owner.post('/api/shop/attendance/desk/punch').send({ thumbId, rd: read('2'.repeat(64)) });
+    expect(second.status, JSON.stringify(second.body)).toBe(200);
+    // The same finger again is a check-out, not a second check-in: nobody picks in or out.
+    expect(second.body).toMatchObject({ kind: 'out', punches: 2 });
+
+    const third = await owner.post('/api/shop/attendance/desk/punch').send({ thumbId, rd: read('3'.repeat(64)) });
+    expect(third.body).toMatchObject({ kind: 'in', punches: 3 });
+
+    // Every one of them is recorded as a proved fingerprint punch for that person, not for the owner.
+    const marks = await query('SELECT user_id, method, rd_verified, connector_id FROM attendance_marks WHERE shop_id = $1 ORDER BY at', [shop]);
+    expect(marks).toHaveLength(3);
+    for (const m of marks) {
+      expect(m.user_id).toBe(salesId);
+      expect(m.method).toBe('thumb');
+      expect(m.rd_verified).toBe(true);
+      expect(m.connector_id).toBe(conn.id);
+    }
+  });
+
+  it('refuses an unsigned or reused reading, and an unknown finger', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const plain = await owner.post('/api/shop/attendance/desk/punch').send({ thumbId, rd: { serial: 'x', model: 'MFS100', quality: 70, hash: '4'.repeat(64) } });
+    expect(plain.status).toBe(400);
+    expect(plain.body.code).toBe('reading_unverified');
+
+    const again = await owner.post('/api/shop/attendance/desk/punch').send({ thumbId, rd: read('1'.repeat(64)) });
+    expect(again.status).toBe(409);
+    expect(again.body.error).toMatch(/already been used/i);
+
+    const nobody = await owner.post('/api/shop/attendance/desk/punch').send({ thumbId: '00000000-0000-4000-8000-000000000000', rd: read('5'.repeat(64)) });
+    expect(nobody.status).toBe(404);
+    expect(nobody.body.code).toBe('thumb_unknown');
+  });
+
+  it('treats a second touch inside the shop’s window as the same touch', async () => {
+    await query('UPDATE shops SET punch_debounce_seconds = 60 WHERE id = $1', [shop]);
+    const owner = await login('owner@shop.com', 'owner123');
+    const r = await owner.post('/api/shop/attendance/desk/punch').send({ thumbId, rd: read('6'.repeat(64)) });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/already punched/i);
+    await query('UPDATE shops SET punch_debounce_seconds = 0 WHERE id = $1', [shop]);
+  });
+});

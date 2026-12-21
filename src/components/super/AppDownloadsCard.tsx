@@ -39,6 +39,18 @@ export function AppDownloadsCard() {
   const d = q.data?.driver;
   const [driverLink, setDriverLink] = useState<string | null>(null);
   const bridgeRef = useRef<HTMLInputElement>(null);
+  const driverRef = useRef<HTMLInputElement>(null);
+  /*
+   * Mantra's own driver, where we are allowed to hand it out. A shop that has to go and find it on the maker's
+   * site is a shop that gives up halfway, so serving the file ourselves is always the better of the two — the
+   * link below stays as the fallback for when we may not.
+   */
+  const uploadDriver = async (f: File | undefined) => {
+    if (!f) return;
+    if (!/\.(exe|zip)$/i.test(f.name)) return toast('error', 'Choose the driver .exe or the .zip Mantra gives you');
+    await save('driver-upload', { fileBase64: await readBase64(f), fileName: f.name }, `${f.name} is now served from the website`, 'driver');
+    if (driverRef.current) driverRef.current.value = '';
+  };
   /*
    * The fingerprint bridge is built on a Windows machine by GitHub Actions, not with the server, so it cannot
    * ride along in the server image the way the desktop app does. It is uploaded here, and shops are offered it
@@ -102,6 +114,13 @@ export function AppDownloadsCard() {
               ? <>a file we serve · {(d.bytes / 1_048_576).toFixed(1)} MB · <a href={d.url} download>download to check</a></>
               : <><a href={d.url} target="_blank" rel="noreferrer">{d.url}</a> — open it now and then to be sure it still works.</>
             : <span className="muted">not set. Shops are told to ask support, rather than being sent to a page that may have moved.</span>}
+        </div>
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+          <input ref={driverRef} type="file" accept=".exe,.zip" hidden onChange={(e) => void uploadDriver(e.target.files?.[0])} />
+          <button className="btn btn-secondary" disabled={!!busy} onClick={() => driverRef.current?.click()}>
+            {busy === 'driver-upload' ? <Loader2 size={15} className="spin" /> : <Upload size={15} />} {d?.hosted ? 'Upload a new driver (.exe or .zip)' : 'Upload the driver (.exe or .zip)'}
+          </button>
+          {d?.hosted && <button className="btn btn-ghost" disabled={!!busy} onClick={() => window.confirm('Take the driver off the website? Shops will be sent to Mantra’s page instead, if one is set.') && void save('driver-remove', { removeFile: true }, 'Driver removed', 'driver')}><Trash2 size={15} /> Remove</button>}
         </div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="Mantra’s driver download page" hint="The driver is Mantra’s to give out, not ours. Paste their current page here and the Attendance setup screen links to it.">

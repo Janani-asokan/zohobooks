@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, CheckCircle2, FileSpreadsheet, FileUp, Loader2, Sparkles, AlertTriangle, BookOpen, Users, Truck, Package } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, CheckCircle2, FileSpreadsheet, FileUp, Loader2, Sparkles, AlertTriangle, BookOpen, Users, Truck, Package, FileText } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, download } from '@/api/client';
 import { useShopUser } from '@/context/AuthContext';
@@ -12,8 +12,39 @@ import { isXlsName, isXlsxName, xlsxToCsv } from '../../../shared/xlsxRead';
 
 interface ImportResult { created: number; skipped: number; errors: Array<{ row: number; error: string }>; warnings: string[]; serials?: number }
 interface TallyPreview { company: string | null; counts: { customers: number; vendors: number; items: number; otherLedgers: number }; sample: { customers: Array<{ name: string; gstin: string; state: string }>; vendors: Array<{ name: string; gstin: string }>; items: Array<{ name: string; hsn: string; taxRate: number | null; price: number | null }> } }
-const KIND_LABEL: Record<ImportKind, string> = { customers: 'Customers', vendors: 'Vendors', items: 'Items' };
-const KIND_ICON = { customers: Users, vendors: Truck, items: Package };
+const KIND_LABEL: Record<ImportKind, string> = { customers: 'Customers', vendors: 'Vendors', items: 'Items', invoices: 'Past sales invoices' };
+const KIND_ICON = { customers: Users, vendors: Truck, items: Package, invoices: FileText };
+
+/*
+ * An example file per kind: the column names the importer knows best, and one row filled in so it is obvious
+ * what goes where. Written here rather than fetched, because it is only ever the field list we already hold.
+ */
+const SAMPLE_ROWS: Record<ImportKind, string[][]> = {
+  customers: [['Ravi Kumar', 'Kumar Traders', '33AABCU9603R1ZV', '9840012345', 'ravi@kumartraders.in', 'Tamil Nadu', '12 Anna Salai, Chennai']],
+  vendors: [['Sri Lakshmi Agencies', '33AACCS1234A1Z5', '04428123456', 'orders@srilakshmi.in', 'Tamil Nadu']],
+  items: [['Ceiling fan 1200mm', 'FAN-1200', '8901234567890', 'pcs', '8414', '1450', '1899', '2099', 'Fans', 'Crompton', '18', '24', 'Main store', '5', '', '']],
+  invoices: [
+    ['INV-2026-001', '01/04/2026', 'Ravi Kumar', '33AABCU9603R1ZV', 'Tamil Nadu', 'Ceiling fan 1200mm', '8414', '2', '1899', '0', '18', 'Delivered same day'],
+    ['INV-2026-001', '01/04/2026', 'Ravi Kumar', '33AABCU9603R1ZV', 'Tamil Nadu', 'Installation', '995', '1', '250', '0', '18', ''],
+  ],
+};
+
+function sampleCsv(kind: ImportKind) {
+  const cols = IMPORT_FIELDS[kind];
+  const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const lines = [cols.map((f) => cell(f.label)).join(',')];
+  for (const row of SAMPLE_ROWS[kind]) lines.push(cols.map((_, i) => cell(row[i] ?? '')).join(','));
+  // A BOM, so Excel opens Indian names and the rupee sign correctly instead of as mojibake.
+  const blob = new Blob(['\ufeff' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `corpus360-${kind}-example.csv`;
+  // In the document, not only in memory: Chrome ignores a click on an anchor that was never attached.
+  a.style.display = 'none';
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
 
 /** Tally files can be UTF-16 (Tally's default) or UTF-8; read either. */
 async function readText(file: File): Promise<string> {
@@ -167,16 +198,34 @@ export default function DataTransfer() {
         <div className="dt-body">
           <input ref={csvRef} type="file" accept=".csv,.txt,.tsv,.xlsx,.xls,text/csv" hidden onChange={(e) => { void pickCsv(e.target.files?.[0]); e.target.value = ''; }} />
           {!sheet ? (
+            <>
             <button className="dt-drop" onClick={() => csvRef.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void pickCsv(e.dataTransfer.files[0]); }}>
-              {busy === 'map' ? <Loader2 size={26} className="spin" /> : <FileUp size={26} />}<strong>Choose an Excel or CSV file</strong><span className="small muted">customers, vendors or items</span>
+              {busy === 'map' ? <Loader2 size={26} className="spin" /> : <FileUp size={26} />}<strong>Choose an Excel or CSV file</strong><span className="small muted">customers, vendors, items, or your past sales invoices</span>
             </button>
+            {/* Not everybody has a file to start from. An example with the right columns and one filled-in row
+                is the shortest way from "I have my data in a book" to a file that imports cleanly. */}
+            <div className="dt-samples small">
+              <span className="muted">No file yet? Start from an example, fill it in and bring it back:</span>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                {(['customers', 'vendors', 'items', 'invoices'] as const).map((k) => {
+                  const I = KIND_ICON[k];
+                  return <button key={k} className="btn btn-secondary btn-sm" onClick={() => sampleCsv(k)}><I size={14} /> {KIND_LABEL[k]}</button>;
+                })}
+              </div>
+              <p className="muted" style={{ margin: '8px 0 0' }}>
+                A sales file has one row per line of a bill, with the bill number repeated — exactly how Tally,
+                Vyapar and Zoho export a sales register. Imported bills keep their own numbers and dates, move
+                no stock, and don’t touch the numbering of the bills you write here.
+              </p>
+            </div>
+            </>
           ) : (
             <div className="stack" style={{ gap: 12 }}>
               <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
                 <span className="small muted">{sheet.file} · {sheet.rows.length} rows</span>
                 <span className={`badge ${sheet.method === 'ai' ? 'badge-blue' : 'badge-gray'}`}>{sheet.method === 'ai' ? <><Sparkles size={11} /> Matched by AI</> : 'Matched by column names'}</span>
                 <label className="row small" style={{ gap: 6, marginLeft: 'auto' }}>This file has
-                  <select className="select" style={{ width: 130 }} value={sheet.kind} aria-label="What the file has" onChange={(e) => void remap(e.target.value as ImportKind)}>{(['customers', 'vendors', 'items'] as const).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select>
+                  <select className="select" style={{ width: 170 }} value={sheet.kind} aria-label="What the file has" onChange={(e) => void remap(e.target.value as ImportKind)}>{(['customers', 'vendors', 'items', 'invoices'] as const).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select>
                 </label>
               </div>
               {sheet.note && <div className="small" style={{ color: 'var(--amber-700)' }}><AlertTriangle size={12} /> {sheet.note}</div>}

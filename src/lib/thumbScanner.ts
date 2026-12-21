@@ -317,7 +317,9 @@ export async function testScan(timeoutSec = 15): Promise<{ ok: boolean; quality?
  * Returns null when nothing signed can be had — no bridge, not paired, or the vendor's own service answered
  * instead. The caller then falls back to the plain RD reading, which is recorded and shown as unverified.
  */
-export interface SignedCapture { serial: string; model: string; quality: number; hash: string; connectorId: string; ts: number; sig: string }
+export interface SignedCapture { serial: string; model: string; quality: number; hash: string; connectorId: string; ts: number; sig: string;
+  /** The ISO template of this very reading, for the desk to ask who it belongs to. Never sent to the server. */
+  template?: string }
 
 export async function bridgeCapture(timeoutSec = 20): Promise<SignedCapture | null> {
   try {
@@ -332,7 +334,7 @@ export async function bridgeCapture(timeoutSec = 20): Promise<SignedCapture | nu
     if (!r.Hash || !r.ConnectorId || !r.Ts || !r.Sig) return null;
     return {
       serial: r.SerialNo || 'unknown', model: r.Model || 'Fingerprint scanner', quality: Number(r.Quality) || 0,
-      hash: r.Hash, connectorId: r.ConnectorId, ts: Number(r.Ts), sig: r.Sig,
+      hash: r.Hash, connectorId: r.ConnectorId, ts: Number(r.Ts), sig: r.Sig, template: r.IsoTemplate,
     };
   } catch (e) {
     // A real scanner complaint (no finger, dirty glass) is worth showing; "nothing answered" is not, because the
@@ -340,6 +342,15 @@ export async function bridgeCapture(timeoutSec = 20): Promise<SignedCapture | nu
     if (e instanceof Error && !/fetch|network|abort|timeout exceeded/i.test(e.message)) throw e;
     return null;
   }
+}
+
+/**
+ * Which of the shop's enrolled fingers this reading is, or null for nobody we know. The comparison happens in
+ * the service on this computer — a browser cannot compare two fingerprint templates, and the templates never
+ * leave the machine they were matched on.
+ */
+export async function identifyFinger(template: string, gallery: Array<{ thumbId: string; template: string }>): Promise<string | null> {
+  return mantraDriver.match ? mantraDriver.match(template, gallery) : null;
 }
 
 /** Hands the bridge a pairing code so it can collect its signing secret. The secret never reaches this page. */

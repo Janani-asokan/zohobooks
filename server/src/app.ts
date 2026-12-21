@@ -194,7 +194,7 @@ export function createApp() {
       if (!f) { res.status(404).type('text/plain').send('The scanner driver isn’t available here. Open the Attendance setup page for where to get it.'); return; }
       if (req.headers['if-none-match'] === `"${f.sha256}"`) { res.status(304).end(); return; }
       res.setHeader('Content-Type', 'application/octet-stream');
-      res.setHeader('Content-Disposition', 'attachment; filename="MFS100-Driver.exe"');
+      res.setHeader('Content-Disposition', `attachment; filename="${f.fileName}"`);
       res.setHeader('ETag', `"${f.sha256}"`); res.setHeader('Cache-Control', 'no-cache');
       res.send(f.file);
     } catch (e) { next(e); }
