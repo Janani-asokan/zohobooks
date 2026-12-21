@@ -25,6 +25,8 @@ beforeAll(async () => {
 afterAll(() => { withSeller(); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
+const setDbSeller = (v: object | null) => query('UPDATE platform_config SET seller = $1 WHERE id = 1', [v ? JSON.stringify(v) : null]);
+
 const shopId = async () => String((await query("SELECT shop_id FROM users WHERE email = 'owner@shop.com'"))[0].shop_id);
 
 /** A settled payment, written straight in: these tests are about the invoice, not about reaching Cashfree. */
@@ -78,7 +80,7 @@ describe('Invoice numbers', () => {
   it('issues no number at all without our GSTIN', async () => {
     noSeller();
     const { id } = await paidRow();
-    expect(invoicingReady()).toBe(false);
+    expect(await invoicingReady()).toBe(false);
     expect(await tx((db) => assignInvoiceNo(db, id))).toBeNull();
     expect((await query('SELECT invoice_no FROM subscription_payments WHERE id = $1', [id]))[0].invoice_no).toBeNull();
     withSeller();
@@ -241,5 +243,54 @@ describe('Emailing it', () => {
     expect(await emailLicenseInvoice(sid, id)).toBe(false);
     expect(devOutbox().length).toBe(before);
     withSeller();
+  });
+});
+
+/*
+ * Super admin can now set the supplier details instead of them living only in the server's environment. That
+ * is the difference between invoicing being switched on in a minute and it waiting weeks for somebody with an
+ * SSH key, so the path is worth holding down: the database wins where it is filled in, the environment stays
+ * the fallback, and an invoice carries the details it was raised with.
+ */
+describe('Who we are on the invoice', () => {
+  afterEach(async () => { await setDbSeller(null); withSeller(); });
+
+  it('takes the supplier from Super admin, falling back to the environment field by field', async () => {
+    noSeller(); // nothing in the environment: invoicing is off
+    expect(await invoicingReady()).toBe(false);
+
+    // The GSTIN alone, set in Super admin, turns it on -- and the legal name still comes from the environment.
+    await setDbSeller({ gstin: '32AASCA5385P1ZW' });
+    expect(await invoicingReady()).toBe(true);
+    const { sid, id } = await paidRow();
+    const no = await tx((db) => assignInvoiceNo(db, id));
+    expect(no).toBeTruthy();
+    const html = invoiceHtml((await invoiceData(sid, id))!);
+    expect(html).toContain('32AASCA5385P1ZW');
+    expect(html).toContain(SELLER.legalName);
+
+    // And a name set in Super admin beats the environment's.
+    await setDbSeller({ gstin: '32AASCA5385P1ZW', legalName: 'Renamed Labs Private Limited' });
+    expect(invoiceHtml((await invoiceData(sid, id))!)).toContain('Renamed Labs Private Limited');
+  });
+
+  it('treats a malformed GSTIN as no GSTIN, rather than printing it on a tax invoice', async () => {
+    noSeller();
+    await setDbSeller({ gstin: 'NOT-A-GSTIN' });
+    expect(await invoicingReady()).toBe(false);
+    const { id } = await paidRow();
+    expect(await tx((db) => assignInvoiceNo(db, id))).toBeNull();
+  });
+
+  it('refuses a GSTIN from the wrong state, which would split the tax wrongly', async () => {
+    const admin = await login('admin@ledgerly.in', 'admin123');
+    // 29 is Karnataka; the tax split is computed against Kerala (32).
+    const bad = await admin.put('/api/platform/seller').send({ gstin: '29AASCA5385P1ZW' });
+    expect(bad.status, JSON.stringify(bad.body)).toBe(400);
+    expect(bad.body.error).toMatch(/Karnataka/);
+    const ok = await admin.put('/api/platform/seller').send({ gstin: '32AASCA5385P1ZW', legalName: 'Aleta Software Labs Private Limited' });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body.ready).toBe(true);
+    expect(ok.body.gstinState).toBe('Kerala');
   });
 });

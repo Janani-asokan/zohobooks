@@ -1,20 +1,19 @@
 import type { Db } from '../db';
 import { one, query } from '../db';
-import { config } from '../config';
 import { htmlPdf } from './pdf';
 import { sendMail } from '../mailer';
 import { stateFromCode, stateCode } from '../../../shared/gst';
 import { amountInWords } from '../../../shared/amountWords';
 import { LICENSE_GST_RATE, SELLER_STATE_CODE } from '../../../shared/licenseTax';
 import { featureByKey } from '../../../shared/features';
+import { invoicingReady, seller, type Seller } from './sellerIdentity';
+
+export { invoicingReady } from './sellerIdentity';
 
 /**
  * The GST tax invoice a shop gets for its own subscription -- us billing them, not them billing a customer.
  * The Delivery policy promises one within 24 hours of payment, by email and from Settings -> Billing.
  */
-
-/** A tax invoice is only a tax invoice with a GSTIN on it. Without one we issue nothing at all. */
-export const invoicingReady = () => !!config.seller.gstin;
 
 /**
  * Indian financial year, April to March: a payment on 31 March 2027 belongs to 2026-27, one a day later to 2027-28.
@@ -47,7 +46,7 @@ export async function nextInvoiceNo(db: Db, when: Date): Promise<string> {
  * payment is never left paid-but-uninvoiced, and a replayed webhook cannot raise a second invoice for it.
  */
 export async function assignInvoiceNo(db: Db, paymentId: string): Promise<string | null> {
-  if (!invoicingReady()) return null;
+  if (!await invoicingReady()) return null;
   const cur = await one<{ invoice_no: string | null }>(db, 'SELECT invoice_no FROM subscription_payments WHERE id = $1 FOR UPDATE', [paymentId]);
   if (!cur) return null;
   if (cur.invoice_no) return cur.invoice_no;
@@ -73,6 +72,11 @@ export interface InvoiceData {
   placeOfSupplyName: string;
   interState: boolean;
   buyer: { name: string; legalName: string; gstin: string; address: string; state: string; email: string };
+  /**
+   * Who we were when this invoice was raised. Carried on the data rather than read inside the renderer, so
+   * re-rendering an old invoice cannot quietly restamp it with a GSTIN or an address we only have today.
+   */
+  seller: Seller;
 }
 
 /** Everything the document shows, read back from the payment row rather than recomputed from today's prices. */
@@ -90,10 +94,12 @@ export async function invoiceData(shopId: string, paymentId: string): Promise<In
   const tax = Number(p.tax_amount ?? 0);
   // The split is taken from the place of supply recorded when the order was made, not from where the shop is
   // today: an invoice must keep saying what it said when it was raised.
+  const me = await seller();
   const pos = String(p.place_of_supply ?? '') || stateCode(String(org?.state ?? ''));
   const interState = !!pos && pos !== SELLER_STATE_CODE;
   const half = Math.round((tax / 2) * 100) / 100;
   return {
+    seller: me,
     invoiceNo: p.invoice_no,
     kind: (p.kind ?? 'license') === 'addon' ? 'addon' : 'license',
     invoiceDate: new Date(p.invoiced_at ?? p.paid_at ?? p.created_at),
@@ -134,7 +140,7 @@ const lines = (s: string) => esc(s).split(/\r?\n|\\n/).map((l) => l.trim()).filt
 
 /** The invoice as one self-contained page -- no scripts, no external files, so it renders offline. */
 export function invoiceHtml(d: InvoiceData): string {
-  const s = config.seller;
+  const s = d.seller;
   const pct = Math.round(LICENSE_GST_RATE * 100);
   const taxRows = d.interState
     ? `<tr><td>IGST</td><td class="n">${pct}%</td><td class="n">${rs(d.igst)}</td></tr>`
@@ -249,7 +255,7 @@ export async function invoicePdfFor(shopId: string, paymentId: string): Promise<
  */
 export async function emailLicenseInvoice(shopId: string, paymentId: string): Promise<boolean> {
   try {
-    if (!invoicingReady()) return false;
+    if (!await invoicingReady()) return false;
     const d = await invoiceData(shopId, paymentId);
     if (!d) return false;
     const to = d.buyer.email || (await query('SELECT email FROM users WHERE shop_id = $1 AND role = $2 ORDER BY created_at LIMIT 1', [shopId, 'owner']))[0]?.email;
@@ -261,8 +267,8 @@ export async function emailLicenseInvoice(shopId: string, paymentId: string): Pr
       shopId,
       kind: 'license_invoice',
       subject: `Tax invoice ${d.invoiceNo} · Corpus360 Lite`,
-      text: `Thank you for your payment.\n\nTax invoice ${d.invoiceNo} for your Corpus360 Lite subscription (${term}) is attached, and is also available any time from Settings → Billing.\n\nTotal paid: ₹${d.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}\n\n${config.seller.legalName}`,
-      html: `<p>Thank you for your payment.</p><p>Tax invoice <strong>${esc(d.invoiceNo)}</strong> for your Corpus360 Lite subscription (${esc(term)}) is attached, and is also available any time from <strong>Settings → Billing</strong>.</p><p>Total paid: <strong>${rs(d.total)}</strong></p><p>${esc(config.seller.legalName)}</p>`,
+      text: `Thank you for your payment.\n\nTax invoice ${d.invoiceNo} for your Corpus360 Lite subscription (${term}) is attached, and is also available any time from Settings → Billing.\n\nTotal paid: ₹${d.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}\n\n${d.seller.legalName}`,
+      html: `<p>Thank you for your payment.</p><p>Tax invoice <strong>${esc(d.invoiceNo)}</strong> for your Corpus360 Lite subscription (${esc(term)}) is attached, and is also available any time from <strong>Settings → Billing</strong>.</p><p>Total paid: <strong>${rs(d.total)}</strong></p><p>${esc(d.seller.legalName)}</p>`,
       attachments: file ? [{ filename: file.fileName, content: file.pdf, contentType: 'application/pdf' }] : undefined,
     });
   } catch (e) {

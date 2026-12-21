@@ -614,7 +614,7 @@ billingRouter.get(
   perm('admin'),
   h(async (req, res) => {
     const c = userCtx(req);
-    if (!invoicingReady()) throw new HttpError(503, 'Tax invoices are not set up yet. Please contact support for a copy.', 'invoicing_unset');
+    if (!await invoicingReady()) throw new HttpError(503, 'Tax invoices are not set up yet. Please contact support for a copy.', 'invoicing_unset');
     const id = String(req.params.paymentId ?? '');
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound('Invoice');
     let file: Awaited<ReturnType<typeof invoicePdfFor>>;

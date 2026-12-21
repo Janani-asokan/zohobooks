@@ -1027,3 +1027,33 @@ was simply the wrong one.
 Each branch of the new `make_room` was exercised against a stubbed `docker` and `df`: enough space (does
 nothing), short but recoverable by the aged filter, recoverable only by a full clean, and unrecoverable (warns
 and points at `du`).
+
+## 18. GST was being collected with no invoice behind it
+
+The longest-standing open item on this project, and the one with real consequences: 18% GST is added to every
+subscription at checkout and collected, but the tax invoice that must accompany it is only issued once our
+GSTIN is configured — and that lived in `SELLER_GSTIN` on the server. Turning invoicing on therefore required
+an SSH session, a file edit and a container restart, so it stayed undone for weeks while money kept coming in.
+
+The cause was where the setting lived, not what it did, so that is what changed.
+
+| Change | Detail |
+| --- | --- |
+| Settable in Super admin | Migration 079 adds `platform_config.seller`. **Super admin → Configuration** now opens with *Us, on a subscription tax invoice*: legal name, GSTIN, registered address, state, CIN, SAC, email, phone. |
+| The environment still works | `seller()` merges field by field — anything set in Super admin wins, anything blank falls back to `SELLER_*`. A server already configured behaves exactly as before. |
+| It says when invoices are not going out | The card carries a red *No invoices are being issued* badge and names what is missing, in place of a setting whose absence was silent. |
+| A bad GSTIN is refused, not stored | `invoicingReady()` now tests the GSTIN against `GSTIN_RE` rather than merely checking it is non-empty, so a typo switches invoicing off instead of printing a fake number on a tax document. |
+| A wrong-state GSTIN is refused | The CGST/SGST-against-IGST split is computed against `SELLER_STATE_CODE` (32, Kerala). Saving a GSTIN registered elsewhere would charge every shop the wrong halves, so the save is rejected and says which state the number belongs to. |
+| An invoice keeps the details it was raised with | `InvoiceData` now carries the seller, captured when the invoice is built, so re-rendering an old invoice cannot restamp it with today's GSTIN or address. |
+
+Tests: three new cases in `server/test/licenseInvoice.test.ts` — the database/environment merge (GSTIN from Super
+admin switches invoicing on while the legal name still comes from the environment, and a name set in Super
+admin overrides it), a malformed GSTIN leaving invoicing off and assigning no number, and the wrong-state GSTIN
+refused over the API with Karnataka named in the message. Checked in a browser end to end: the red badge, the
+rejection, and the green *Invoices are being issued* after a valid save.
+
+**What is still yours to do:** open Super admin → Configuration and enter the real GSTIN and registered address.
+Nothing on the server needs touching and nothing needs restarting; the next payment after you save gets a
+numbered invoice by email. The GSTIN and CIN we hold on file (`32AASCA5385P1ZW`, `U72500KL2019PTC058934`) have
+never been verified against the registration certificate by anyone here, so check them against the certificate
+before saving.

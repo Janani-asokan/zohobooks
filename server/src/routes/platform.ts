@@ -24,6 +24,9 @@ import { waDigits } from '../../../shared/support';
 import {
   PAY_VALUES, fetchWaNumbers, fetchWaTemplates, msg91Ready, sendWaTemplate, waSettings, widgetRetryOtp, widgetSendOtp,
 } from '../services/msg91Whatsapp';
+import { sellerStatus } from '../services/sellerIdentity';
+import { GSTIN_RE, stateFromCode } from '../../../shared/gst';
+import { SELLER_STATE_CODE } from '../../../shared/licenseTax';
 import { ATTENDANCE_VALUES, attendanceSmsTemplate, DEFAULT_ATTENDANCE_VARS, sendAttendanceSms, DEFAULT_VARS, otpSettings, sendBillSms, sendLoginOtp, smsNumber, smsSettings, type SmsSettings } from '../services/sms';
 import { fetchTaxpayer, forgetProvider, lookupProvider, type LookupProvider } from '../services/gstinLookup';
 import { checkGstin } from '../../../shared/gst';
@@ -602,6 +605,43 @@ platformRouter.put(
     res.json(serializePlan(p));
   }),
 );
+
+/* ---------- Who we are on a subscription tax invoice ---------- */
+/*
+ * This sits in Super admin rather than in a file on the server because of what its absence costs. GST is added
+ * to every subscription at checkout and collected; the invoice that must accompany it is only issued once a
+ * GSTIN is configured. While that was an environment variable, the gap between "collecting the tax" and
+ * "issuing the document" was an SSH session nobody had made -- and it stayed open for weeks.
+ */
+platformRouter.get('/seller', h(async (_req, res) => res.json(await sellerStatus())));
+
+platformRouter.put('/seller', h(async (req, res) => {
+  const b = parse(z.object({
+    legalName: z.string().trim().max(200).default(''),
+    gstin: z.string().trim().toUpperCase().max(15).default(''),
+    cin: z.string().trim().max(30).default(''),
+    address: z.string().trim().max(500).default(''),
+    state: z.string().trim().max(60).default(''),
+    email: z.string().trim().max(120).default(''),
+    phone: z.string().trim().max(30).default(''),
+    sac: z.string().trim().max(10).default(''),
+  }), req.body);
+  // Refused rather than stored: a wrong GSTIN on a tax invoice is worse than no invoice, and this is the only
+  // moment anybody looks at it. An empty one is allowed -- that simply leaves invoicing off, as it is today.
+  if (b.gstin && !GSTIN_RE.test(b.gstin)) throw badRequest('That is not a valid GSTIN', { gstin: 'Enter the 15-character GSTIN exactly as it appears on the registration certificate' });
+  if (b.gstin && b.gstin.slice(0, 2) !== SELLER_STATE_CODE) {
+    throw badRequest(
+      `This GSTIN is registered in ${stateFromCode(b.gstin.slice(0, 2)) ?? `state ${b.gstin.slice(0, 2)}`}, but the tax split is computed against ${stateFromCode(SELLER_STATE_CODE)} (${SELLER_STATE_CODE}). Both have to agree or shops will be charged the wrong halves. Contact support to change the registered state.`,
+      { gstin: 'State does not match the configured place of business' },
+    );
+  }
+  await tx(async (db) => {
+    await db.query('UPDATE platform_config SET seller = $1, updated_at = now() WHERE id = 1', [JSON.stringify(b)]);
+    // The GSTIN is on every invoice we issue from now on, so who changed it and when is worth keeping.
+    await audit(db, req, null, 'update_config', 'platform_config', 1, { seller: { gstin: b.gstin, legalName: b.legalName } });
+  });
+  res.json(await sellerStatus());
+}));
 
 /* ---------- Platform configuration ---------- */
 platformRouter.get(
