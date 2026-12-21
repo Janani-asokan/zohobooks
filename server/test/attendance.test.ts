@@ -62,6 +62,33 @@ describe('what a check-in has to prove', () => {
     }
   });
 
+  /*
+   * A shop that has never been asked must not be quietly given the weaker method and left there. The flag
+   * says "nobody has answered yet", the owner is asked on the Check in tab, and answering either way -- even
+   * answering "manual" -- settles it for good.
+   */
+  it('knows the difference between choosing manual and never being asked', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    await query('UPDATE shops SET attendance_method = $2, attendance_method_set = false WHERE id = $1', [shopId, 'manual']);
+    expect((await owner.get('/api/shop/attendance/me')).body.methodChosen).toBe(false);
+
+    // Choosing the scanner answers it, and the finger becomes compulsory.
+    expect((await owner.put('/api/shop/attendance/method').send({ method: 'thumb' })).status).toBe(200);
+    let me = (await owner.get('/api/shop/attendance/me')).body;
+    expect(me.methodChosen).toBe(true);
+    expect(me.needs.fingerprint).toBe(true);
+    // ...and a bare tap with a location on it is refused, which is the whole point of the setting.
+    const tap = await sales.post('/api/shop/attendance/mark').send({ ...SHOP, accuracy: 9 });
+    expect(tap.status, JSON.stringify(tap.body)).toBe(400);
+    expect(tap.body.code).toBe('fingerprint_required');
+
+    // Choosing manual also counts as an answer: the question is not asked twice.
+    expect((await owner.put('/api/shop/attendance/method').send({ method: 'manual' })).status).toBe(200);
+    me = (await owner.get('/api/shop/attendance/me')).body;
+    expect(me.methodChosen).toBe(true);
+    expect(me.needs.fingerprint).toBe(false);
+  });
+
   it('checks in and out on a plain tap, and will not punch the same way twice', async () => {
     await setLevel('manual');
     const i = await sales.post('/api/shop/attendance/mark').send({ kind: 'in', ...SHOP, accuracy: 12 });

@@ -84,6 +84,15 @@ attendanceRouter.get('/attendance/me', T(async (db, req, c) => {
   const b = await homeBranch(db, c.shopId, c.id);
   return {
     level: lvl, needs: needs(lvl), canManage: canManage(c), day: today(),
+    /*
+     * Has anyone actually chosen how this shop marks attendance? A shop reading 'manual' because nobody has
+     * been asked is not the same as a shop that chose it, and only the first should be interrupted with the
+     * question. Asked once, on the Check in tab, then never again.
+     */
+    methodChosen: !!(await one(db, 'SELECT attendance_method_set FROM shops WHERE id = $1', [c.shopId]))?.attendance_method_set,
+    /** How many people already have a finger on file, so the question can be asked with the shop's own numbers. */
+    fingersOf: Number((await one(db, 'SELECT count(DISTINCT user_id)::int AS n FROM attendance_thumbs WHERE shop_id = $1', [c.shopId]))!.n),
+    staffCount: Number((await one(db, 'SELECT count(*)::int AS n FROM users WHERE shop_id = $1 AND active', [c.shopId]))!.n),
     /** Duplicate-scan protection, in seconds: a second punch inside this window is the same touch. */
     debounceSeconds: await debounceSeconds(db, c.shopId),
     /** Whether this person has a finger registered: where the finger is required, they cannot punch without one. */
@@ -350,7 +359,8 @@ attendanceRouter.put('/attendance/all-staff', T(async (db, req, c) => {
 attendanceRouter.put('/attendance/method', T(async (db, req, c) => {
   if (!canManage(c)) throw forbidden('Your role can’t change attendance settings');
   const b = parse(z.object({ method: z.enum(['manual', 'thumb']) }), req.body);
-  await db.query('UPDATE shops SET attendance_method = $2 WHERE id = $1', [c.shopId, b.method]);
+  // Choosing either way answers the question, so the shop is not asked again.
+  await db.query('UPDATE shops SET attendance_method = $2, attendance_method_set = true WHERE id = $1', [c.shopId, b.method]);
   await audit(db, req, c.shopId, 'update', 'attendance_method', c.shopId, { method: b.method });
   return { level: b.method, needs: needs(b.method) };
 }));

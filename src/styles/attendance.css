@@ -138,3 +138,20 @@
 .att-waiting { border-left: 3px solid var(--warn, #d97706); }
 .att-waiting.warn { border-left-color: var(--danger, #dc2626); }
 .att-waiting .att-marks li { align-items: center; }
+
+/* ---- How this shop marks attendance: the two choices, side by side ---- */
+.att-methods { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.att-method {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left;
+  padding: 16px; border: 1.5px solid var(--ink-100, #e6e6e6); border-radius: 14px; background: var(--surface, #fff);
+  cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.att-method:hover:not(:disabled) { border-color: var(--brand-500, #0f7b55); box-shadow: 0 6px 18px rgba(0, 0, 0, .07); transform: translateY(-1px); }
+.att-method:disabled { opacity: .6; cursor: default; }
+.att-method strong { font-size: 15px; }
+/* The one a shop with a reader should pick reads as the recommendation without a badge shouting it. */
+.att-method.pick { border-color: var(--brand-500, #0f7b55); background: var(--brand-50, #f0f8f4); }
+.att-method.pick svg { color: var(--brand-600, #0b6344); }
+.att-method-meta { font-weight: 600; color: var(--brand-700, #09513a); }
+.att-method:not(.pick) .att-method-meta { color: var(--ink-500, #6b7280); }
+.att-method-note { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }

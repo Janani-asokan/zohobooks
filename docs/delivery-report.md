@@ -979,3 +979,26 @@ register from the page that registers fingers.
 
 Not verified: the MFS100 itself. That still needs the physical reader on a Windows machine with the service
 paired, and no mocked scan is reported here as a hardware test.
+
+## 16. Why a biometric shop was still checking people in by location
+
+Reported with a screenshot: the Check in tab showing *Checked in since 1:44 am*, a **Check out** button and
+*Your location* — on a shop that had bought an MFS100, installed it and registered fingers.
+
+The setting was right there and said `manual`. Nothing was broken; the shop had simply never been **asked**.
+Every shop starts on `manual`, the switch lived on the *Shifts & setup* tab, and no screen ever raised the
+question — so the default quietly became the answer, and staff got a button that records a location and proves
+nothing about who pressed it.
+
+| Change | Detail |
+| --- | --- |
+| The question is asked once, where it matters | Migration 078 adds `shops.attendance_method_set`, which separates *chose manual* from *was never asked*. Shops already running on fingerprints, or already marking attendance, count as having chosen and are never interrupted. |
+| Asked in place of the button, not next to it | An owner who has not answered sees **How does this shop mark attendance?** on the Check in tab, with the two options described in a shopkeeper's words and the shop's own numbers ("5 of 6 already registered"). The weaker option is not handed out first. |
+| Answering either way settles it | `PUT /shop/attendance/method` now sets the flag too, so a shop that deliberately chooses manual is not nagged. |
+| Always a way back | A shop on manual sees one line above the check-in button — *anyone signed in can press Check in, and only their location is recorded* — with **Use the fingerprint scanner** next to it. No settings tab to find. |
+| The page says what is true | The header subtitle now reads *Every check-in is a fingerprint on the shop's scanner*, *Check-in by hand, with location*, or *Choose how this shop marks attendance*. |
+
+Once fingerprint is chosen, the behaviour already shipped in §14 takes over: the scan desk, several people at
+one reader, automatic in→out→in per person, enrolment offered for an unknown finger, and a server that refuses
+`fingerprint_required` for any punch without a signed reading. Covered by a test that switches the shop and
+asserts a located tap is refused with that code.

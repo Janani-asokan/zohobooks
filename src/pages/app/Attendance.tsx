@@ -27,6 +27,8 @@ import { istTime } from '../../../shared/support';
 interface MarkRow { id: string; userId: string; userName: string; kind: 'in' | 'out'; day: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; distanceM: number | null; outside: boolean; hasSelfie: boolean; method: 'biometric' | 'selfie' | 'location' | 'manual' | 'thumb' | 'rd'; manual: boolean; note: string; deviceLabel: string | null; late?: boolean; verified?: boolean }
 interface Me {
   level: 'manual' | 'biometric' | 'thumb'; needs: { selfie: boolean; biometric: boolean; fingerprint: boolean }; enrolled: boolean; canManage: boolean; reportees: number; day: string; state: 'in' | 'out'; marks: MarkRow[];
+  /** Whether anyone has ever answered "how does this shop mark attendance?". False means never asked. */
+  methodChosen: boolean; fingersOf: number; staffCount: number;
   branch: { id: string; name: string; located: boolean; radiusM: number } | null;
   devices: Array<{ id: string; credentialId: string; label: string; createdAt: string; lastUsedAt: string | null }>;
   role: string; business: string;
@@ -73,7 +75,7 @@ export default function Attendance() {
   const go = (t: string) => setParams(t === 'me' ? {} : { tab: t }, { replace: true });
   return (
     <div className="page">
-      <PageHeader title="Attendance" subtitle={d ? `${d.level === 'thumb' ? 'Fingerprint required' : 'Manual attendance allowed'} at every check-in · shifts, leave and holidays` : ' '} />
+      <PageHeader title="Attendance" subtitle={d ? `${d.level === 'thumb' ? 'Every check-in is a fingerprint on the shop\u2019s scanner' : d.methodChosen ? 'Check-in by hand, with location' : 'Choose how this shop marks attendance'} · shifts, leave and holidays` : ' '} />
       {d && (
         <div className="tabs hr-tabs" role="tablist" style={{ marginBottom: 16 }}>
           {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => go(k)}>{l}</button>)}
@@ -159,7 +161,41 @@ function WaitingPunches() {
  */
 function CheckInTab({ me }: { me: Me }) {
   const [probe, setProbe] = useState<ScannerProbe | null>(null);
-  if (!me.needs.fingerprint) return <MyAttendance me={me} />;
+  const [choosing, setChoosing] = useState(false);
+
+  /*
+   * The question comes before the button, once.
+   *
+   * Every shop read 'manual' until somebody changed it, and the switch lived on a settings tab. So a shop that
+   * had bought a reader, installed it and registered fingers was still handing its staff a Check in button that
+   * asked for nothing but their location -- which is not attendance, it is a tap. The shop was never asked;
+   * it was defaulted. An owner who has not answered yet is asked here, on the screen they are already on,
+   * instead of being given the weaker of the two and left to find the other.
+   */
+  if (me.canManage && !me.methodChosen) return <MethodChooser me={me} />;
+
+  if (!me.needs.fingerprint) {
+    return (
+      <>
+        {/* Always a way back to the question. A shop that chose manual in its first week and bought a reader in
+            its second should not have to go looking for the setting again. */}
+        {me.canManage && (
+          <section className="card card-body att-method-note">
+            <MapPin size={16} className="muted" />
+            <p className="small" style={{ margin: 0, flex: 1 }}>
+              This shop marks attendance <strong>by hand</strong>: anyone signed in can press Check in, and only
+              their location is recorded. A fingerprint proves who was there.
+            </p>
+            <button className="btn btn-secondary btn-sm" onClick={() => setChoosing(true)}>
+              <Fingerprint size={14} /> Use the fingerprint scanner
+            </button>
+          </section>
+        )}
+        {choosing && <MethodModal me={me} onClose={() => setChoosing(false)} />}
+        <MyAttendance me={me} />
+      </>
+    );
+  }
   return (
     <>
       {/* The same setup panel as the Thumb scanner tab: whoever opens the desk sees what this computer still
@@ -182,6 +218,78 @@ function CheckInTab({ me }: { me: Me }) {
         )}
       <WaitingPunches />
     </>
+  );
+}
+
+/** Sets the shop's method and reloads everything that depends on it. */
+function useSetMethod() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const set = async (method: 'manual' | 'thumb') => {
+    setBusy(true);
+    try {
+      await api.put('/shop/attendance/method', { method });
+      await qc.invalidateQueries({ queryKey: ['attendance'] });
+      toast('success', method === 'thumb' ? 'Fingerprint check-in is on' : 'Attendance stays manual',
+        method === 'thumb' ? 'A punch now has to come from a finger on the shop’s reader.' : 'You can switch to the scanner at any time.');
+    } catch (e) { toast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+  return { set, busy };
+}
+
+/** The two choices, side by side, in the words a shopkeeper would use. */
+function MethodCards({ me, busy, onPick }: { me: Me; busy: boolean; onPick: (m: 'manual' | 'thumb') => void }) {
+  return (
+    <div className="att-methods">
+      <button className="att-method pick" disabled={busy} onClick={() => onPick('thumb')}>
+        <Fingerprint size={22} />
+        <strong>Fingerprint only</strong>
+        <span className="small muted">
+          Staff place a finger on the shop’s MFS100. The person is identified by the print, so nobody can mark
+          anybody else in, and a tap from a phone across town does nothing. Several people queue at one reader,
+          one after another.
+        </span>
+        <span className="small att-method-meta">
+          {me.fingersOf ? `${me.fingersOf} of ${me.staffCount} already registered` : 'Needs a USB reader on this computer'}
+        </span>
+      </button>
+      <button className="att-method" disabled={busy} onClick={() => onPick('manual')}>
+        <MapPin size={22} />
+        <strong>By hand, with location</strong>
+        <span className="small muted">
+          Each person signs in and presses Check in on their own phone or computer. Their location is recorded
+          if the device offers it. Quick to start, but it only proves a phone was somewhere — not who held it.
+        </span>
+        <span className="small att-method-meta">No hardware needed</span>
+      </button>
+    </div>
+  );
+}
+
+/** Asked once, in place of the check-in button, before this shop has marked anybody. */
+function MethodChooser({ me }: { me: Me }) {
+  const { set, busy } = useSetMethod();
+  return (
+    <section className="card card-body">
+      <h3 style={{ margin: 0 }}>How does this shop mark attendance?</h3>
+      <p className="small muted" style={{ margin: '4px 0 14px' }}>
+        Asked once. You can change it later from this page, and nothing already recorded is affected.
+      </p>
+      <MethodCards me={me} busy={busy} onPick={set} />
+      {busy && <p className="small muted" style={{ margin: '10px 0 0' }}><Loader2 size={14} className="spin" /> Saving…</p>}
+    </section>
+  );
+}
+
+/** The same question again, for a shop that is changing its mind. */
+function MethodModal({ me, onClose }: { me: Me; onClose: () => void }) {
+  const { set, busy } = useSetMethod();
+  return (
+    <Modal open onClose={onClose} title="How does this shop mark attendance?"
+      footer={<button className="btn btn-secondary" onClick={onClose}>Cancel</button>}>
+      <MethodCards me={me} busy={busy} onPick={(m) => void set(m).then(onClose)} />
+    </Modal>
   );
 }
 
