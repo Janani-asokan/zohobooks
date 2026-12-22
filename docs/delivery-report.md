@@ -1084,3 +1084,34 @@ providers' own dashboards, and nobody here has or should have those logins. The 
 create a new key at the provider → paste it here → confirm the feature still works → **delete the old key at
 the provider**. The last step is the one that actually closes the exposure; until it is done the leaked key
 still works. Still outstanding for the same reason: the old Cashfree key pair in the Cashfree dashboard.
+
+## 20. The attendance SMS template
+
+The sending code has been finished and tested for some time; what was missing was the DLT registration, and
+that is not something this project can do — the text of an Indian transactional SMS must be approved by the
+telecom operator before a single message goes out. What the product *could* do was stop leaving the hard part
+to be worked out from scratch.
+
+The trap is the variable order. DLT fills `{#var#}` placeholders strictly in the order they appear, so a
+mapping that is out of order produces *"Ravi Kumar punched 09:05 AM at IN"* — and that is discovered after
+approval, when fixing it means applying again.
+
+Super admin → Configuration → SMS now carries **How to get this approved (DLT), and what to register**:
+
+- the exact text to register, with a Copy button:
+  `{#var#} punched {#var#} at {#var#} on {#var#} at {#var#}. - Corpus360 Lite`;
+- what fills each placeholder, in order: staff name, IN/OUT, time, date, shop;
+- the four steps, including that the DLT header must be approved for the same entity;
+- **Check the wording** — `POST /platform/sms/attendance-preview`, which builds the sentence and the exact
+  MSG91 payload from the same `punchValues()` the real send uses, without sending anything and without needing
+  an approved template. It also names any value the text needs that the mapping leaves blank.
+
+Verified in a browser: the button returned *"Ravi Kumar punched IN at 09:34 AM on 22-12-2026 at Sri Krishna
+Stores. - Corpus360 Lite"* with `{"var1":"Ravi Kumar","var2":"IN","var3":"09:34 AM","var4":"22-12-2026","var5":"Sri Krishna Stores"}`.
+Three tests in `server/test/punchSms.test.ts` hold the placeholder count, the fill order, the payload and the
+blank-value warning together.
+
+**Still yours, and it cannot be automated:** register that text in MSG91 → SMS → Templates as a transactional
+template under your approved DLT header, wait for approval (a working day or two), paste the template ID into
+the card, map `var1`–`var5`, press *Check the wording*, save, and send the real test SMS. Until that is done,
+**punch SMS is correctly reported as "Not available yet"** to shops rather than offering a switch that cannot work.

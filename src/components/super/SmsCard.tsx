@@ -6,6 +6,7 @@ import { Badge, Field, Toggle } from '@/components/ui';
 import { useToast } from '@/context/ToastContext';
 
 type Vars = { name: string; shop: string; bill: string; amount: string; code: string };
+
 interface SmsView { configured: boolean; keyEnd: string; templateId: string; enabled: boolean; dailyPerShop: number; vars: Vars; otpConfigured: boolean; otpTemplateId: string; otpEnabled: boolean; attendance: Att }
 type AttVars = { staff: string; action: string; time: string; date: string; shop: string; location: string };
 type Att = { templateId: string; enabled: boolean; vars: AttVars; outTemplateId: string; outVars: AttVars };
@@ -84,6 +85,7 @@ export function SmsCard() {
         <div className="divider" />
         <div className="small strong">Staff punch in / out SMS to the owner</div>
         <div className="small muted">The DLT-approved attendance template (MSG91 → SMS → Templates). Shops switch it on in Attendance → Thumb scanner; the owner then gets an SMS at every punch. Match each value to its MSG91 variable; leave a box empty if the template doesn’t have that value.</div>
+        <AttendanceTemplateHelp vars={f.attendance.vars} />
         <Field label="Punch IN template ID (or one template for both)"><input className="input mono" style={{ width: 300, maxWidth: '100%' }} value={f.attendance.templateId} onChange={(e) => setF({ ...f, attendance: { ...f.attendance, templateId: e.target.value.trim() } })} placeholder="MSG91 template ID" /></Field>
         <div className="small muted">Its variables, exactly as written in the template (capital letters matter):</div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
@@ -128,5 +130,61 @@ export function SmsCard() {
           : <div className="small" style={{ color: 'var(--red-600, #b3261e)' }}>{test.error}</div>)}
       </div>
     </section>
+  );
+}
+
+/**
+ * Getting a punch SMS live has one hard step and one trap, and neither is in this product: the text must be
+ * approved on DLT by the telecom operator before a single message can go out, and the {#var#} placeholders are
+ * filled strictly in the order they appear. A mapping that is out of order produces "Ravi Kumar punched
+ * 09:05 AM at IN" -- discovered only after approval, and fixing it means applying for approval again.
+ *
+ * So the text to register is written out ready to copy, and the preview shows what a real punch would say,
+ * built on the server by the same code that sends the real thing.
+ */
+function AttendanceTemplateHelp({ vars }: { vars: AttVars }) {
+  const toast = useToast();
+  const [preview, setPreview] = useState<{ text: string; payload: Record<string, string>; dltText: string; unmapped: string[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const look = async () => {
+    setBusy(true);
+    try { setPreview(await api.post('/platform/sms/attendance-preview', { vars, kind: 'in' })); }
+    catch (e) { toast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+  const DLT = '{#var#} punched {#var#} at {#var#} on {#var#} at {#var#}. - Corpus360 Lite';
+  return (
+    <details className="small" style={{ background: 'var(--ink-50, #f6f7f8)', borderRadius: 10, padding: '10px 12px' }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 600 }}>How to get this approved (DLT), and what to register</summary>
+      <ol style={{ margin: '10px 0 0', paddingLeft: 18, lineHeight: 1.7 }}>
+        <li>
+          In MSG91 → SMS → Templates, register this text exactly, as a <strong>transactional</strong> template:
+          <div className="row" style={{ gap: 8, alignItems: 'center', margin: '6px 0', flexWrap: 'wrap' }}>
+            <code className="mono" style={{ background: '#fff', padding: '6px 9px', borderRadius: 6, border: '1px solid var(--ink-100,#e6e6e6)' }}>{DLT}</code>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void navigator.clipboard?.writeText(DLT); toast('success', 'Template text copied'); }}>Copy</button>
+          </div>
+          The five placeholders are filled, in this order: <strong>staff name</strong>, <strong>IN or OUT</strong>, <strong>time</strong>, <strong>date</strong>, <strong>shop</strong>. The order is not adjustable after approval, so keep it.
+        </li>
+        <li>Your DLT header (sender ID) must already be approved for the same entity. Approval usually takes a working day or two; MSG91 shows the status next to the template.</li>
+        <li>Paste the approved template ID below, and set each variable box to the variable name MSG91 shows for that position — usually <code className="mono">var1</code> … <code className="mono">var5</code>.</li>
+        <li>Press <strong>Check the wording</strong>, read the sentence, then save and send a real test.</li>
+      </ol>
+      <div className="row" style={{ gap: 10, marginTop: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void look()}>
+          {busy ? <Loader2 size={14} className="spin" /> : null} Check the wording
+        </button>
+        {preview && <span className="muted">Nothing is sent — this is the message built by the same code that sends the real one.</span>}
+      </div>
+      {preview && (
+        <div style={{ marginTop: 8 }}>
+          <div style={{ background: '#fff', border: '1px solid var(--ink-100,#e6e6e6)', borderRadius: 8, padding: '8px 10px' }}>{preview.text}</div>
+          <div className="muted mono" style={{ marginTop: 6, fontSize: 11 }}>MSG91 receives: {JSON.stringify(preview.payload)}</div>
+          {preview.unmapped.length > 0 && (
+            <div style={{ marginTop: 6, color: 'var(--red-700,#a1251b)' }}>
+              The template needs {preview.unmapped.join(', ')}, but no variable name is set for {preview.unmapped.length > 1 ? 'those' : 'that'} — the SMS would go out with {preview.unmapped.length > 1 ? 'those parts' : 'that part'} blank.
+            </div>
+          )}
+        </div>
+      )}
+    </details>
   );
 }

@@ -146,6 +146,38 @@ export function punchValues(p: Punch): Record<AttendanceValue, string> {
 }
 
 /**
+ * The message text to register on DLT, and what MSG91 will actually be sent for a given variable mapping.
+ *
+ * Registering a template is the step shops and we both get stuck on: the text has to be approved by the
+ * telecom operator before a single SMS can go out, the approved text has to match what is sent word for word,
+ * and the {#var#} placeholders are filled strictly in the order they appear. Getting the order wrong produces
+ * an SMS reading "Ravi Kumar punched 09:05 AM at IN", which is only discovered after approval. So the text is
+ * written out here, in the order this code fills it, rather than left to be worked out.
+ */
+export const DLT_TEMPLATE_TEXT =
+  '{#var#} punched {#var#} at {#var#} on {#var#} at {#var#}. - Corpus360 Lite';
+/** Which value fills each {#var#}, in the order they appear in the text above. */
+export const DLT_TEMPLATE_ORDER: AttendanceValue[] = ['staff', 'action', 'time', 'date', 'shop'];
+
+/**
+ * Exactly what would be posted to MSG91 for one punch, without sending anything. Built from the same
+ * `punchValues` the real send uses, so a mapping that reads correctly here reads correctly in the SMS.
+ */
+export function attendancePreview(vars: Record<AttendanceValue, string>, kind: 'in' | 'out') {
+  const p: Punch = { staff: 'Ravi Kumar', kind, at: new Date(), shop: 'Sri Krishna Stores', location: 'Main branch' };
+  const v = punchValues(p);
+  const payload: Record<string, string> = {};
+  for (const k of ATTENDANCE_VALUES) if (vars[k]) payload[vars[k]] = v[k];
+  // The text as the phone would show it, by filling the registered template in placeholder order.
+  let i = 0;
+  const text = DLT_TEMPLATE_TEXT.replace(/\{#var#\}/g, () => {
+    const which = DLT_TEMPLATE_ORDER[i++];
+    return which ? v[which] : '{#var#}';
+  });
+  return { payload, text, unmapped: ATTENDANCE_VALUES.filter((k) => DLT_TEMPLATE_ORDER.includes(k) && !vars[k]) };
+}
+
+/**
  * Thrown when the attempt never got an answer out of MSG91 -- the network failed, it timed out, or MSG91 itself
  * returned a 5xx. Only these are worth trying again: if MSG91 answered and refused, trying again just refuses again,
  * and if it answered and accepted, the message is already on its way.

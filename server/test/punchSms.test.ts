@@ -100,3 +100,43 @@ describe('the SMS after a punch', () => {
     await query(`UPDATE platform_config SET sms = jsonb_set(sms, '{attendance,enabled}', 'true') WHERE id = 1`);
   });
 });
+
+/*
+ * The DLT template text and the variable mapping have to agree, and nothing catches a disagreement later: the
+ * operator approves the text, the placeholders are filled in the order they appear, and an SMS reading
+ * "Ravi Kumar punched 09:05 AM at IN" is only noticed by whoever receives it. The preview in Super admin is
+ * what lets that be checked before approval, so it has to be built from the same values the real send uses.
+ */
+describe('the punch SMS preview shown in Super admin', () => {
+  it('fills the registered template in the order the real send fills it', async () => {
+    const { attendancePreview, punchValues, DLT_TEMPLATE_TEXT, DLT_TEMPLATE_ORDER } = await import('../src/services/sms');
+    const vars = { staff: 'var1', action: 'var2', time: 'var3', date: 'var4', shop: 'var5', location: '' };
+    const p = attendancePreview(vars, 'in');
+
+    // The text has one placeholder per mapped value, and they are filled in that order.
+    expect(DLT_TEMPLATE_TEXT.match(/\{#var#\}/g)!.length).toBe(DLT_TEMPLATE_ORDER.length);
+    expect(p.text).toMatch(/^Ravi Kumar punched IN at \d\d:\d\d (AM|PM) on \d\d-\d\d-\d{4} at Sri Krishna Stores\./);
+    expect(p.text).not.toContain('{#var#}');
+
+    // And what MSG91 would receive carries the same values under the mapped names.
+    const real = punchValues({ staff: 'Ravi Kumar', kind: 'in', at: new Date(), shop: 'Sri Krishna Stores' });
+    expect(p.payload.var1).toBe('Ravi Kumar');
+    expect(p.payload.var2).toBe('IN');
+    expect(p.payload.var5).toBe('Sri Krishna Stores');
+    expect(p.payload.var4).toBe(real.date);
+    // location is not in the registered text, so nothing is sent for it.
+    expect(Object.keys(p.payload)).toHaveLength(5);
+  });
+
+  it('says which values the template needs but the mapping leaves blank', async () => {
+    const { attendancePreview } = await import('../src/services/sms');
+    const p = attendancePreview({ staff: 'var1', action: '', time: 'var3', date: '', shop: 'var5', location: '' }, 'out');
+    expect(p.unmapped).toEqual(['action', 'date']);
+    expect(p.payload.var2).toBeUndefined();
+  });
+
+  it('shows OUT for a check-out', async () => {
+    const { attendancePreview } = await import('../src/services/sms');
+    expect(attendancePreview({ staff: 'var1', action: 'var2', time: 'var3', date: 'var4', shop: 'var5', location: '' }, 'out').text).toContain('punched OUT');
+  });
+});

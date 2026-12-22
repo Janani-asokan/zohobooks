@@ -28,7 +28,7 @@ import { sellerStatus } from '../services/sellerIdentity';
 import { saveSecret, secretsStatus } from '../services/platformSecrets';
 import { GSTIN_RE, stateFromCode } from '../../../shared/gst';
 import { SELLER_STATE_CODE } from '../../../shared/licenseTax';
-import { ATTENDANCE_VALUES, attendanceSmsTemplate, DEFAULT_ATTENDANCE_VARS, sendAttendanceSms, DEFAULT_VARS, otpSettings, sendBillSms, sendLoginOtp, smsNumber, smsSettings, type SmsSettings } from '../services/sms';
+import { attendancePreview, DLT_TEMPLATE_ORDER, DLT_TEMPLATE_TEXT, ATTENDANCE_VALUES, attendanceSmsTemplate, DEFAULT_ATTENDANCE_VARS, sendAttendanceSms, DEFAULT_VARS, otpSettings, sendBillSms, sendLoginOtp, smsNumber, smsSettings, type SmsSettings } from '../services/sms';
 import { fetchTaxpayer, forgetProvider, lookupProvider, type LookupProvider } from '../services/gstinLookup';
 import { checkGstin } from '../../../shared/gst';
 import { readKeyFile, resetGa, websiteTraffic, type GaSettings } from '../services/gaTraffic';
@@ -451,6 +451,20 @@ platformRouter.get('/ga/traffic', h(async (req, res) => {
   if (!(await gaView()).configured) return res.json({ configured: false });
   try { res.json({ configured: true, ...(await websiteTraffic({ fresh: req.query.fresh === '1' })) }); }
   catch (e) { res.json({ configured: true, error: (e as Error).message }); }
+}));
+
+/**
+ * What the SMS would say, and what MSG91 would be sent, for the mapping currently in the form -- without
+ * sending anything and without needing an approved template. Checking the variable order is the one thing
+ * that cannot be done after DLT approval without starting the approval again.
+ */
+platformRouter.post('/sms/attendance-preview', h(async (req, res) => {
+  const b = parse(z.object({
+    vars: z.record(z.string().trim().max(20)).default({}),
+    kind: z.enum(['in', 'out']).default('in'),
+  }), req.body);
+  const vars = { ...DEFAULT_ATTENDANCE_VARS, ...b.vars } as Record<(typeof ATTENDANCE_VALUES)[number], string>;
+  res.json({ ...attendancePreview(vars, b.kind), dltText: DLT_TEMPLATE_TEXT, order: DLT_TEMPLATE_ORDER });
 }));
 
 /** A sample punch SMS ("Ravi Kumar punched IN at 09:05 AM …") to check the attendance template. */
