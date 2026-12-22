@@ -19,7 +19,7 @@ import { EMAIL_RE } from '../../../shared/gst';
 import { isStrongPassword, PASSWORD_RULE } from '../../../shared/permissions';
 import { platformSupportRouter } from './platformSupport';
 import { platformLogsRouter } from './platformLogs';
-import { appsInfo, setAndroid, setBridge, setDriver } from '../services/appDownloads';
+import { appsInfo, setAndroid, setBridge, setDriver, setScannerPhoto } from '../services/appDownloads';
 import { waDigits } from '../../../shared/support';
 import {
   PAY_VALUES, fetchWaNumbers, fetchWaTemplates, msg91Ready, sendWaTemplate, waSettings, widgetRetryOtp, widgetSendOtp,
@@ -528,6 +528,25 @@ platformRouter.put('/app-downloads/driver', h(async (req, res) => {
   }), req.body);
   const r = await setDriver(req.ctx?.kind === 'super' ? req.ctx.id : null, b);
   await tx((db) => audit(db, req, null, 'update', 'app_download', 'driver', { hosted: !!r.driver?.hosted, link: r.driver?.hosted ? '' : (r.driver?.url ?? ''), removed: !!b.removeFile }));
+  res.json(r);
+}));
+
+/**
+ * Photographs of the scanner, shown on the home page. Three slots, because one picture of a device on its own
+ * does not answer what a shopkeeper is actually asking: what it looks like in a hand, and what it looks like
+ * plugged into the shop's PC. Uploaded rather than committed, so the picture can follow the hardware we
+ * recommend without waiting for a release.
+ */
+platformRouter.put('/app-downloads/scanner-photo', h(async (req, res) => {
+  const b = parse(z.object({
+    slot: z.number().int().min(1).max(3),
+    fileBase64: z.string().max(4_000_000).optional(),
+    fileName: z.string().trim().max(200).optional(),
+    caption: z.string().trim().max(120).optional(),
+    removeFile: z.boolean().optional(),
+  }), req.body);
+  const r = await setScannerPhoto(req.ctx?.kind === 'super' ? req.ctx.id : null, b);
+  await tx((db) => audit(db, req, null, 'update', 'app_download', `scanner-photo-${b.slot}`, { removed: !!b.removeFile }));
   res.json(r);
 }));
 

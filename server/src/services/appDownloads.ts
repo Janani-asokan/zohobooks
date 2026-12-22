@@ -17,12 +17,28 @@ export const BRIDGE_PATH = '/downloads/Corpus360-Fingerprint-Setup.exe';
  * us hand the file out, the same screen takes the file and this path serves it instead of sending anyone away.
  */
 export const DRIVER_PATH = '/downloads/mfs100-driver';
+/**
+ * Photographs of the scanner itself, for the website.
+ *
+ * A drawing of a fingerprint reader tells a shopkeeper nothing about what will arrive in the box or what to
+ * look for in a shop. These are photographs of the actual device, uploaded in Configuration -> App downloads
+ * rather than committed, so the picture can be replaced when the hardware we recommend changes without
+ * waiting for a release.
+ */
+export const SCANNER_PHOTO_PATH = '/downloads/scanner-photo';
+export const SCANNER_PHOTO_SLOTS = [1, 2, 3] as const;
+const photoKey = (slot: number) => `scanner-photo-${slot}`;
 const PLAY_RE = /^https:\/\/play\.google\.com\/store\/apps\/details\?id=[A-Za-z0-9._]+/;
 
 export async function appsInfo() {
   const [a] = await query('SELECT version, file_name, bytes, play_url, updated_at, (file IS NOT NULL) AS has_file FROM app_downloads WHERE platform = $1', ['android']);
   const [b] = await query('SELECT version, file_name, bytes, updated_at, (file IS NOT NULL) AS has_file FROM app_downloads WHERE platform = $1', ['bridge']);
   const [d] = await query('SELECT version, file_name, bytes, link_url, updated_at, (file IS NOT NULL) AS has_file FROM app_downloads WHERE platform = $1', ['driver']);
+  const photos = await query(
+    `SELECT platform, version, bytes, updated_at FROM app_downloads
+      WHERE platform = ANY($1) AND file IS NOT NULL ORDER BY platform`,
+    [SCANNER_PHOTO_SLOTS.map(photoKey)],
+  );
   return {
     android: {
       apk: a?.has_file ? { url: ANDROID_PATH, version: a.version as string, bytes: a.bytes as number, fileName: a.file_name as string, updatedAt: a.updated_at } : null,
@@ -38,6 +54,18 @@ export async function appsInfo() {
     driver: d?.has_file
       ? { url: DRIVER_PATH, hosted: true, version: (d.version as string) || '', bytes: (d.bytes as number) || 0, fileName: (d.file_name as string) || '', updatedAt: d.updated_at }
       : d?.link_url ? { url: d.link_url as string, hosted: false, version: (d.version as string) || '', bytes: 0, fileName: '', updatedAt: d.updated_at } : null,
+    /**
+     * Empty until someone uploads one, and the website then draws its illustration instead -- which is the
+     * right way round: a stand-in drawing is honest, a stock photograph of somebody else's hardware is not.
+     * `caption` is what the photo shows, so the page can label it and a screen reader can read it.
+     */
+    scannerPhotos: photos.map((r) => ({
+      slot: Number(String(r.platform).split('-').pop()),
+      url: `${SCANNER_PHOTO_PATH}/${String(r.platform).split('-').pop()}`,
+      caption: (r.version as string) || '',
+      bytes: r.bytes as number,
+      updatedAt: r.updated_at,
+    })),
   };
 }
 
@@ -144,4 +172,44 @@ export async function driverFile() {
   // Whatever it was uploaded as: a zip must arrive named .zip or Windows will not open it.
   const zip = (r.file as Buffer)[0] === 0x50 && (r.file as Buffer)[1] === 0x4b;
   return { file: r.file as Buffer, version: r.version as string, sha256: r.sha256 as string, fileName: zip ? 'MFS100-Driver.zip' : 'MFS100-Driver.exe' };
+}
+
+/**
+ * A photograph of the scanner, for the website. Checked by its first bytes rather than its name: this is
+ * served to everyone who opens the home page, so what goes out has to be an image and nothing else.
+ */
+export async function setScannerPhoto(by: string | null, b: { slot: number; fileBase64?: string; caption?: string; fileName?: string; removeFile?: boolean }) {
+  if (!SCANNER_PHOTO_SLOTS.includes(b.slot as 1 | 2 | 3)) throw badRequest('Pick photo 1, 2 or 3.');
+  let file: Buffer | null = null;
+  if (b.fileBase64) {
+    file = Buffer.from(b.fileBase64, 'base64');
+    const jpeg = file[0] === 0xff && file[1] === 0xd8 && file[2] === 0xff;
+    const png = file[0] === 0x89 && file[1] === 0x50 && file[2] === 0x4e && file[3] === 0x47;
+    const webp = file.length > 12 && file.toString('ascii', 0, 4) === 'RIFF' && file.toString('ascii', 8, 12) === 'WEBP';
+    if (!(jpeg || png || webp)) throw badRequest('That isn’t a photo. Upload a JPEG, PNG or WebP.');
+    // Big enough to be a real photograph, small enough that the home page is not slowed by it.
+    if (file.length < 5_000) throw badRequest('That image is too small to be a photo of the device.');
+    if (file.length > 2_500_000) throw badRequest('That photo is over 2.5 MB. Save it smaller, or export it as JPEG.');
+  }
+  await query(`INSERT INTO app_downloads (platform, version, file_name, file, bytes, sha256, uploaded_by, updated_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+      ON CONFLICT (platform) DO UPDATE SET
+        version = CASE WHEN $8 THEN '' ELSE $2 END,
+        file_name = CASE WHEN $4::bytea IS NOT NULL THEN $3 WHEN $8 THEN '' ELSE app_downloads.file_name END,
+        file = CASE WHEN $4::bytea IS NOT NULL THEN $4 WHEN $8 THEN NULL ELSE app_downloads.file END,
+        bytes = CASE WHEN $4::bytea IS NOT NULL THEN $5 WHEN $8 THEN 0 ELSE app_downloads.bytes END,
+        sha256 = CASE WHEN $4::bytea IS NOT NULL THEN $6 WHEN $8 THEN '' ELSE app_downloads.sha256 END,
+        uploaded_by = $7, updated_at = now()`,
+  [photoKey(b.slot), (b.caption ?? '').slice(0, 120), b.fileName ?? '', file, file?.length ?? 0,
+    file ? crypto.createHash('sha256').update(file).digest('hex') : '', by, !!b.removeFile]);
+  return appsInfo();
+}
+
+/** The bytes of one photo, with the media type worked out from them. */
+export async function scannerPhotoFile(slot: number) {
+  const [r] = await query('SELECT file, bytes FROM app_downloads WHERE platform = $1 AND file IS NOT NULL', [photoKey(slot)]);
+  if (!r) return null;
+  const f = r.file as Buffer;
+  const type = f[0] === 0xff ? 'image/jpeg' : f[0] === 0x89 ? 'image/png' : 'image/webp';
+  return { file: f, type };
 }

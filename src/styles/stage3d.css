@@ -377,3 +377,26 @@
 @media (prefers-reduced-motion: reduce) {
   .welcome { animation: none; }
 }
+
+/* ---- Biometric attendance: what to buy, with photographs of the device ---- */
+.bk-grid { display: grid; gap: 28px; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start; }
+@media (max-width: 880px) { .bk-grid { grid-template-columns: 1fr; } }
+.bk-shots { display: grid; gap: 12px; }
+.bk-shot { margin: 0; background: var(--surface, #fff); border: 1px solid rgba(15, 23, 32, .09); border-radius: 16px; overflow: hidden; box-shadow: 0 10px 30px rgba(15, 23, 32, .07); }
+.bk-shot img { display: block; width: 100%; height: 100%; object-fit: cover; aspect-ratio: 4 / 3; }
+.bk-shot figcaption { padding: 8px 12px 10px; font-size: 12.5px; color: var(--ink-500, #6b7280); }
+.bk-shot-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.bk-shot-row .bk-shot img { aspect-ratio: 1 / 1; }
+/* The stand-in drawing, while no photograph has been uploaded. */
+.bk-placeholder { display: grid; place-items: center; padding: 10px; background: linear-gradient(160deg, #f4f7f6, #e9efed); }
+.bk-placeholder svg { width: 100%; max-width: 320px; height: auto; }
+.bk-placeholder figcaption { text-align: center; }
+.bk-list h3 { margin: 0 0 10px; font-size: 16px; }
+.bk-list > ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.bk-list > ul > li { display: flex; gap: 11px; align-items: flex-start; }
+.bk-list > ul > li p { margin: 2px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-600, #4b5563); }
+.bk-ic { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: rgba(47, 163, 122, .12); color: #1f7a5a; }
+.bk-costs { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.bk-costs li { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.bk-costs svg { flex: none; margin-top: 3px; color: #1f7a5a; }
+.bk-note { margin: 16px 0 0; font-size: 13px; color: var(--ink-500, #6b7280); }

@@ -1115,3 +1115,57 @@ blank-value warning together.
 template under your approved DLT header, wait for approval (a working day or two), paste the template ID into
 the card, map `var1`–`var5`, press *Check the wording*, save, and send the real test SMS. Until that is done,
 **punch SMS is correctly reported as "Not available yet"** to shops rather than offering a switch that cannot work.
+
+## 21. The device, the cost, and a driver upload that never worked
+
+Feedback from the group: *"Biometric — add our device photo and add a comment like Integrate Biometric
+Attendance system in affordable cost"*, *"Add Biometric device photos"*, *"And system specification to buy"*.
+
+### The bug this uncovered
+
+Testing the photo upload found that **the driver upload shipped in `983b5c5` could never have worked**. The
+upload screen, the service, the validation and the download route were all there, but `app_downloads` carries
+a check constraint allowing only `'android'` and `'bridge'`, so storing a `'driver'` row was refused by the
+database. Anyone uploading the Mantra driver in Super admin got *"Invalid value:
+app_downloads_platform_check"*, the file was never stored, and the setup panel's driver step could never go
+green. Migration `081_scanner_photos.sql` widens the constraint — kept as a named list rather than dropped,
+because this table is served to the public. Two tests now run the driver from upload to downloaded bytes, so
+it cannot break silently again.
+
+### What changed on the public site
+
+The biometric row now leads with the message asked for: *"Integrate a biometric attendance system at an
+affordable cost: one USB fingerprint scanner on the shop PC, and the whole team punches on it."*
+
+A new section, **"What you need, and what it costs"** (`#biometric-kit`), answers the two questions a feature
+list never does — what the thing is, and what has to be bought:
+
+- **What to buy** — the Mantra MFS100 (we test against the V54), a Windows 10/11 PC you already bill on, one
+  free USB port, two one-time downloads, and internet. Each line is something we have actually run. Nothing is
+  claimed about the sensor that has not been verified here, because a specification on a sales page is a promise.
+- **What it costs** — a one-time device purchase, no monthly charge per employee, no charge per punch, and
+  attendance on every plan rather than a paid add-on. All four are true: `CORE_FEATURES` in `shared/features.ts`
+  includes `attendance`.
+- **No price is printed.** We do not sell the reader and dealer prices move, so the page says to buy from any
+  Mantra dealer rather than quote a figure that could be wrong.
+
+### The photographs
+
+Three photo slots, uploaded in **Super admin → Configuration → App downloads** and served from
+`/downloads/scanner-photo/1..3`. Uploaded rather than committed, so the picture follows the hardware we
+recommend without waiting for a release.
+
+Until a photo is uploaded the page shows a drawing that says *"A photograph of the device goes here."* That is
+deliberate: a stand-in that is visibly a drawing is honest, and a stock photograph of hardware that is not ours
+is not ours to publish.
+
+Checks, because this is the one upload served to the whole internet with nobody signed in: JPEG, PNG or WebP
+by **first bytes, not filename** (a renamed `.exe` is refused), 5 KB to 2.5 MB, slots 1–3 only, super admin
+only. Five tests cover the upload, the public listing, the served bytes and content type, the refusals and the
+removal.
+
+Also fixed: the dev server proxied only `/api`, so in local development every `/downloads/...` path answered
+with `index.html` and images came back blank. `vite.config.ts` now proxies `/downloads` too.
+
+**Yours to do:** photograph the reader — on its own, in a hand, and plugged into a PC — and upload the three in
+Super admin. Until then the drawn stand-in shows.

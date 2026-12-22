@@ -26,12 +26,14 @@ export function AppDownloadsCard() {
   const [busy, setBusy] = useState('');
   const [play, setPlay] = useState<string | null>(null);
   const a = q.data?.android;
-  const save = async (what: string, body: Record<string, unknown>, ok: string, which: 'android' | 'bridge' | 'driver' = 'android') => {
+  const save = async (what: string, body: Record<string, unknown>, ok: string, which: 'android' | 'bridge' | 'driver' | 'scanner-photo' = 'android') => {
     setBusy(what);
     try {
       await api.put(`/platform/app-downloads/${which}`, body);
       await qc.invalidateQueries({ queryKey: ['platform', 'app-downloads'] });
       qc.invalidateQueries({ queryKey: ['public', 'apps'] });
+      // The home page reads the same thing, so a new photo shows there without a reload.
+      qc.invalidateQueries({ queryKey: ['public-apps'] });
       toast('success', ok);
     } catch (e) { toast('error', (e as Error).message); } finally { setBusy(''); }
   };
@@ -40,6 +42,16 @@ export function AppDownloadsCard() {
   const [driverLink, setDriverLink] = useState<string | null>(null);
   const bridgeRef = useRef<HTMLInputElement>(null);
   const driverRef = useRef<HTMLInputElement>(null);
+  const photoRefs = useRef<Record<number, HTMLInputElement | null>>({});
+  /** A caption is asked for once, when the photo goes up: the home page prints it under the picture. */
+  const uploadPhoto = async (slot: number, f: File | undefined) => {
+    if (!f) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return toast('error', 'Choose a JPEG, PNG or WebP photo');
+    if (f.size > 2_500_000) return toast('error', 'That photo is over 2.5 MB', 'Export it smaller, or save it as JPEG.');
+    const caption = window.prompt('A short caption for this photo (optional), e.g. “Mantra MFS100 on the shop counter”', '') ?? '';
+    await save(`photo-${slot}`, { slot, fileBase64: await readBase64(f), fileName: f.name, caption }, 'Photo is on the home page', 'scanner-photo');
+    const el = photoRefs.current[slot]; if (el) el.value = '';
+  };
   /*
    * Mantra's own driver, where we are allowed to hand it out. A shop that has to go and find it on the maker's
    * site is a shop that gives up halfway, so serving the file ourselves is always the better of the two — the
@@ -121,6 +133,39 @@ export function AppDownloadsCard() {
             {busy === 'driver-upload' ? <Loader2 size={15} className="spin" /> : <Upload size={15} />} {d?.hosted ? 'Upload a new driver (.exe or .zip)' : 'Upload the driver (.exe or .zip)'}
           </button>
           {d?.hosted && <button className="btn btn-ghost" disabled={!!busy} onClick={() => window.confirm('Take the driver off the website? Shops will be sent to Mantra’s page instead, if one is set.') && void save('driver-remove', { removeFile: true }, 'Driver removed', 'driver')}><Trash2 size={15} /> Remove</button>}
+        </div>
+
+        {/*
+          Photographs of the scanner for the home page. A drawing tells a shopkeeper nothing about what will
+          arrive in the box; until a photograph is here the site shows its illustration and says so, rather
+          than a stock picture of hardware that is not ours.
+        */}
+        <div className="divider" />
+        <div className="small strong">Photos of the fingerprint scanner (home page)</div>
+        <div className="small muted">
+          Three slots. The first is the big picture; the other two sit beside it. Photograph the device you
+          recommend — on its own, in a hand, and plugged into a PC. JPEG, PNG or WebP, up to 2.5&nbsp;MB.
+        </div>
+        <div className="row" style={{ gap: 14, flexWrap: 'wrap', marginTop: 4 }}>
+          {[1, 2, 3].map((slot) => {
+            const photo = (q.data?.scannerPhotos ?? []).find((x) => x.slot === slot);
+            return (
+              <div key={slot} className="stack" style={{ gap: 6, width: 180 }}>
+                <div style={{ height: 120, borderRadius: 10, border: '1px dashed var(--ink-200,#d4d7db)', display: 'grid', placeItems: 'center', overflow: 'hidden', background: 'var(--ink-50,#f6f7f8)' }}>
+                  {photo
+                    ? <img src={photo.url} alt={photo.caption || `Scanner photo ${slot}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    : <span className="small muted">Photo {slot}</span>}
+                </div>
+                <input ref={(el) => { photoRefs.current[slot] = el; }} type="file" accept="image/jpeg,image/png,image/webp" hidden
+                  onChange={(e) => void uploadPhoto(slot, e.target.files?.[0])} />
+                <button className="btn btn-secondary btn-sm" disabled={!!busy} onClick={() => photoRefs.current[slot]?.click()}>
+                  {busy === `photo-${slot}` ? <Loader2 size={14} className="spin" /> : <Upload size={14} />} {photo ? 'Replace' : 'Upload'}
+                </button>
+                {photo && <button className="btn btn-ghost btn-sm" disabled={!!busy}
+                  onClick={() => window.confirm(`Remove photo ${slot} from the home page?`) && void save(`photo-${slot}`, { slot, removeFile: true }, 'Photo removed', 'scanner-photo')}><Trash2 size={14} /> Remove</button>}
+              </div>
+            );
+          })}
         </div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="Mantra’s driver download page" hint="The driver is Mantra’s to give out, not ours. Paste their current page here and the Attendance setup screen links to it.">

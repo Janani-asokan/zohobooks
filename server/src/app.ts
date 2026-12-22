@@ -14,7 +14,7 @@ import { kioskRouter } from './routes/kiosk';
 import { publicRouter } from './routes/public';
 import { idempotency } from './idempotency';
 import { smsRouter } from './routes/shop/sms';
-import { ANDROID_PATH, androidFile, BRIDGE_PATH, bridgeFile, DRIVER_PATH, driverFile } from './services/appDownloads';
+import { ANDROID_PATH, androidFile, BRIDGE_PATH, bridgeFile, DRIVER_PATH, driverFile, SCANNER_PHOTO_PATH, scannerPhotoFile } from './services/appDownloads';
 import { catalogRouter } from './routes/shop/catalog';
 import { labelsRouter } from './routes/shop/labels';
 import { appDevicesRouter } from './routes/shop/appDevices';
@@ -196,6 +196,19 @@ export function createApp() {
       res.setHeader('Content-Type', 'application/octet-stream');
       res.setHeader('Content-Disposition', `attachment; filename="${f.fileName}"`);
       res.setHeader('ETag', `"${f.sha256}"`); res.setHeader('Cache-Control', 'no-cache');
+      res.send(f.file);
+    } catch (e) { next(e); }
+  });
+
+  // Photographs of the scanner, shown on the home page. Public and cacheable: they are marketing images, and
+  // the upload has already checked that what is stored is an image.
+  app.get(`${SCANNER_PHOTO_PATH}/:slot`, async (req, res, next) => {
+    try {
+      const slot = Number(req.params.slot);
+      const f = Number.isInteger(slot) ? await scannerPhotoFile(slot) : null;
+      if (!f) { res.status(404).type('text/plain').send('No photo here yet.'); return; }
+      res.setHeader('Content-Type', f.type);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
       res.send(f.file);
     } catch (e) { next(e); }
   });

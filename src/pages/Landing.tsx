@@ -9,6 +9,7 @@ import { AppDownloads } from '@/components/AppDownloads';
 import { BrandMark } from '@/components/Logo';
 import { LxFooter, LxHeader } from './LandingChrome';
 import { Analytics, Attendance, Restaurant, RetailPos, Supermarket } from '@/components/site/ShowcaseScenes';
+import BiometricKit from '@/components/site/BiometricKit';
 import { MODULE_ART } from '@/components/site/ModuleArt';
 import Stage3D from '@/components/site/Stage3D';
 import { trackTree } from '@/lib/scroll3d';
@@ -58,7 +59,7 @@ const SHOWCASE: Array<{ id: string; eyebrow: string; icon: LucideIcon; title: st
   { id: 'purchases', eyebrow: 'Purchases', icon: Truck, title: 'Know what is coming in.', text: 'Purchase orders, supplier bills and expenses, matched against what actually arrived.', points: ['Suggested orders from real sales', 'Supplier dues and ageing', 'Expenses against the right account'], art: 'purchases', cta: 'Explore purchases' },
   { id: 'inventory', eyebrow: 'Inventory management', icon: Boxes, title: 'Know what you have. Everywhere.', text: 'Stock by shop and godown, batches and expiry, transfers and smart reorder.', points: ['Low-stock and expiry alerts', 'Suggested purchase orders from real sales', 'Barcode labels printed at their exact size'], art: 'inventory', cta: 'Explore inventory' },
   { id: 'pos', eyebrow: 'Point of sale', icon: ShoppingCart, title: 'A counter that keeps up with the rush.', text: 'Barcode scanner, camera or voice; split payments; hold a bill and serve the next customer.', points: ['Works when the internet drops; syncs later', 'Cash, UPI, card or split on one bill', 'Thermal receipts and weighing-scale support'], art: 'pos', cta: 'Explore POS' },
-  { id: 'attendance', eyebrow: 'Biometric attendance', icon: Fingerprint, title: 'Thumb in. Thumb out. Done.', text: 'A USB fingerprint scanner on a shop PC becomes an attendance kiosk; staff can also check in from their phone.', points: ['Punch in / out with the thumb scanner or phone fingerprint', 'Optional SMS alerts for every punch (charges may apply)', 'Daily register and monthly hours report'], art: 'attendance', cta: 'Explore attendance' },
+  { id: 'attendance', eyebrow: 'Biometric attendance', icon: Fingerprint, title: 'Thumb in. Thumb out. Done.', text: 'Integrate a biometric attendance system at an affordable cost: one USB fingerprint scanner on the shop PC, and the whole team punches on it.', points: ['A finger says who it is — nobody can mark anybody else in', 'Several staff queue at one reader, one after another', 'No monthly charge per employee and no charge per punch', 'Daily register, monthly hours and optional SMS on every punch'], art: 'attendance', cta: 'Explore attendance' },
   { id: 'employees', eyebrow: 'Staff & HR', icon: Users, title: 'Your team, organised.', text: 'Staff logins with roles, attendance history and hours, field visits and targets.', points: ['Owner, manager, accountant and sales roles', 'Attendance history with method and location', 'Monthly report exported to Excel or PDF'], art: 'hr', cta: 'Explore employees' },
   { id: 'analytics', eyebrow: 'Reports & analytics', icon: BarChart3, title: 'Decisions on today\u2019s numbers.', text: 'Profit and loss, GST returns, sales by item and customer, and an AI morning plan.', points: ['GSTR-1, GSTR-3B, P&L and balance sheet', 'Bill-wise profit and dues ageing', 'Ask questions about your business in plain words'], art: 'reports', cta: 'Explore analytics' },
 ];
@@ -234,6 +235,9 @@ export default function Landing() {
             ))}
           </div>
         </section>
+
+        {/* What a shop actually has to buy to run biometric attendance, with photographs of the device. */}
+        <BiometricKit />
 
         {/* Everything included */}
         <section className="st-sec st-3d st-deep" id="included">

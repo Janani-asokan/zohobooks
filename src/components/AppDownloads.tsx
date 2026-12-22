@@ -16,6 +16,8 @@ export interface AppsInfo {
    * Null when neither is set, and then nothing offers a link that might have moved.
    */
   driver: { url: string; hosted: boolean; version: string; bytes: number; fileName: string } | null;
+  /** Photographs of the scanner for the website; empty until a super admin uploads one. */
+  scannerPhotos?: Array<{ slot: number; url: string; caption: string; bytes: number }>;
 }
 const ua = () => (typeof navigator === 'undefined' ? '' : navigator.userAgent);
 export const onAndroid = () => /Android/i.test(ua());
