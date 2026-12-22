@@ -400,3 +400,13 @@
 .bk-costs li { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
 .bk-costs svg { flex: none; margin-top: 3px; color: #1f7a5a; }
 .bk-note { margin: 16px 0 0; font-size: 13px; color: var(--ink-500, #6b7280); }
+
+/* The three things a shop actually does to set the reader up. */
+.bk-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 0 0 26px; }
+@media (max-width: 820px) { .bk-steps { grid-template-columns: 1fr; } }
+.bk-step { background: var(--surface, #fff); border: 1px solid rgba(15, 23, 32, .09); border-radius: 16px; padding: 14px 16px 16px; box-shadow: 0 8px 24px rgba(15, 23, 32, .05); }
+.bk-step-art { background: linear-gradient(160deg, #f5f8f7, #eaf1ee); border-radius: 12px; padding: 6px; margin-bottom: 11px; }
+.bk-step-art svg { display: block; width: 100%; height: auto; }
+.bk-step h4 { margin: 0 0 5px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.bk-step-n { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 999px; background: #1f7a5a; color: #fff; font-size: 12px; font-weight: 700; }
+.bk-step p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-600, #4b5563); }

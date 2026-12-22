@@ -1169,3 +1169,26 @@ with `index.html` and images came back blank. `vite.config.ts` now proxies `/dow
 
 **Yours to do:** photograph the reader — on its own, in a hand, and plugged into a PC — and upload the three in
 Super admin. Until then the drawn stand-in shows.
+
+### 21.1 Plug-in steps, and why the photographs are not from Mantra's website
+
+Asked to take real MFS100 V54 images off the web, including how to plug it into the port.
+
+**I did not do that, and the reason is not a technical one.** Product photographs on a manufacturer's site are
+that manufacturer's property. Putting them on a page that sells our software is republishing someone else's
+copyrighted work for commercial gain, and the person exposed is Corpus360, not whoever copied the file.
+Mantra's own hosts are also outside this environment's network policy, so they could not be fetched from here
+in any case — but the licensing is the reason, and it would still apply from a machine that could reach them.
+
+Three ways to get real photographs, in the order I would take them:
+
+1. **Photograph the unit you already have.** It is on your desk, it works, and a picture of the reader on a
+   real shop counter sells better than a catalogue shot on white. This is the one I recommend.
+2. **Ask Mantra or your dealer for their marketing images.** Manufacturers usually hand resellers an asset
+   pack with written permission. That permission is what makes the images safe to publish.
+3. **Buy a stock photo licence**, if one exists for this device.
+
+What I built instead, as original artwork: a three-step strip above the specification, each with a drawing —
+the reader's fixed USB cable going into a port, the two one-time downloads with their ticks, and a thumb
+resting on the sensor window. It answers "how do I plug it in" without using anyone else's pictures, and the
+photo slots above stay ready for the real thing.

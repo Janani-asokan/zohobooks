@@ -31,6 +31,83 @@ const COSTS = [
   'Shifts, leave and field visits are optional add-ons from ₹49 a month.',
 ];
 
+/*
+ * How it is plugged in, drawn rather than photographed.
+ *
+ * These are our own drawings of the three things a shopkeeper does. They are deliberately not photographs
+ * lifted from the maker's website: those pictures are Mantra's property, and republishing them on a page that
+ * sells our software is not ours to do. A real photograph of the device belongs in the slots above, taken by
+ * us, of our own unit.
+ */
+const STEPS: Array<{ n: number; title: string; text: string; art: () => JSX.Element }> = [
+  {
+    n: 1,
+    title: 'Plug it into the PC',
+    text: 'The reader has a USB cable fixed to it. Put it into any free USB port on the billing computer \u2014 front or back, 2.0 or 3.0. There is no power adapter and nothing to switch on.',
+    art: () => (
+      <svg viewBox="0 0 260 150" role="img" aria-label="The reader\u2019s USB cable going into a port on a computer">
+        {/* the computer edge and its port */}
+        <rect x="188" y="26" width="58" height="98" rx="8" fill="#e8edf1" stroke="#c6d0d8" />
+        <rect x="183" y="62" width="16" height="9" rx="2" fill="#2b3642" />
+        <rect x="185" y="64.5" width="9" height="4" rx="1" fill="#8e9aa6" />
+        {/* the cable */}
+        <path d="M96 72 C 130 72, 146 67, 176 67" fill="none" stroke="#3b4652" strokeWidth="5" strokeLinecap="round" />
+        <rect x="168" y="61" width="17" height="12" rx="2" fill="#5b6774" />
+        {/* the reader */}
+        <rect x="24" y="48" width="74" height="48" rx="11" fill="#222c38" />
+        <rect x="34" y="57" width="54" height="30" rx="7" fill="#0e141a" />
+        <circle cx="61" cy="72" r="12" fill="none" stroke="#35b88a" strokeWidth="1.6" opacity=".85" />
+        <circle cx="61" cy="72" r="7" fill="none" stroke="#35b88a" strokeWidth="1.6" opacity=".85" />
+        <circle cx="61" cy="72" r="2.4" fill="#35b88a" />
+      </svg>
+    ),
+  },
+  {
+    n: 2,
+    title: 'Two downloads, once',
+    text: 'The first time only: the maker\u2019s Windows driver and our small fingerprint service. Both are offered inside the app, on Attendance \u2192 Thumb scanner, with a green tick beside each as it is done.',
+    art: () => (
+      <svg viewBox="0 0 260 150" role="img" aria-label="A checklist with two items ticked and a progress tick">
+        <rect x="42" y="22" width="176" height="106" rx="12" fill="#fff" stroke="#d7dee4" />
+        <rect x="42" y="22" width="176" height="24" rx="12" fill="#f1f5f8" />
+        <rect x="42" y="38" width="176" height="8" fill="#f1f5f8" />
+        {[62, 92].map((y, i) => (
+          <g key={y}>
+            <circle cx="66" cy={y} r="10" fill="#e8f6f0" stroke="#35b88a" strokeWidth="1.6" />
+            <path d={`M61 ${y} l4 4 l7 -8`} fill="none" stroke="#1f8f67" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            <rect x="86" y={y - 10} width={i ? 92 : 108} height="7" rx="3.5" fill="#cfd8e0" />
+            <rect x="86" y={y + 2} width={i ? 60 : 74} height="6" rx="3" fill="#e4e9ee" />
+          </g>
+        ))}
+        <rect x="56" y="112" width="148" height="7" rx="3.5" fill="#eef2f5" />
+        <rect x="56" y="112" width="148" height="7" rx="3.5" fill="#35b88a" />
+      </svg>
+    ),
+  },
+  {
+    n: 3,
+    title: 'Thumb on the window',
+    text: 'Staff rest a thumb flat on the glass for a moment. The name comes up on screen, and the next person steps in. The same reader works for everyone \u2014 one at a time, as fast as they can queue.',
+    art: () => (
+      <svg viewBox="0 0 260 150" role="img" aria-label="A thumb resting on the reader\u2019s sensor window">
+        <rect x="58" y="60" width="108" height="62" rx="13" fill="#222c38" />
+        <rect x="72" y="71" width="80" height="40" rx="9" fill="#0e141a" />
+        {/* the finger */}
+        <path d="M112 18 c 17 0 29 13 29 29 v 26 c 0 10 -9 17 -20 17 h -18 c -11 0 -20 -7 -20 -17 V 47 c 0 -16 12 -29 29 -29 z" fill="#f2d3bd" stroke="#d9b49a" strokeWidth="1.4" />
+        {[0, 1, 2].map((i) => (
+          <path key={i} d={`M${99 + i * 4} 40 c 6 -7 20 -7 26 0`} fill="none" stroke="#c89b7d" strokeWidth="1.3" strokeLinecap="round" opacity=".8" />
+        ))}
+        {/* what the reader is seeing */}
+        <g opacity=".9">
+          {[9, 16, 23].map((r) => <circle key={r} cx="112" cy="91" r={r} fill="none" stroke="#35b88a" strokeWidth="1.5" />)}
+        </g>
+        <path d="M176 84 h 28" stroke="#35b88a" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M196 76 l 8 8 l -8 8" fill="none" stroke="#35b88a" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+];
+
 export default function BiometricKit() {
   const { data } = useQuery({
     queryKey: ['public-apps'],
@@ -46,6 +123,18 @@ export default function BiometricKit() {
           <span className="st-eyebrow">Biometric attendance</span>
           <h2>What you need, <span className="st-hl">and what it costs</span>.</h2>
           <p>Integrate a biometric attendance system at an affordable cost. One reader, the PC you already have, and about ten minutes.</p>
+        </div>
+
+
+        {/* Setting it up, in the three things a person actually does. */}
+        <div className="bk-steps">
+          {STEPS.map((st) => (
+            <div key={st.n} className="bk-step reveal">
+              <div className="bk-step-art">{st.art()}</div>
+              <h4><span className="bk-step-n">{st.n}</span> {st.title}</h4>
+              <p>{st.text}</p>
+            </div>
+          ))}
         </div>
 
         <div className="bk-grid">
