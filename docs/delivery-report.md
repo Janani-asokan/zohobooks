@@ -1192,3 +1192,26 @@ What I built instead, as original artwork: a three-step strip above the specific
 the reader's fixed USB cable going into a port, the two one-time downloads with their ticks, and a thumb
 resting on the sensor window. It answers "how do I plug it in" without using anyone else's pictures, and the
 photo slots above stay ready for the real thing.
+
+## 22. The card a shared link shows
+
+The site had **no social preview tags at all**. Every time corpus360lite.com was shared — in a WhatsApp
+group, on LinkedIn, in a message to a prospect — it arrived as a bare blue link with no picture, no title and
+no description. For a business that reaches customers mostly by sharing a link, that is the first impression,
+and it was blank.
+
+- `public/og-image.png`, 1200x630 (the size all of them crop to), rendered from the brand master logo: the
+  logo, the three-line promise, the one-line description, three capability chips and the address. 207 kB,
+  comfortably under the size at which WhatsApp gives up and shows the bare link.
+- Open Graph and Twitter card tags in `index.html`, with absolute URLs — a relative one resolves against the
+  scraper's own host, not ours, and silently fetches nothing.
+- A `canonical` link, which was also missing.
+
+**Why they are in `index.html` and not in a React component:** WhatsApp, Facebook and LinkedIn do not run
+JavaScript. A tag added after the page loads is a tag they never see. The honest consequence is one card for
+the whole site rather than one per page; per-page cards would need server rendering or prerendering, which is
+a larger change than this was.
+
+Four tests in `src/lib/socialCard.test.ts` hold it: every tag present, all three URLs absolute, the PNG really
+1200x630 and under 600 kB, and the plain description, title and canonical still there. Verified by fetching
+the served HTML with no JavaScript run and reading the tags out of it, which is what a scraper does.
