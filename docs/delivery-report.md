@@ -1215,3 +1215,32 @@ a larger change than this was.
 Four tests in `src/lib/socialCard.test.ts` hold it: every tag present, all three URLs absolute, the PNG really
 1200x630 and under 600 kB, and the plain description, title and canonical still there. Verified by fetching
 the served HTML with no JavaScript run and reading the tags out of it, which is what a scraper does.
+
+## 23. The scanner block that would not clear, part two
+
+The shop reported the red *"Chrome is blocking the scanner"* box again, with the driver installed and the
+MFS100 plugged in.
+
+The earlier fix (`9cc4507`) stopped this page from spending the permission in the background, which was the
+cause. What it could not do is undo a refusal Chrome had already stored. **Chrome remembers a refusal per
+profile and per site, never asks a second time on its own, and the memory survives the reader being installed
+afterwards.** So the shop whose permission was already spent stayed stuck: the page read "denied", refused to
+try, and showed a box with no way out of it.
+
+Worse, a stored "denied" is not always the truth about the machine. It can be stale, and some builds answer
+for a permission they do not then enforce. Refusing to try left the owner with no way to prove it wrong.
+
+The rule now: **look, don't touch, until the press is the viewer's own.**
+
+- No press: unchanged — nothing is fetched, which is what kept the permission from being spent.
+- A press, with the permission reading denied: **the scanner is tried for real**, and it is only called blocked
+  if that attempt actually fails. For this shop that is likely to get straight through.
+- When it genuinely is blocked, the wording now says what matters — Chrome does not ask twice once refused —
+  and gives the site-settings path that is the only thing that clears it.
+- The button changed from *"Ask Chrome again"*, which promised a prompt that will never appear, to *"Try the
+  scanner anyway"*, which describes what it does.
+- The Register modal no longer says "follow the two steps at the top of the page". It carries the answer.
+
+Four tests in `src/lib/thumbScannerAccess.test.ts` hold both halves: nothing fetched without a gesture, a real
+attempt with one, blocked still reported when the attempt truly fails, and the "does not ask again" wording
+present — since the failure here was a page that trusted a permission answer over the hardware in front of it.

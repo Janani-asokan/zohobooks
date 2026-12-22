@@ -189,14 +189,18 @@ export default function ScannerSetup({ onReady, onProbe }: { onReady?: (p: Scann
 
             {probe.state === 'blocked' && (
               <div className="ss-blocked" style={{ marginTop: 10 }}>
+                <p className="small" style={{ margin: '0 0 8px' }}>
+                  Chrome asks once. Once it has been refused it does not ask again on its own, so the button
+                  below tries the scanner anyway — if that works, you are past this and nothing else is needed.
+                </p>
                 <ol className="ss-chrome small">
-                  <li>Click the icon at the <strong>left of the address bar</strong> (a slider or a shield, next to <em>corpus360lite.com</em>).</li>
-                  <li>Turn on <strong>Local network devices</strong> (older Chrome says <em>Insecure content</em> or <em>Site settings</em>).</li>
+                  <li>Click the icon at the <strong>left of the address bar</strong> (a slider, a shield or a padlock, next to <em>corpus360lite.com</em>).</li>
+                  <li>Choose <strong>Site settings</strong>, then turn <strong>Local network devices</strong> to <strong>Allow</strong>. Older Chrome calls it <em>Insecure content</em>.</li>
                   <li>Come back here — this page notices by itself, with nothing to reload.</li>
                 </ol>
                 <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                   <button className="btn btn-primary btn-sm" onClick={() => { setTest(null); void look(true); }}>
-                    <ShieldCheck size={14} /> Ask Chrome again
+                    <ShieldCheck size={14} /> Try the scanner anyway
                   </button>
                   <button className="btn btn-secondary btn-sm" onClick={() => setGuide(0)}>
                     <BookOpen size={14} /> Show me this in pictures

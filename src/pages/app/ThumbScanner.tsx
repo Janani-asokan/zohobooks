@@ -199,7 +199,7 @@ function NoReaderModal({ who, userId, state, onClose }: { who: string; userId: s
    */
   const why: Record<string, string> = {
     ask: 'Chrome has not been allowed to reach the scanner yet. Close this and press “Allow this page to use the scanner” at the top of the page — then Register works straight away.',
-    blocked: 'Chrome is blocking this page from reaching the scanner. Close this and follow the two steps at the top of the page.',
+    blocked: 'Chrome has this page blocked from reaching the scanner, and it does not ask twice once it has been refused. Close this and press “Try the scanner anyway” in the panel at the top — that often gets straight through. If it does not, the same panel has the two clicks that clear it in Chrome’s site settings.',
     'no-bridge': 'The fingerprint service isn’t installed on this computer yet. Close this and download it at the top of the page — it takes about a minute.',
     'no-driver': 'The Mantra driver isn’t installed on this computer yet. Close this and download it at the top of the page.',
     'no-device': 'No scanner is plugged into this computer. Plug the MFS100 into any USB socket and the page will notice by itself.',

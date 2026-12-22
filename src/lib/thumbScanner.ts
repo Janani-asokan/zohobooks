@@ -265,10 +265,20 @@ export async function probeScanner(opts: { gesture?: boolean } = {}): Promise<Sc
    * So: while the answer is still "it will ask", nothing is fetched until a finger is actually on a button.
    */
   const access = await localAccess();
-  if (access === 'denied') {
+  /*
+   * Denied, and nobody asked us to look: say so and touch nothing.
+   *
+   * Denied with a finger on a button is a different case, and the one that stranded this shop. Chrome does not
+   * ask twice once it has been refused, so a stored "denied" cannot be talked out of -- but it can be wrong.
+   * It is remembered per profile and per site, it survives the reader being installed afterwards, and some
+   * builds answer for a permission they do not actually enforce. Refusing to try leaves the owner with a red
+   * box and no way to prove it wrong. So when the press is theirs, we try the scanner for real, and only call
+   * it blocked if the attempt itself fails.
+   */
+  if (access === 'denied' && !opts.gesture) {
     return {
       state: 'blocked',
-      message: 'Chrome is blocking this page from reaching the scanner on this computer. Two clicks fixes it \u2014 the steps are below.',
+      message: 'Chrome has this page blocked from reaching the scanner on this computer. Press the button below and we will try anyway \u2014 and if Chrome really is holding it, the steps to clear it are there too.',
     };
   }
   if (access === 'prompt' && !opts.gesture) {
@@ -285,7 +295,7 @@ export async function probeScanner(opts: { gesture?: boolean } = {}): Promise<Sc
     if (await localAccess() === 'denied') {
       return {
         state: 'blocked',
-        message: 'Chrome is blocking this page from reaching the scanner on this computer. Two clicks fixes it \u2014 the steps are below.',
+        message: 'Chrome blocked this page from reaching the scanner, and it will not ask again by itself once it has been refused. Clearing it takes two clicks \u2014 the steps are below.',
       };
     }
     return {
