@@ -7,6 +7,7 @@ import { mailStatus } from './mailer';
 import { migrate } from './migrate';
 import { runBackup } from './services/backup';
 import { syncDefaultPrices } from './services/features';
+import { applyStoredSecrets } from './services/platformSecrets';
 import { hashPassword, verifyPassword } from './auth';
 import { isStrongPassword } from '../../shared/permissions';
 
@@ -67,6 +68,8 @@ async function backupBeforeMigrating(pending: string[]) {
 
 async function main() {
   await migrate(undefined, console.log, { beforeApply: backupBeforeMigrating });
+  // Keys set in Super admin take the place of the environment's before anything reads them.
+  await applyStoredSecrets();
   await syncDefaultPrices();
   await bootstrap();
   if (config.demoSimplePasswords) {

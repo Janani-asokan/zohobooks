@@ -15,9 +15,19 @@ import { meteredCall, meteredRunner } from './aiUsage';
 import type { Permission } from '../../../shared/permissions';
 
 let client: Anthropic | null = null;
+/*
+ * The client is kept between calls, but it holds the key it was built with -- so a key rotated in Super admin
+ * would have gone on using the old, leaked one until the next restart. Remembering which key built it makes
+ * the rotation take effect on the very next request.
+ */
+let clientKey = '';
 const ai = () => {
   if (!config.ai.apiKey) throw new HttpError(503, 'The AI assistant isn’t available right now.', 'ai_off');
-  return (client ??= new Anthropic({ apiKey: config.ai.apiKey, timeout: 90_000, maxRetries: 1 }));
+  if (!client || clientKey !== config.ai.apiKey) {
+    clientKey = config.ai.apiKey;
+    client = new Anthropic({ apiKey: clientKey, timeout: 90_000, maxRetries: 1 });
+  }
+  return client;
 };
 
 const ISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Date as YYYY-MM-DD');

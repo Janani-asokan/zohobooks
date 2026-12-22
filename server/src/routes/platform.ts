@@ -25,6 +25,7 @@ import {
   PAY_VALUES, fetchWaNumbers, fetchWaTemplates, msg91Ready, sendWaTemplate, waSettings, widgetRetryOtp, widgetSendOtp,
 } from '../services/msg91Whatsapp';
 import { sellerStatus } from '../services/sellerIdentity';
+import { saveSecret, secretsStatus } from '../services/platformSecrets';
 import { GSTIN_RE, stateFromCode } from '../../../shared/gst';
 import { SELLER_STATE_CODE } from '../../../shared/licenseTax';
 import { ATTENDANCE_VALUES, attendanceSmsTemplate, DEFAULT_ATTENDANCE_VARS, sendAttendanceSms, DEFAULT_VARS, otpSettings, sendBillSms, sendLoginOtp, smsNumber, smsSettings, type SmsSettings } from '../services/sms';
@@ -605,6 +606,27 @@ platformRouter.put(
     res.json(serializePlan(p));
   }),
 );
+
+/* ---------- The platform's own API keys ---------- */
+/*
+ * Here rather than in a file on the server for one reason: a key that cannot be replaced in a minute does not
+ * get replaced. One of ours was exposed in a screenshot and stayed live for weeks, because rotating it meant
+ * an SSH session and a restart. A key is never sent back to the browser -- the last four characters are
+ * enough to tell two keys apart and no use to anybody who sees them.
+ */
+platformRouter.get('/secrets', h(async (_req, res) => res.json(await secretsStatus())));
+
+platformRouter.put('/secrets', h(async (req, res) => {
+  const b = parse(z.object({
+    which: z.enum(['anthropic', 'brevo']),
+    // An explicit clear, so that emptying the box by accident cannot turn the assistant or email off.
+    value: z.string().trim().min(8).max(300).nullable(),
+  }), req.body);
+  await saveSecret(b.which, b.value);
+  // The value itself is never logged, here or anywhere: the audit trail records that it changed and by whom.
+  await tx((db) => audit(db, req, null, 'update_config', 'platform_config', 1, { secret: b.which, action: b.value ? 'replaced' : 'cleared' }));
+  res.json(await secretsStatus());
+}));
 
 /* ---------- Who we are on a subscription tax invoice ---------- */
 /*

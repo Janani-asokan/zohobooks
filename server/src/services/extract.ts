@@ -172,6 +172,7 @@ Rules:
 - The shop using this app is the other side of the document; never return the shop's own details as the party.`;
 
 let client: Anthropic | null = null;
+let clientKey = '';
 /**
  * AI is on when a key is set and Anthropic hasn't just refused it. A refused key (revoked, mistyped, out of credit)
  * switches the AI buttons off for 30 minutes instead of letting every shop hit an error; then it is tried again.
@@ -181,7 +182,10 @@ export const markAiKeyRefused = () => { aiKeyRefusedAt = Date.now(); };
 export const aiEnabled = () => !!config.ai.apiKey && Date.now() - aiKeyRefusedAt > 30 * 60_000;
 
 async function aiExtract(bytes: Buffer, mime: UploadType, kind: ExtractKind, shop: { name: string; gstin: string }): Promise<Extracted> {
-  const ai = (client ??= new Anthropic({ apiKey: config.ai.apiKey, timeout: 90_000, maxRetries: 1 }));
+  // Rebuilt when the key changes, so a key rotated in Super admin is in use on the next upload rather than
+  // after the next restart -- the point of being able to rotate it at all.
+  if (!client || clientKey !== config.ai.apiKey) { clientKey = config.ai.apiKey; client = new Anthropic({ apiKey: clientKey, timeout: 90_000, maxRetries: 1 }); }
+  const ai = client;
   const data = bytes.toString('base64');
   const file: Anthropic.Beta.BetaContentBlockParam = mime === 'application/pdf'
     ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } }

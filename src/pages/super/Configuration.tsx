@@ -11,6 +11,7 @@ import { fyLabel, fyRange } from '@/lib/fy';
 import { fmtDate } from '@/lib/format';
 import { AppDownloadsCard } from '@/components/super/AppDownloadsCard';
 import { SellerIdentityCard } from '@/components/super/SellerIdentityCard';
+import { ApiKeysCard } from '@/components/super/ApiKeysCard';
 import { GstLookupCard } from '@/components/super/GstLookupCard';
 import { SmsCard } from '@/components/super/SmsCard';
 import { WhatsappTemplatesCard } from '@/components/super/WhatsappTemplatesCard';
@@ -74,6 +75,7 @@ function ConfigForm({ config }: { config: PlatformConfig }) {
         <EmailCheck />
         {/* First on the page: while this is unset, GST is collected with no invoice behind it. */}
         <SellerIdentityCard />
+        <ApiKeysCard />
         <GstLookupCard />
         <SmsCard />
         <WhatsappTemplatesCard />

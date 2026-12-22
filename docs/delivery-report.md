@@ -1057,3 +1057,30 @@ Nothing on the server needs touching and nothing needs restarting; the next paym
 numbered invoice by email. The GSTIN and CIN we hold on file (`32AASCA5385P1ZW`, `U72500KL2019PTC058934`) have
 never been verified against the registration certificate by anyone here, so check them against the certificate
 before saving.
+
+## 19. Rotating a leaked key
+
+Two of the platform's keys were exposed in a screenshot of `/opt/corpus360/.env` and were still live weeks
+later. The reason they were still live is worth naming plainly: replacing one meant an SSH session, a file edit
+and a container restart. **A key that cannot be replaced in a minute is a key that does not get replaced.**
+
+Migration 080 adds `platform_config.secrets`, and **Super admin → Configuration → API keys** now holds the
+Anthropic key (assistant and bill reading) and the Brevo key (all outgoing email).
+
+| Property | How |
+| --- | --- |
+| Takes effect without a restart | `applyStoredSecrets()` runs at boot and again on every save. The Anthropic client was memoised and would have gone on using the old key, so it now remembers which key built it and is rebuilt when that changes — the new key is in use on the next request. |
+| The key never comes back to the browser | The API returns only `set`, `source` and the last four characters. Verified in a test that asserts the response body does not contain the key, and again in a browser: `{"anthropic":{"set":true,"source":"settings","tail":"…1234"}}`. |
+| The audit trail records the change, not the value | A test asserts the audit row contains `{secret, action}` and not the key. |
+| The environment stays the fallback | Clearing a key here hands control back to `ANTHROPIC_API_KEY` / `BREVO_API_KEY`. A server configured today is unaffected. |
+| Not an accident away from turning email off | A key must be at least 8 characters; clearing is a separate, explicit button. |
+
+Five tests in `server/test/platformSecrets.test.ts`: rotation reaching the running process and surviving a
+reload, the key never leaving the server, the fallback when cleared, rejection of junk and of a shop owner, and
+the audit row.
+
+**What this does not do, and cannot:** it does not invalidate the leaked keys. That happens only in the
+providers' own dashboards, and nobody here has or should have those logins. The order that avoids downtime is:
+create a new key at the provider → paste it here → confirm the feature still works → **delete the old key at
+the provider**. The last step is the one that actually closes the exposure; until it is done the leaked key
+still works. Still outstanding for the same reason: the old Cashfree key pair in the Cashfree dashboard.
