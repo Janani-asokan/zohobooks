@@ -1244,3 +1244,33 @@ The rule now: **look, don't touch, until the press is the viewer's own.**
 Four tests in `src/lib/thumbScannerAccess.test.ts` hold both halves: nothing fetched without a gesture, a real
 attempt with one, blocked still reported when the attempt truly fails, and the "does not ask again" wording
 present — since the failure here was a page that trusted a permission answer over the hardware in front of it.
+
+## 24. Why two deploys downloaded the right image and served the old one
+
+The droplet's output told the story: `downloaded the ready-made image for 86058dd`, then
+`Container corpus360-app-1 Running` — **Running, not Recreated**. Only caddy was replaced. Compose decided
+the app container was up to date and left it on the previous image, even though the tag beneath it had just
+been re-pointed to a freshly pulled one. The deploy reported success and the site kept serving the old build.
+
+The end-of-run guard added in `0cbbb7a` should have caught it and did not, because of a second fault: it reads
+the running container's image id, and when that read fails it falls back to the string `unknown` and the check
+is skipped in silence. **"I could not check" was being treated as "it is fine."**
+
+Both are fixed in `deploy/digitalocean/update.sh`:
+
+- The image the app is running is read **before** anything re-points the tag. If the new image differs, the
+  script recreates the app container itself (`up -d --force-recreate app`) instead of trusting compose to
+  notice. When the image really is unchanged the ids match and nothing extra happens.
+- `unknown` now prints a WARNING saying the deploy is unverified, with the commands to check by hand. It no
+  longer passes quietly.
+- On success the script prints the bundle filename read out of `/app/dist/index.html` **inside the running
+  container**, so the output names what is actually being served rather than what was downloaded.
+
+Tested against a stubbed `docker` in three cases: the image changed while the container is on the old one (the
+live bug) → recreate; already on the new image → ordinary up, prints the bundle; the running container cannot
+be read → recreate and warn.
+
+**Note on sequencing:** a script installs the next version of itself, so the run that carries this fix still
+used the old logic. The immediate unstick is one command, after which the fix applies to every deploy:
+
+    cd /opt/corpus360/src/deploy/digitalocean && docker compose --env-file /opt/corpus360/.env up -d --force-recreate app

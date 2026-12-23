@@ -103,10 +103,24 @@ install -m 755 deploy/digitalocean/restore.sh /usr/local/bin/corpus360-restore
 install -m 755 deploy/digitalocean/reimport.sh /usr/local/bin/corpus360-reimport
 cd deploy/digitalocean
 DC="docker compose --env-file $ROOT/.env"
+# What the app is running right now, read before anything re-points the tag underneath it. The check at the
+# end compares against this, and the recreate below is decided by it.
+WAS=$(docker inspect -f '{{.Image}}' "$(docker compose --env-file "$ROOT/.env" ps -q app 2>/dev/null | head -1)" 2>/dev/null || true)
 if [ "$PULLED" = 1 ]; then docker tag "$IMAGE:$REMOTE" corpus360-app:latest
 elif [ "$NEEDS_BUILD" = 1 ]; then $DC build app || { echo "build failed"; exit 1; }
 else echo "only app/docs changes: no rebuild"; fi
 /usr/local/bin/corpus360-restore || echo "database copy not done yet"
+# Recreate the app ourselves when the image under it changed, instead of trusting compose to notice.
+#
+# It did not notice, twice. The pull succeeded, the tag was re-pointed, and compose still reported the app
+# container as "Running" and left it on the old image -- so a deploy that downloaded the right thing served
+# the previous build anyway. Asking for the recreate costs a couple of seconds and removes the guesswork;
+# when the image really is unchanged, NOW equals WAS and this is an ordinary up.
+NOW=$(docker image inspect -f '{{.Id}}' corpus360-app:latest 2>/dev/null || true)
+if [ -n "$NOW" ] && [ "$NOW" != "${WAS:-}" ]; then
+  echo "the app image changed, so the app container is being replaced"
+  $DC up -d --force-recreate app
+fi
 $DC up -d
 # Caddy reads its Caddyfile and site.env (domains) only when it starts: restart it when they changed, or on --force.
 # Certificates are kept in its volume, so this takes a second.
@@ -121,11 +135,19 @@ fi
 # served old code for the rest of the day. A deploy that did not deploy must not read as a success.
 WANT=$(docker image inspect -f '{{.Id}}' corpus360-app:latest 2>/dev/null || echo unknown)
 GOT=$(docker inspect -f '{{.Image}}' "$($DC ps -q app 2>/dev/null | head -1)" 2>/dev/null || echo unknown)
-if [ "$WANT" != "unknown" ] && [ "$GOT" != "unknown" ] && [ "$WANT" != "$GOT" ]; then
+if [ "$WANT" = "unknown" ] || [ "$GOT" = "unknown" ]; then
+  # "I could not check" is not "it is fine". Reading it as fine is how a stuck deploy passed for a whole day.
+  echo "$(date -Is) WARNING: could not confirm which image the app is running, so this deploy is unverified."
+  echo "    Check by hand: $DC ps -q app, then docker inspect -f '{{.Image}}' <id>"
+elif [ "$WANT" != "$GOT" ]; then
   echo "$(date -Is) ERROR: the app is still running the previous image. The site has NOT been updated."
   echo "    wanted $WANT"
   echo "    running $GOT"
   echo "    Try: cd $ROOT/src/deploy/digitalocean && $DC up -d --force-recreate app"
+else
+  # The image is right; this says the files it serves are too, which is what the site actually shows.
+  BUNDLE=$(docker exec "$($DC ps -q app | head -1)" sh -c "grep -o 'assets/index-[A-Za-z0-9_-]*\.js' /app/dist/index.html | head -1" 2>/dev/null || true)
+  [ -n "$BUNDLE" ] && echo "serving $BUNDLE"
 fi
 
 docker image prune -af --filter 'until=168h' >/dev/null
