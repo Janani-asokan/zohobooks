@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { app, freshDb, login } from './helpers';
+import { agreeFingerprints, app, freshDb, login } from './helpers';
 import { query } from '../src/db';
 
 let shopId = '';
@@ -22,6 +22,9 @@ beforeAll(async () => {
   await query("DELETE FROM shop_features WHERE shop_id = $1 AND feature_key = 'attendance'", [shopId]);
   await query(`INSERT INTO shop_features (shop_id, feature_key, level, status, source, starts_on, monthly_price, decided_by) VALUES ($1, 'attendance', 'manual', 'active', 'paid', current_date, 0, 'test')`, [shopId]);
   await query("UPDATE users SET phone = '9840012345' WHERE email = 'owner@shop.com'");
+  // Storing a fingerprint needs the staff member's recorded agreement; that gate is tested in
+  // thumbConsent.test.ts. These tests are about the kiosk, so the agreements are in place from the start.
+  await agreeFingerprints(await login('owner@shop.com', 'owner123'));
 });
 afterEach(() => { vi.unstubAllGlobals(); calls = []; });
 

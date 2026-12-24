@@ -5,6 +5,7 @@
  * owner gets an SMS when that is switched on.
  */
 import { Router, type Request } from 'express';
+import { requireConsent } from '../services/thumbConsent';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import { query, withTenant, one, many, type Db } from '../db';
@@ -166,6 +167,9 @@ kioskRouter.post('/enrol', rateLimit('kiosk-enrol', 20, 15 * 60_000), h(async (r
     if (!c) throw new HttpError(400, 'That code isn’t right or has expired. Ask the owner for a new one.', 'code_wrong');
     const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [k.shop_id, c.user_id]);
     if (!u) throw notFound('Staff member');
+    // Checked again here, not only where the code was made: a code outlives the moment it was issued, and an
+    // agreement withdrawn in between must stop the enrolment it would otherwise still allow.
+    await requireConsent(db, k.shop_id, u.id as string);
     const scannerId = b.scannerId ?? `T${crypto.randomInt(100000, 999999)}`;
     if (await one(db, 'SELECT 1 FROM attendance_thumbs WHERE shop_id = $1 AND scanner_id = $2 AND removed_at IS NULL', [k.shop_id, scannerId])) throw conflict('That finger is already registered to someone.');
     // Sealed before it ever reaches Postgres. With no key configured sealTemplate throws, and the enrolment fails

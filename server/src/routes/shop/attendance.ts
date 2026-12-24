@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { THUMB_CONSENT_STATEMENT, THUMB_NOTICE, THUMB_NOTICE_VERSION } from '../../../../shared/thumbConsent';
+import { consentList, purgeDepartedThumbs, recordConsent, requireConsent, withdrawConsent } from '../../services/thumbConsent';
 import { z } from 'zod';
 import { rateLimit, type UserCtx } from '../../auth';
 import { audit } from '../../audit';
@@ -567,6 +569,7 @@ attendanceRouter.post('/attendance/thumbs', T(async (db, req, c) => {
   selfOnly(c, b.userId);
   const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [c.shopId, b.userId]);
   if (!u) throw notFound('Staff member');
+  await requireConsent(db, c.shopId, b.userId);
   const taken = await one(db, 'SELECT u.name FROM attendance_thumbs t JOIN users u ON u.id = t.user_id WHERE t.shop_id = $1 AND t.scanner_id = $2 AND t.removed_at IS NULL', [c.shopId, b.scannerId]);
   if (taken) throw conflict(`Scanner ID ${b.scannerId} is already ${taken.name}’s.`);
   const row = await one(db, 'INSERT INTO attendance_thumbs (shop_id, user_id, scanner_id, finger) VALUES ($1,$2,$3,$4) RETURNING id', [c.shopId, u.id, b.scannerId, b.finger]);
@@ -607,6 +610,9 @@ attendanceRouter.post('/attendance/thumbs/scan', T(async (db, req, c) => {
   selfOnly(c, b.userId);
   const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [c.shopId, b.userId]);
   if (!u) throw notFound('Staff member');
+  // Checked before a single impression is read: a fingerprint nobody agreed to must not reach the server's
+  // memory, let alone its disk.
+  await requireConsent(db, c.shopId, b.userId);
   const given = b.templates ?? (b.template ? [b.template] : []);
   if (!given.length) throw badRequest('That fingerprint didn’t come through. Scan again.');
   let raws: Buffer[];
@@ -636,10 +642,45 @@ attendanceRouter.post('/attendance/thumbs/scan', T(async (db, req, c) => {
   return { id: first, name: u.name, samples: raws.length };
 }));
 
+/* ---------- Fingerprint consent (DPDP: the staff member's own agreement) ---------- */
+
+/** Everyone who can punch in, and where their agreement stands. */
+attendanceRouter.get('/attendance/consents', T(async (db, _req, c) => {
+  if (!canManage(c)) throw notFound('Not found');
+  // Anyone who has left is cleared out whenever this is read, which is the promise the notice makes.
+  const purged = await purgeDepartedThumbs(db, c.shopId);
+  return { noticeVersion: THUMB_NOTICE_VERSION, notice: THUMB_NOTICE, statement: THUMB_CONSENT_STATEMENT, purged, rows: await consentList(db, c.shopId) };
+}));
+
+/** Records that the person read the notice and agreed. The owner is the witness. */
+attendanceRouter.post('/attendance/consents', T(async (db, req, c) => {
+  if (!canManage(c)) throw notFound('Not found');
+  const b = parse(z.object({ userId: z.string().uuid() }), req.body);
+  const out = await recordConsent(db, c.shopId, b.userId, { id: c.id, name: c.name });
+  await audit(db, req, c.shopId, 'create', 'thumb_consent', out.id ?? b.userId, { for: out.name, noticeVersion: THUMB_NOTICE_VERSION });
+  return out;
+}));
+
+/**
+ * Takes the agreement back and deletes the stored fingerprints in the same transaction.
+ *
+ * A POST rather than a DELETE because the reason is kept on the record, and a DELETE carries no body.
+ */
+attendanceRouter.post('/attendance/consents/:userId/withdraw', T(async (db, req, c) => {
+  if (!canManage(c) && c.id !== req.params.userId) throw notFound('Not found');
+  const b = parse(z.object({ note: z.string().trim().max(300).default('') }), req.body);
+  const out = await withdrawConsent(db, c.shopId, req.params.userId!, b.note);
+  await audit(db, req, c.shopId, 'delete', 'thumb_consent', req.params.userId!, out);
+  return out;
+}));
+
 attendanceRouter.post('/attendance/thumbs/enrol-code', T(async (db, req, c) => {
   const b = parse(z.object({ userId: z.string().uuid(), finger: z.string().trim().max(30).default('') }), req.body);
   selfOnly(c, b.userId);
   const u = await one(db, 'SELECT id, name FROM users WHERE shop_id = $1 AND id = $2 AND active', [c.shopId, b.userId]);
   if (!u) throw notFound('Staff member');
+  // The code is what lets a kiosk store a fingerprint, so the agreement is needed before the code exists --
+  // otherwise the gate could be walked around simply by enrolling at the kiosk instead.
+  await requireConsent(db, c.shopId, b.userId);
   return { code: await newEnrolCode(db, c.shopId, u.id, b.finger), name: u.name, minutes: 15 };
 }));

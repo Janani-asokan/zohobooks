@@ -1408,3 +1408,58 @@ the cautious direction, never claiming money arrived.
 No real refused payment has been put through the live gateway. The failure path is driven by Cashfree's
 `PAYMENT_FAILED_WEBHOOK` and the statuses they document; it is exercised by signed test deliveries, not by a
 genuinely declined card.
+
+## 27. Fingerprint consent (DPDP)
+
+**Not asked for by name. Found while going through the pending list, and shipped because the gap was ours.**
+
+Our own terms tell every shop, in writing, that they must "get valid consent from your customers and staff
+where the DPDP Act requires it. That includes explicit consent from staff before you enrol fingerprints."
+
+**The software then let them enrol anybody without recording a word of it.** A shop asked to show they had
+consent had nothing to show. Under the DPDP Act the shop is the Data Fiduciary for its staff's fingerprints
+and we are only the Processor — so a missing record is the shop's liability, created by a promise we made and
+a feature we did not build.
+
+### What now happens
+
+- **The notice is read before the scan.** Five short points on one screen: the fingerprint is stored as
+  numbers and not as a picture; it is used only to recognise them punching in at this shop; they can withdraw
+  at any time and it is deleted; it is deleted when they leave; and who answers for it under the Act. The
+  "agrees" button stays disabled until the statement is ticked.
+- **The gate is on the server.** All four routes that could store a fingerprint refuse without a live
+  consent — the scan, the scanner-ID link, the kiosk enrolment code, and the kiosk itself. Gating only the
+  screen would be decorative; gating only the code generator would be walked around by enrolling at the kiosk.
+  The kiosk checks again at the moment of enrolment, because a code outlives the moment it was issued and an
+  agreement withdrawn in between must stop it.
+- **Withdrawal really deletes.** Taking the agreement back nulls the stored templates in the same
+  transaction — not a hidden row, the numbers are gone. The consent record itself stays, marked withdrawn, so
+  the shop can show both that it asked and that it honoured the withdrawal. Attendance already recorded is
+  untouched: those are the shop's wage records, not biometric data.
+- **Leaving deletes too.** The notice promises it, so it happens rather than waiting for someone to remember:
+  anyone inactive has their stored fingerprints cleared whenever the consent list is read.
+- **The wording is versioned.** The notice lives in `shared/thumbConsent.ts` with a version stamped onto each
+  consent, so an older agreement still says truthfully what was agreed to.
+
+### People already enrolled
+
+Five existing enrolments were backfilled with the version `before-consent-was-recorded`. They did agree in the
+room — a fingerprint cannot be taken from an unwilling hand on a desk scanner — but we have no record of what
+they were shown, and inventing one would be a lie. They are shown as "Not recorded" with a prompt to ask
+properly, and they are not locked out of punching in, because refusing a working employee their own attendance
+would help nobody. Taking a *new* fingerprint from them does require a real agreement.
+
+### Tested
+
+`server/test/thumbConsent.test.ts`, 13 tests: the notice travels with the list so the screen cannot invent its
+own; all four enrolment routes refuse without consent, including the kiosk code; the record carries who agreed,
+when, which wording and who witnessed it; a second agreement is not duplicated; the fingerprint is stored
+sealed; withdrawal nulls every template and leaves the withdrawn record behind; registering is blocked again
+afterwards; withdrawing a non-existent agreement is refused; a salesperson can do none of it; and a departed
+employee's fingerprints are deleted.
+
+### Not verified, and what is still the shop's job
+
+This records consent. It does not make a shop lawful by itself — the shop still has to actually read the
+notice to the person rather than tick the box for them, and no software can verify that. Nothing here has been
+reviewed by a lawyer; it is a careful reading of the Act and of our own published terms, not legal advice.

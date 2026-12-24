@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { app, freshDb, login } from './helpers';
+import { agreeFingerprints, app, freshDb, login } from './helpers';
 import { query } from '../src/db';
 import { punchTime, lateNote, PUNCH_PAST_MS } from '../src/services/punchTime';
 
@@ -31,6 +31,9 @@ beforeAll(async () => {
   await freshDb();
   shopId = (await query("SELECT shop_id FROM users WHERE email = 'owner@shop.com'"))[0].shop_id;
   await query("UPDATE shops SET attendance_method = 'manual' WHERE id = $1", [shopId]);
+  // See thumbConsent.test.ts: a fingerprint cannot be stored without the person's recorded agreement. These
+  // tests are about held punches and sealing, so the agreements are recorded up front.
+  await agreeFingerprints(await login('owner@shop.com', 'owner123'));
 });
 afterEach(() => vi.unstubAllGlobals());
 

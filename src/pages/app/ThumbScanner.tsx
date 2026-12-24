@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ThumbConsent } from '@/components/attendance/ThumbConsent';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Copy, Fingerprint, Loader2, MessageSquareText, MonitorSmartphone, Plus, ShieldCheck, Trash2, X, XCircle } from 'lucide-react';
 import { api, ApiError } from '@/api/client';
@@ -41,6 +42,11 @@ export function ThumbScanner({ canManage }: { canManage: boolean }) {
         says which single thing is missing, and moves on when that is fixed.
       */}
       <ScannerSetup onProbe={onProbe} />
+      {/*
+        Consent comes before the register, because registering is refused without it. Putting it after the list
+        of fingers would have the owner discover the rule only once the scan is already refused.
+      */}
+      {canManage && <ThumbConsent />}
       {canManage ? <ScannerAdmin ready={ready} state={probe?.state} /> : <MyFinger ready={ready} state={probe?.state} />}
     </>
   );

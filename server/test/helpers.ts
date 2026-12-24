@@ -21,3 +21,18 @@ export const today = () => {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
+
+/**
+ * Records fingerprint consent for everyone in the shop, as the owner would after reading them the notice.
+ *
+ * Storing a fingerprint is refused without a recorded agreement (see server/test/thumbConsent.test.ts, which
+ * is where that gate is actually tested). Tests about kiosks, punching and offline queues are not about
+ * consent, so they get it out of the way here rather than threading it through every enrolment call.
+ */
+export async function agreeFingerprints(owner: Awaited<ReturnType<typeof login>>) {
+  const r = await owner.get('/api/shop/attendance/consents');
+  if (r.status !== 200) return;
+  for (const row of r.body.rows as Array<{ userId: string; agreed: boolean; needsAsking: boolean }>) {
+    if (!row.agreed || row.needsAsking) await owner.post('/api/shop/attendance/consents').send({ userId: row.userId });
+  }
+}
