@@ -76,6 +76,7 @@ const Team = IS_APP ? WebOnly : lazy(() => import('./pages/app/Team'));
 // The phone app shows the licence card; plans are bought on the website.
 const Billing = IS_APP ? lazy(() => import('./pages/app/AppLicense')) : lazy(() => import('./pages/app/Billing'));
 const PrintSettings = lazy(() => import('./pages/app/PrintSettings'));
+const FinancialYears = lazy(() => import('./pages/app/FinancialYears'));
 const Support = lazy(() => import('./pages/app/Support'));
 const TransferNote = lazy(() => import('./pages/app/TransferNote'));
 const BranchPricing = lazy(() => import('./pages/app/BranchPricing'));
@@ -201,6 +202,7 @@ export default function App() {
               <Route path="organization" element={<Organization />} />
               <Route path="team" element={<Team />} />
               <Route path="print-settings" element={<PrintSettings />} />
+              <Route path="financial-years" element={<FinancialYears />} />
               <Route path="support" element={<Support />} />
               <Route path="features" element={<Features />} />
               <Route path="billing" element={<Billing />} />

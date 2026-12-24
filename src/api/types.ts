@@ -14,9 +14,22 @@ export type Me =
       orgCount: number;
       shop: { id: string; name: string; planId: string; planName: string; licenseStart: string; licenseEnd: string; licenseExpired: boolean; active: boolean; limits: { users: number; branches: number; invoicesPerMonth: number | null };
         /** Add-on features this shop has: feature key → level (see shared/features.ts). */
-        features: Record<string, string> };
+        features: Record<string, string>;
+        /** The financial year this shop is working in, and whether a new one is waiting to be opened. */
+        fy: FinancialYear };
       platform: { customerIdPrefix: string; fyStartMonth: number; autoResetInvoiceNumbering: boolean };
     };
+
+export interface FinancialYear {
+  /** The year the shop is working in, e.g. '2026-27'. */
+  current: string;
+  /** The year today falls in. Differs from `current` when the shop has not opened the new year yet. */
+  today: string;
+  rolloverDue: boolean;
+  openedOn: string;
+  /** Years already closed. Still readable, still searchable: closing a year moves nothing. */
+  closed: Array<{ fy: string; openedOn: string; closedOn: string }>;
+}
 
 export interface Organization {
   companyName: string; legalName: string; gstin: string; email: string; phone: string; address: string; state: string; logo: string;

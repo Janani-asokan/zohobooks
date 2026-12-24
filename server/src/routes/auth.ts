@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { fyState } from '../services/financialYear';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { EMAIL_RE } from '../../../shared/gst';
@@ -60,6 +61,11 @@ export async function mePayload(req: Request) {
       limits: { users: shop.max_users, branches: shop.max_branches, invoicesPerMonth: shop.max_invoices_per_month },
       /** Add-on features this shop has: feature key → level. Core billing is not listed; every shop has it. */
       features: await loadEntitlements(ctx.shopId),
+      /**
+       * The financial year this shop is working in. Carried on /me because the new-year prompt has to appear
+       * on the first sign-in of April wherever the owner happens to land, not only if they open one screen.
+       */
+      fy: await withTenant(ctx.shopId, (db) => fyState(db, ctx.shopId)),
     },
     platform: {
       customerIdPrefix: platform.customer_id_prefix,

@@ -18,7 +18,7 @@ describe('purchase orders', () => {
     const mouse = items.find((i) => i.sku === 'LOG-M331');
     const s0 = await stockOf(mouse.id);
     const po = (await owner.post('/api/shop/purchase-orders').send({ vendorId: vendors[0].id, date: today(), lines: [{ itemId: mouse.id, qty: 10, rate: 800 }] })).body;
-    expect(po.number).toMatch(/^PO-\d{4}$/);
+    expect(po.number).toMatch(/^PO-\d{4}-\d{2}-\d{4}$/);
     expect(po.status).toBe('Issued');
     expect(po.subTotal).toBe(8000);
     expect(po.total).toBe(9440); // + 18% GST

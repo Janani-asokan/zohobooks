@@ -10,6 +10,7 @@ import { sendMail } from '../../mailer';
 import { invoicePrintBundle } from '../../services/printBundle';
 import { invoicePdf, type PdfPaper } from '../../services/pdf';
 import { getOrg, nextSeq, peekSeq, platformConfig, requireRow } from '../../services/common';
+import { seriesNumber } from '../../services/financialYear';
 import {
   buildLines, cancelInvoice, createCreditNote, createInvoice, creditNoteInput, deletePayment, getInvoice, invoiceInput, lineInput,
   lockInvoice, paymentInput, recordPayment, serializeCreditNote, serializeInvoice, taxTreatment, updateInvoice,
@@ -311,8 +312,8 @@ const SO_SELECT = `SELECT so.*,
   (SELECT o.id FROM sales_orders o WHERE o.source_id = so.id LIMIT 1) AS order_id,
   (SELECT q.number FROM sales_orders q WHERE q.id = so.source_id) AS source_number
   FROM sales_orders so WHERE so.shop_id = $1`;
-const soNumber = async (db: Db, shopId: string, kind: 'quote' | 'order') =>
-  `${kind === 'quote' ? 'QT' : 'SO'}-${String(await nextSeq(db, shopId, kind === 'quote' ? 'qt' : 'so')).padStart(4, '0')}`;
+const soNumber = async (db: Db, shopId: string, kind: 'quote' | 'order', date?: string) =>
+  seriesNumber(db, shopId, kind === 'quote' ? 'qt' : 'so', kind === 'quote' ? 'QT' : 'SO', date);
 
 async function soTotals(db: Db, shopId: string, b: z.infer<typeof soBody>) {
   const org = await getOrg(db, shopId);
@@ -337,7 +338,7 @@ salesRouter.post(
     const row = await one(
       db,
       'INSERT INTO sales_orders (shop_id, kind, number, customer_id, date, expiry_date, lines, with_gst, status, notes, total, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *',
-      [c.shopId, b.kind, await soNumber(db, c.shopId, b.kind), b.customerId, b.date, b.expiryDate, JSON.stringify(t.lines), t.withGst, b.status, b.notes, t.total, c.id],
+      [c.shopId, b.kind, await soNumber(db, c.shopId, b.kind, b.date), b.customerId, b.date, b.expiryDate, JSON.stringify(t.lines), t.withGst, b.status, b.notes, t.total, c.id],
     );
     await audit(db, req, c.shopId, 'create', b.kind === 'quote' ? 'quote' : 'sales_order', row.id, { number: row.number });
     return serializeSO(row);
@@ -381,7 +382,7 @@ salesRouter.post(
       db,
       `INSERT INTO sales_orders (shop_id, kind, number, customer_id, date, expiry_date, lines, with_gst, status, notes, total, source_id, created_by)
        VALUES ($1,'order',$2,$3,$4,$5,$6,$7,'Accepted',$8,$9,$10,$11) RETURNING *`,
-      [c.shopId, await soNumber(db, c.shopId, 'order'), q.customer_id, todayISO(), q.expiry_date > todayISO() ? q.expiry_date : todayISO(), JSON.stringify(q.lines), q.with_gst, q.notes, q.total, q.id, c.id],
+      [c.shopId, await soNumber(db, c.shopId, 'order', todayISO()), q.customer_id, todayISO(), q.expiry_date > todayISO() ? q.expiry_date : todayISO(), JSON.stringify(q.lines), q.with_gst, q.notes, q.total, q.id, c.id],
     );
     await db.query("UPDATE sales_orders SET status = 'Accepted' WHERE shop_id = $1 AND id = $2", [c.shopId, q.id]);
     await audit(db, req, c.shopId, 'convert', 'quote', q.id, { order: row.number });

@@ -235,7 +235,7 @@ const ROUTE_RULES: Array<[RegExp, (can: Can) => boolean]> = [
   [/^\/app\/field\/team/, (can) => can('field.view')],
   [/^\/app\/(pos|sales\/invoices\/new|sales\/invoices\/[^/]+\/edit)/, (can) => can('sales.write')],
   [/^\/app\/items\/(new|rates|[^/]+\/edit)/, (can) => can('items.write')],
-  [/^\/app\/(sales\/recurring|organization|team|print-settings|billing|features)/, (can) => can('admin')],
+  [/^\/app\/(sales\/recurring|organization|team|print-settings|financial-years|billing|features)/, (can) => can('admin')],
   [/^\/app\/licenses/, (can) => can('licenses.read')],
   [/^\/app\/microfinance/, (can) => can('lending.read') || can('lending.collect')],
   [/^\/app\/inventory\/pricing/, (can) => can('items.write')],

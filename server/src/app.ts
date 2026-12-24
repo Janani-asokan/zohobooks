@@ -28,6 +28,7 @@ import { reportsRouter } from './routes/shop/reports';
 import { salesRouter } from './routes/shop/sales';
 import { filesRouter } from './routes/shop/files';
 import { challansRouter } from './routes/shop/challans';
+import { financialYearRouter } from './routes/shop/financialYear';
 import { offersRouter } from './routes/shop/offers';
 import { dataRouter } from './routes/shop/dataTransfer';
 import { fieldRouter } from './routes/shop/field';
@@ -155,7 +156,7 @@ export function createApp() {
   const MARKETPLACE = /^\/features(\/|$)/;
   // The add-on marketplace stays open to a lapsed shop, exactly like the renewal page, so it can see what it
   // owns, choose what it wants and pay; the rest of /api/shop stays shut until the licence is live again.
-  app.use('/api/shop', requireShopUser({ expiryExempt: [MARKETPLACE] }), idempotency, featureGate, aiContext, shopOutboundCtx, auditWrites, marketplaceRouter, featuresRouter, coreRouter, catalogRouter, labelsRouter, appDevicesRouter, supportRouter, licensesRouter, transfersRouter, salesRouter, moneyRouter, purchasingRouter, reportsRouter, filesRouter, challansRouter, offersRouter, dataRouter, fieldRouter, attendanceRouter, hrRouter, peopleRouter, gstinRouter, smsRouter, briefingRouter, inventoryRouter, accountingRouter, lendingRouter, adminRouter);
+  app.use('/api/shop', requireShopUser({ expiryExempt: [MARKETPLACE] }), idempotency, featureGate, aiContext, shopOutboundCtx, auditWrites, marketplaceRouter, featuresRouter, coreRouter, catalogRouter, labelsRouter, appDevicesRouter, supportRouter, licensesRouter, transfersRouter, salesRouter, moneyRouter, purchasingRouter, reportsRouter, filesRouter, challansRouter, offersRouter, dataRouter, fieldRouter, attendanceRouter, hrRouter, peopleRouter, gstinRouter, smsRouter, briefingRouter, inventoryRouter, accountingRouter, lendingRouter, financialYearRouter, adminRouter);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found', 'not_found')));
   app.use('/api', errorHandler);
 

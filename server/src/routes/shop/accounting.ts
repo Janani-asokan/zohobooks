@@ -4,7 +4,8 @@ import { perm, todayISO, userCtx } from '../../auth';
 import { audit } from '../../audit';
 import { many, one, withTenant } from '../../db';
 import { badRequest, h, HttpError, notFound, parse } from '../../http';
-import { nextSeq, platformConfig } from '../../services/common';
+import { platformConfig } from '../../services/common';
+import { seriesNumber } from '../../services/financialYear';
 import { accountsWithBalances, balanceSheet, cashFlow, chartOfAccounts, fyStartFor, generalLedger, profitAndLoss, trialBalance } from '../../services/ledger';
 import { htmlPdf } from '../../services/pdf';
 import crypto from 'node:crypto';
@@ -119,7 +120,7 @@ accountingRouter.post(
     if (lines.length < 2) throw badRequest('A journal needs at least two lines with amounts');
     const dr = r2(lines.reduce((s, l) => s + l.debit, 0)), cr = r2(lines.reduce((s, l) => s + l.credit, 0));
     if (Math.abs(dr - cr) > 0.004) throw badRequest(`Debits (₹${dr.toFixed(2)}) and credits (₹${cr.toFixed(2)}) must be equal`);
-    const number = `JV-${String(await nextSeq(db, c.shopId, 'journal')).padStart(4, '0')}`;
+    const number = await seriesNumber(db, c.shopId, 'journal', 'JV', b.date);
     const j = await one(db, 'INSERT INTO journals (shop_id, number, date, reference, notes, lines, total, created_by, created_by_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *', [
       c.shopId, number, b.date, b.reference, b.notes, JSON.stringify(lines), dr, c.id, c.name,
     ]);

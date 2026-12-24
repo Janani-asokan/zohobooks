@@ -1274,3 +1274,67 @@ be read → recreate and warn.
 used the old logic. The immediate unstick is one command, after which the fix applies to every deploy:
 
     cd /opt/corpus360/src/deploy/digitalocean && docker compose --env-file /opt/corpus360/.env up -d --force-recreate app
+
+## 25. The financial year
+
+**Asked for:** "on March 31 one financial year winds up / April 1 onwards new financial year. So a pop up will
+be shown to the clients that day. Clicking on that new financial year will be started / All invoices, quotes
+and all will be reset to 0 / Previous financial year data will be moved to archive / But still all data
+should be available in all searches."
+
+### What the shop sees
+
+On the first sign-in on or after the 1st of April, the owner gets a modal: *"A new financial year has begun:
+2027-28 — this shop is still working in 2026-27."* It lists exactly what pressing the button does, and
+**Start 2027-28** does it. "Not now" closes it for that sign-in; it returns next time, because until the year
+is opened, new documents are still being numbered into a year that has ended. Only a login that can
+administer the shop sees it, and the server refuses anyone else.
+
+There is also a **Settings → Financial years** page: the year in progress, the years closed with the dates
+they ran between, and the same button when a rollover is waiting.
+
+### Numbering: what actually resets
+
+Before this work, only invoices and credit notes restarted each year. Quotes, sales orders, delivery challans,
+purchase orders, bills, payments, journal vouchers, stock transfers and stock adjustments had been counting
+straight up since the shop opened and would never have reset. All of them now restart with the year.
+
+The year is part of the number — `QT-2027-28-0001` — and that is not decoration. Restarting a count without
+it would hand out `QT-0001` a second time, to a different quote, which in a GST audit is two papers that
+cannot be told apart. The migration also carries each existing counter across to its year-keyed name at its
+current value, so no number already issued can be reissued on the day this ships.
+
+A document is numbered into **the year it is dated**, not the year it is typed in: a challan dated the 31st of
+March entered on the 2nd of April belongs to 2026-27. This is how invoices already worked, and the rest now
+match.
+
+Where the platform's auto-reset setting is off, every series counts continuously as before.
+
+### "Archive", stated honestly
+
+**No data is moved, copied or deleted at the turn of the year, and the word "archive" on this page means only
+that the shop has finished with that year.** Last year's invoices, bills, payments and ledger entries stay in
+the same tables, appear in every list and in every report covering their dates, and are still found by
+searching for a number, a customer or an amount. A closed year's records are marked "All still here" on the
+Financial years page, and the page says so in plain words.
+
+This is a deliberate reading of the request. The two sentences asked for — move the data to archive, and keep
+all of it available in all searches — can only both be true if "archive" is a view rather than a relocation.
+Physically moving rows would break the second requirement, the books, and every report that spans a year
+boundary. If what is wanted is instead a separate screen that opens one past year at a time, that is a
+further piece of work; say so and it will be built on top of this.
+
+### Tested
+
+`server/test/financialYear.test.ts` (11 tests) and `src/lib/financialYear.test.ts` (9 tests) cover: every shop
+having a year on record; the rollover becoming due and not becoming due; opening it closing the old one and
+listing it; a second press being refused; a salesperson being refused; two years of quotes never sharing a
+number; the count restarting at 1 in the new year; a backdated document numbering into its own year; a closed
+year's documents still being listed and searchable; the closed year's counter not being wiped (the one thing
+that could duplicate a number); and the prompt appearing only for someone who can act on it.
+
+### Not verified
+
+The rollover has been exercised by moving a test shop's recorded year backwards, not by waiting for the 1st of
+April. The behaviour on the real date follows from the same comparison, but it has not been observed on a
+real calendar turn.

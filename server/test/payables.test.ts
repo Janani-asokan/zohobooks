@@ -35,7 +35,7 @@ describe('payments made', () => {
 
     const list = (await owner.get('/api/shop/bill-payments')).body.filter((p: any) => p.billId === bill.id);
     expect(list).toHaveLength(2);
-    expect(list.every((p: any) => /^PM-\d{4}$/.test(p.number))).toBe(true);
+    expect(list.every((p: any) => /^PM-\d{4}-\d{2}-\d{4}$/.test(p.number))).toBe(true);
 
     // Undoing a payment reopens the bill and restores the bank balance.
     const last = list.find((p: any) => p.amount === 590);

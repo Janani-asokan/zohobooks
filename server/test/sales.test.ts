@@ -18,12 +18,12 @@ describe('quote → sales order → invoice', () => {
   it('numbers quotes separately and converts once', async () => {
     const q = await owner.post('/api/shop/sales-orders').send({ customerId: customer.id, kind: 'quote', date: today(), expiryDate: today(), lines: line(), withGst: true, status: 'Sent' });
     expect(q.status).toBe(200);
-    expect(q.body.number).toMatch(/^QT-\d{4}$/);
+    expect(q.body.number).toMatch(/^QT-\d{4}-\d{2}-\d{4}$/);
     expect(q.body.kind).toBe('quote');
 
     const so = await owner.post(`/api/shop/sales-orders/${q.body.id}/convert`).send({});
     expect(so.status).toBe(200);
-    expect(so.body.number).toMatch(/^SO-\d{4}$/);
+    expect(so.body.number).toMatch(/^SO-\d{4}-\d{2}-\d{4}$/);
     expect(so.body.sourceId).toBe(q.body.id);
     expect(so.body.sourceNumber).toBe(q.body.number);
     expect((await owner.post(`/api/shop/sales-orders/${q.body.id}/convert`).send({})).status).toBe(409);

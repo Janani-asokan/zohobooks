@@ -1,4 +1,5 @@
 import { qtyProblem } from '../../../../shared/units';
+import { seriesNumber } from '../../services/financialYear';
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -6,7 +7,7 @@ import { perm, todayISO } from '../../auth';
 import { audit } from '../../audit';
 import { many, one, type Db } from '../../db';
 import { badRequest, conflict, notFound, parse } from '../../http';
-import { nextSeq, primaryBranchId, requireRow } from '../../services/common';
+import { primaryBranchId, requireRow } from '../../services/common';
 import { checkSerialList, moveStock, receiveSerials } from '../../services/stock';
 import { lineAmount, r2 } from '../../../../shared/calc';
 import { T } from './ctx';
@@ -83,12 +84,12 @@ purchasingRouter.post(
     const lines = await buildPurchaseLines(db, c.shopId, b.lines);
     const t = purchaseTotals(lines);
     const branchId = await primaryBranchId(db, c.shopId, b.branchId);
-    const n = await nextSeq(db, c.shopId, 'po');
+    const poNumber = await seriesNumber(db, c.shopId, 'po', 'PO', b.date);
     const row = await one(
       db,
       `INSERT INTO purchase_orders (shop_id, number, vendor_id, branch_id, date, expected_date, lines, status, sub_total, tax_total, total, notes, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-      [c.shopId, `PO-${String(n).padStart(4, '0')}`, b.vendorId, branchId, b.date, b.expectedDate ?? null, JSON.stringify(lines), b.issue ? 'Issued' : 'Draft', t.sub, t.tax, t.total, b.notes, c.id],
+      [c.shopId, poNumber, b.vendorId, branchId, b.date, b.expectedDate ?? null, JSON.stringify(lines), b.issue ? 'Issued' : 'Draft', t.sub, t.tax, t.total, b.notes, c.id],
     );
     await audit(db, req, c.shopId, 'create', 'purchase_order', row.id, { total: t.total });
     return serializePO(await one(db, `${PO_SQL} WHERE po.shop_id = $1 AND po.id = $2`, [c.shopId, row.id]));
@@ -158,12 +159,12 @@ purchasingRouter.post(
     if (!po) throw notFound('Purchase order');
     if (po.status === 'Draft' || po.status === 'Cancelled') throw conflict('Issue the purchase order first');
     if (await one(db, 'SELECT 1 FROM bills WHERE shop_id = $1 AND purchase_order_id = $2', [c.shopId, po.id])) throw conflict('A bill already exists for this purchase order');
-    const n = await nextSeq(db, c.shopId, 'bill');
+    const billNumber = await seriesNumber(db, c.shopId, 'bill', 'BILL', b.date);
     const bill = await one(
       db,
       `INSERT INTO bills (shop_id, number, vendor_id, vendor_bill_no, date, due_date, taxable_amount, tax_amount, amount, status, description, lines, branch_id, purchase_order_id, stock_added)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Open',$10,$11,$12,$13,true) RETURNING id, number`,
-      [c.shopId, `BILL-${String(n).padStart(4, '0')}`, po.vendor_id, b.vendorBillNo, b.date, b.dueDate, po.sub_total, po.tax_total, po.total, `From ${po.number}`, JSON.stringify(po.lines), po.branch_id, po.id],
+      [c.shopId, billNumber, po.vendor_id, b.vendorBillNo, b.date, b.dueDate, po.sub_total, po.tax_total, po.total, `From ${po.number}`, JSON.stringify(po.lines), po.branch_id, po.id],
     );
     await audit(db, req, c.shopId, 'convert_to_bill', 'purchase_order', po.id, { bill: bill.number });
     return { billId: bill.id, number: bill.number };

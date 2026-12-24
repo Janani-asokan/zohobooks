@@ -6,7 +6,8 @@ import { perm, todayISO } from '../../auth';
 import { audit } from '../../audit';
 import { many, one, type Db } from '../../db';
 import { badRequest, conflict, notFound, parse } from '../../http';
-import { nextSeq, primaryBranchId, requireRow } from '../../services/common';
+import { primaryBranchId, requireRow } from '../../services/common';
+import { seriesNumber } from '../../services/financialYear';
 import { checkSerialList, moveStock, receiveSerials } from '../../services/stock';
 import { buildPurchaseLines, purchaseLineInput, purchaseTotals } from './purchasing';
 import { GSTIN_RE } from '../../../../shared/gst';
@@ -80,8 +81,7 @@ moneyRouter.post(
     const t = lines.length ? purchaseTotals(lines) : { sub: b.taxableAmount, tax: b.taxAmount, total: b.taxableAmount + b.taxAmount };
     if (!(t.sub > 0)) throw badRequest('Enter the bill amount or add items', { taxableAmount: 'Enter the bill amount' });
     const branchId = await primaryBranchId(db, c.shopId, b.branchId);
-    const n = await nextSeq(db, c.shopId, 'bill');
-    const number = `BILL-${String(n).padStart(4, '0')}`;
+    const number = await seriesNumber(db, c.shopId, 'bill', 'BILL', b.date);
     const stock = lines.length > 0 && b.addStock;
     // Serial / IMEI numbers typed or scanned on the bill travel with their line (and are registered once stock is added).
     if (stock) {
@@ -135,7 +135,7 @@ export async function payBill(db: Db, req: Request | null, shopId: string, billI
   const settles = r2(amount + b.tdsAmount);
   if (settles > balance + 0.005) throw badRequest(`That is more than the ₹${balance.toFixed(2)} still due`, { amount: 'More than the balance due' });
   await requireRow(db, 'bank_accounts', shopId, b.accountId, 'Account');
-  const number = `PM-${String(await nextSeq(db, shopId, 'pm')).padStart(4, '0')}`;
+  const number = await seriesNumber(db, shopId, 'pm', 'PM', b.date);
   const p = await one(
     db,
     `INSERT INTO bill_payments (shop_id, number, bill_id, vendor_id, date, amount, tds_amount, mode, reference, account_id, notes, created_by)

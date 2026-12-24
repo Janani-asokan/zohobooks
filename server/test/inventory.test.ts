@@ -23,7 +23,7 @@ describe('stock adjustments', () => {
     const a = await newGoods('Adjust Test Cable');
     const r = await owner.post('/api/shop/stock/adjustments').send({ branchId: head, reason: 'Damaged', lines: [{ itemId: a.id, qty: -3 }] });
     expect(r.status).toBe(200);
-    expect(r.body.number).toMatch(/^ADJ-\d{4}$/);
+    expect(r.body.number).toMatch(/^ADJ-\d{4}-\d{2}-\d{4}$/);
     expect(r.body.lines[0]).toMatchObject({ before: 10, change: -3, after: 7, value: -300 });
     const count = await owner.post('/api/shop/stock/adjustments').send({ branchId: head, reason: 'Stock count', mode: 'count', lines: [{ itemId: a.id, qty: 9 }] });
     expect(count.body.lines[0]).toMatchObject({ before: 7, change: 2, after: 9 });
@@ -40,7 +40,7 @@ describe('transfers', () => {
     const a = await newGoods('Transfer Test Router');
     const t = (await owner.post('/api/shop/stock/transfers').send({ fromBranchId: head, toBranchId: second, lines: [{ itemId: a.id, qty: 4 }] })).body;
     expect(t).toMatchObject({ status: 'In transit' });
-    expect(t.number).toMatch(/^TR-\d{4}$/);
+    expect(t.number).toMatch(/^TR-\d{4}-\d{2}-\d{4}$/);
     let it = await stockOf(a.id);
     expect(it.stockByBranch[head]).toBe(6);
     expect(it.stockByBranch[second] ?? 0).toBe(0);

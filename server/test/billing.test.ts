@@ -63,7 +63,7 @@ describe('delivery challans', () => {
   it('packed → dispatched → delivered → invoiced', async () => {
     const d = await owner.post('/api/shop/delivery-challans').send({ customerId: customer.id, date: today(), lines: [{ itemId: item.id, qty: 3 }], vehicleNo: 'tn 09 ab 1234' });
     expect(d.status).toBe(200);
-    expect(d.body.number).toMatch(/^DC-\d{4}$/);
+    expect(d.body.number).toMatch(/^DC-\d{4}-\d{2}-\d{4}$/);
     expect(d.body).toMatchObject({ status: 'Packed', vehicleNo: 'TN 09 AB 1234', value: 3 * item.sp1 });
     expect((await owner.patch(`/api/shop/delivery-challans/${d.body.id}/status`).send({ status: 'Delivered' })).status).toBe(400); // who received it?
     expect((await owner.patch(`/api/shop/delivery-challans/${d.body.id}/status`).send({ status: 'Dispatched' })).body.status).toBe('Dispatched');

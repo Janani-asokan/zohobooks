@@ -46,7 +46,7 @@ describe('ledger', () => {
     expect(bad.status).toBe(400);
     const j = await owner.post('/api/shop/accounting/journals').send({ date: today(), notes: 'Owner brought in furniture', lines: [{ account: acc.key, debit: 25000 }, { account: 'capital', credit: 25000 }] });
     expect(j.status).toBe(200);
-    expect(j.body.number).toMatch(/^JV-\d{4}$/);
+    expect(j.body.number).toMatch(/^JV-\d{4}-\d{2}-\d{4}$/);
     const gl = (await owner.get(`/api/shop/accounting/ledger?account=${encodeURIComponent(acc.key)}&to=${today()}`)).body;
     expect(gl.closing).toBe(25000);
     const bs = (await owner.get(`/api/shop/reports/balance-sheet?asOf=${today()}`)).body;

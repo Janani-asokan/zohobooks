@@ -4,7 +4,8 @@ import { perm, todayISO } from '../../auth';
 import { audit } from '../../audit';
 import { many, one, type Db } from '../../db';
 import { badRequest, conflict, notFound, parse } from '../../http';
-import { getOrg, nextSeq } from '../../services/common';
+import { getOrg } from '../../services/common';
+import { seriesNumber } from '../../services/financialYear';
 import { createInvoice, customerSnapshot } from '../../services/documents';
 import { r2 } from '../../../../shared/calc';
 import { T } from './ctx';
@@ -62,7 +63,7 @@ challansRouter.post(
       return { itemId: it.id, name: it.name, hsn: it.hsn, unit: it.unit, qty: l.qty, rate: r2(l.rate ?? Number(it.sp1)) };
     });
     const value = r2(lines.reduce((s, l) => s + l.qty * l.rate, 0));
-    const number = `DC-${String(await nextSeq(db, c.shopId, 'dc')).padStart(4, '0')}`;
+    const number = await seriesNumber(db, c.shopId, 'dc', 'DC', b.date);
     const row = await one(db,
       `INSERT INTO delivery_challans (shop_id, number, customer_id, customer, date, purpose, sales_order_id, lines, value, transporter, vehicle_no, lr_no, notes, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,

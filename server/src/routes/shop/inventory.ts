@@ -5,7 +5,8 @@ import { audit } from '../../audit';
 import { many, one, type Db } from '../../db';
 import { badRequest, HttpError, parse } from '../../http';
 import { stockInsights } from '../../services/stockInsights';
-import { nextSeq, requireRow } from '../../services/common';
+import { requireRow } from '../../services/common';
+import { seriesNumber } from '../../services/financialYear';
 import { checkSerialList, moveStock, serialsTaken } from '../../services/stock';
 import { T, allowed } from './ctx';
 
@@ -13,7 +14,7 @@ export const inventoryRouter = Router();
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
-const docNo = async (db: Db, shopId: string, key: string, prefix: string) => `${prefix}-${String(await nextSeq(db, shopId, key)).padStart(4, '0')}`;
+const docNo = (db: Db, shopId: string, key: string, prefix: string, date?: string) => seriesNumber(db, shopId, key, prefix, date);
 
 async function goodsItems(db: Db, shopId: string, ids: string[]) {
   const rows = await many(db, 'SELECT id, name, unit, type, cost, is_group, track_batches, track_serials FROM items WHERE shop_id = $1 AND id = ANY($2::uuid[]) AND NOT archived', [shopId, ids]);
@@ -51,7 +52,7 @@ inventoryRouter.post(
     }), req.body);
     await requireRow(db, 'branches', c.shopId, b.branchId, 'Warehouse');
     const items = await goodsItems(db, c.shopId, [...new Set(b.lines.map((l) => l.itemId))]);
-    const number = await docNo(db, c.shopId, 'adj', 'ADJ');
+    const number = await docNo(db, c.shopId, 'adj', 'ADJ', b.date);
     const row = await one(db, `INSERT INTO stock_adjustments (shop_id, number, branch_id, date, reason, mode, lines, value, notes, created_by, created_by_name)
       VALUES ($1,$2,$3,$4,$5,$6,'[]',0,$7,$8,$9) RETURNING *`, [c.shopId, number, b.branchId, b.date, b.reason, b.mode, b.notes, c.id, c.name]);
     const lines = [];

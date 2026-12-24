@@ -4,6 +4,7 @@
  * docs/stock-transfers.md.
  */
 import crypto from 'node:crypto';
+import { seriesNumber } from './financialYear';
 import type { Request, Response } from 'express';
 import { audit } from '../audit';
 import { todayISO, type UserCtx } from '../auth';
@@ -11,7 +12,6 @@ import { config } from '../config';
 import { many, one, type Db } from '../db';
 import { HttpError, badRequest, conflict, notFound } from '../http';
 import { sendMail } from '../mailer';
-import { nextSeq } from './common';
 import { moveStock } from './stock';
 import {
   blendCost, destinationPrice, maskEmail, OTP, otpState, receiptError, withManualPrice, type PricingRule, type PriceResult,
@@ -173,7 +173,7 @@ export async function saveDraft(db: Db, req: Request, c: UserCtx, input: Transfe
     await db.query(`UPDATE stock_transfers SET from_branch_id = $3, to_branch_id = $4, date = $5, notes = $6, eway_bill_no = $7, vehicle_no = $8, lines = $9
                     WHERE shop_id = $1 AND id = $2`, [c.shopId, id, input.fromBranchId, input.toBranchId, input.date, input.notes, input.ewayBillNo, input.vehicleNo, JSON.stringify(input.lines)]);
   } else {
-    const number = `TR-${String(await nextSeq(db, c.shopId, 'tr')).padStart(4, '0')}`;
+    const number = await seriesNumber(db, c.shopId, 'tr', 'TR', input.date);
     id = (await one(db, `INSERT INTO stock_transfers (shop_id, number, from_branch_id, to_branch_id, date, status, lines, notes, eway_bill_no, vehicle_no, created_by, created_by_name)
                          VALUES ($1,$2,$3,$4,$5,'Draft',$6,$7,$8,$9,$10,$11) RETURNING id`,
     [c.shopId, number, input.fromBranchId, input.toBranchId, input.date, JSON.stringify(input.lines), input.notes, input.ewayBillNo, input.vehicleNo, c.id, c.name])).id;
@@ -204,7 +204,7 @@ export async function initiate(db: Db, req: Request, c: UserCtx, input: Transfer
     [c.shopId, draftId, input.fromBranchId, input.toBranchId, input.date, input.notes, input.ewayBillNo, input.vehicleNo]);
     t = await loadTransfer(db, c.shopId, draftId);
   } else {
-    const number = `TR-${String(await nextSeq(db, c.shopId, 'tr')).padStart(4, '0')}`;
+    const number = await seriesNumber(db, c.shopId, 'tr', 'TR', input.date);
     const id = (await one(db, `INSERT INTO stock_transfers (shop_id, number, from_branch_id, to_branch_id, date, status, lines, notes, eway_bill_no, vehicle_no, created_by, created_by_name, dispatched_at)
                                VALUES ($1,$2,$3,$4,$5,'In transit','[]',$6,$7,$8,$9,$10, now()) RETURNING id`,
     [c.shopId, number, input.fromBranchId, input.toBranchId, input.date, input.notes, input.ewayBillNo, input.vehicleNo, c.id, c.name])).id;

@@ -13,6 +13,7 @@ import { FeatureGuideHost, resetGuidesSeen } from '@/components/FeatureGuide';
 import { ProfileMenu } from './ProfileMenu';
 import { PrefsMenu } from './PrefsMenu';
 import { ShortcutsModal } from './ShortcutsModal';
+import { FinancialYearPrompt } from '@/components/FinancialYearPrompt';
 import { useAuth, useShopUser } from '@/context/AuthContext';
 import { usePrefs } from '@/context/PrefsContext';
 import { useNotifications, useOrg, useOrgs } from '@/api/hooks';
@@ -343,6 +344,7 @@ export default function AppLayout() {
         </header>
         {onDuty && <Link to="/app/field" className="duty-bar no-print" role="status"><span className="fh-dot" /> On duty · sharing location while the app is open · tap to check in or end your day</Link>}
         <FeatureGuideHost />
+        <FinancialYearPrompt />
         <main>
           {lockedFeature && !me.has(lockedFeature.key) ? <FeatureOff feature={lockedFeature} isOwner={me.can('admin')} /> : canOpen(location.pathname, me.can) ? <Outlet key={me.shop.id} /> : (
             <div className="page"><div className="card">
