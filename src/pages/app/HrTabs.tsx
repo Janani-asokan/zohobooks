@@ -209,7 +209,15 @@ function PersonSummaryView({ from, to, label, userId, setUserId }: { from: strin
                     <td className="strong">{niceDay(r.day)}{r.day === today && <span className="small muted"> · today</span>}</td>
                     <td>{r.firstIn ? istTime(r.firstIn) : '—'}{r.lateByMin > 0 && <div className="small" style={{ color: 'var(--amber-700)' }}>{late(r.lateByMin)}</div>}</td>
                     <td>{r.lastOut ? istTime(r.lastOut) : '—'}{r.open && r.day !== today && <div className="small" style={{ color: 'var(--amber-700)' }}>No check-out</div>}</td>
-                    <td className="num">{r.minutes ? hoursText(r.minutes) : '—'}</td>
+                    <td className="num">
+                      {r.minutes ? hoursText(r.minutes) : '—'}
+                      {/* Why the total is what it is: a day of two sittings reads oddly without the break beside it. */}
+                      {r.sittings > 1 && (
+                        <div className="small muted" style={{ fontWeight: 400 }}>
+                          {r.sittings} sittings{r.breakTakenMin > 0 ? ` · ${hoursText(r.breakTakenMin)} break` : ''}
+                        </div>
+                      )}
+                    </td>
                     <td className="num">{r.payableMinutes ? hoursText(r.payableMinutes) : '—'}</td>
                     <td><StatusBadge s={r.status} />{(r.holiday || r.leave) && <div className="small muted">{r.holiday ?? `${r.leave!.type}${r.leave!.half ? ' (half)' : ''}`}</div>}{r.onDuty && <div className="small muted">On duty (away from shop)</div>}</td>
                     <td>
@@ -708,7 +716,7 @@ function ShiftModal({ shift, onClose }: { shift: ShiftFull | null; onClose: () =
         <Field label="Starts" required error={err.start}><input className="input" type="time" value={f.start} onChange={(e) => set('start', e.target.value)} /></Field>
         <Field label="Ends" required error={err.end}><input className="input" type="time" value={f.end} onChange={(e) => set('end', e.target.value)} /></Field>
         <Field label="Grace for late arrival (minutes)" error={err.graceMin}><input className="input" type="number" min={0} max={240} value={f.graceMin} onChange={(e) => set('graceMin', Number(e.target.value))} /></Field>
-        <Field label="Break (minutes)" error={err.breakMin}><input className="input" type="number" min={0} max={480} value={f.breakMin} onChange={(e) => set('breakMin', Number(e.target.value))} /></Field>
+        <Field label="Break (minutes)" hint="Only taken off if they did not punch out for it" error={err.breakMin}><input className="input" type="number" min={0} max={480} value={f.breakMin} onChange={(e) => set('breakMin', Number(e.target.value))} /></Field>
         <Field label="Weekly off" className="span-all" error={err.weeklyOff}>
           <div className="hr-weekdays">{WEEKDAYS.map((w, i) => (
             <button key={w} type="button" className={f.weeklyOff.includes(i) ? 'on' : ''} aria-pressed={f.weeklyOff.includes(i)} onClick={() => set('weeklyOff', f.weeklyOff.includes(i) ? f.weeklyOff.filter((x) => x !== i) : [...f.weeklyOff, i])}>{w}</button>

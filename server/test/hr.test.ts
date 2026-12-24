@@ -22,7 +22,8 @@ describe('HR rules: each day against the shift, holidays and leave', () => {
 
   it('gives present, late, half day, absent, weekend, holiday and leave with the right totals', () => {
     const days = ['2026-03-01', '2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05', '2026-03-06', '2026-03-07', '2026-03-08'];
-    const day = (firstIn: string, lastOut: string, d: string) => ({ status: 'present' as const, firstIn: at(d, firstIn), lastOut: at(d, lastOut), minutes: 0, open: false });
+    // breakTakenMin 0: these days are worked straight through, so the shift's break is still owed in full.
+    const day = (firstIn: string, lastOut: string, d: string) => ({ status: 'present' as const, firstIn: at(d, firstIn), lastOut: at(d, lastOut), minutes: 0, open: false, breakTakenMin: 0, sittings: 1 });
     const att = {
       '2026-03-02': { ...day('09:35', '18:35', '2026-03-02'), minutes: 540 },  // on time (within grace)
       '2026-03-03': { ...day('10:15', '18:30', '2026-03-03'), minutes: 495 },  // late by 35 min

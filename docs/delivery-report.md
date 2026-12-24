@@ -1463,3 +1463,60 @@ employee's fingerprints are deleted.
 This records consent. It does not make a shop lawful by itself — the shop still has to actually read the
 notice to the person rather than tick the box for them, and no software can verify that. Nothing here has been
 reviewed by a lawyer; it is a careful reading of the Act and of our own published terms, not legal advice.
+
+## 28. Lunch was being deducted twice
+
+**A wage bug, found while building split-shift support. Nobody reported it, which is the worrying part.**
+
+### What was happening
+
+Hours worked are the sum of a person's sittings: every check-in paired with the check-out that follows it. So
+if someone punches out at one and back in at two, that hour is *already* missing from their hours — it was
+never counted.
+
+The shift's break was then subtracted again, on top.
+
+On a 9-to-6 shift with an hour's break set, a person who punched out to eat worked eight honest hours and was
+credited with **seven payable hours**. Every day. For every person who punches out. Over a month of 26 days
+that is 26 hours — more than three days' pay — missing from the figure a shop pays salaries from.
+
+It also made split shifts, which is how a great many Indian shops actually run, come out wrong: a morning
+sitting and an evening sitting with three hours shut in between had a further hour taken off for a break
+plainly already taken.
+
+### The rule now
+
+**The break is deducted only to the extent it has not already been taken.**
+
+- Worked straight through: the full break comes off, exactly as before. Nothing changes for these shops.
+- Punched out for an hour against an hour's break: nothing further comes off. Eight hours worked, eight payable.
+- Punched out for twenty minutes against an hour's break: the remaining forty come off.
+- A split shift with hours between sittings: nothing further comes off.
+
+Long days are still capped at the shift's length, so overtime stays a decision the shop makes rather than
+something that appears by itself in a total.
+
+### Where it shows
+
+Each day now records how many sittings it was made of and how long the person was punched out. On the
+Attendance summary the hours column carries a second line — "2 sittings · 1h 00m break" — so an owner looking
+at eight hours on a nine-hour shift can see why. The break field in Shift setup now says what it does: *only
+taken off if they did not punch out for it.*
+
+A gap that spans midnight is credited to the day the sitting belonged to, so the late-closing shops that
+prompted the past-midnight pairing work are handled too.
+
+### Tested
+
+`shared/breaks.test.ts`, 10 tests: straight through, lunch punched out, a part-taken break, a split shift,
+somebody coming and going three times, the overtime cap, a shop with no shift at all, a day too short to go
+negative, the midnight crossing, and a three-day month total that was 180 minutes short before this change.
+The existing suites were left asserting their old numbers deliberately — those days are worked straight
+through, so their answers must not move, and they did not.
+
+### Honest note
+
+This changes payable-hour figures for any shop that both sets a break and has staff who punch out for it.
+Their totals will go **up**, because they were wrong before, and a shop reconciling against an earlier export
+will see a difference. That is the bug being removed, not a new one appearing. Past attendance marks are
+untouched; only the arithmetic over them has changed.

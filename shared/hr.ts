@@ -13,6 +13,8 @@ export interface DayRow {
   day: string; weekday: number; status: DayStatus;
   firstIn: string | null; lastOut: string | null; minutes: number; payableMinutes: number; payable: number;
   lateByMin: number; open: boolean; onDuty: boolean;
+  /** Minutes they were punched out and back during the day, and how many sittings the day was made of. */
+  breakTakenMin: number; sittings: number;
   holiday: string | null; leave: LeaveDay | null; regularization: string | null;
 }
 export interface Totals {
@@ -25,6 +27,35 @@ export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as con
 export const NO_SHIFT_WEEKLY_OFF = [0];
 
 const toMin = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number) as [number, number]; return h * 60 + m; };
+/**
+ * Payable minutes for one day, once the shift's break is accounted for.
+ *
+ * The rule that matters: **the break is only taken off to the extent it has not already been taken.**
+ *
+ * Worked minutes are the sum of the sittings, so any time a person punched out for is already missing from
+ * them. Subtracting the shift's break on top of that charged a shop's staff for lunch twice -- once because
+ * the hour was not counted, and again because the hour was deducted. On a nine-to-six shift with an hour's
+ * break that turned an honest eight-hour day into seven payable hours, every day, for every person who
+ * punched out to eat. It is also what made split shifts come out wrong: a morning and an evening sitting with
+ * three hours between them had a further hour removed for a break plainly already taken.
+ *
+ * So: deduct only the shortfall. Somebody who worked straight through has the full break deducted, as before.
+ * Somebody who punched out for as long as their break has nothing further taken. Somebody who took twenty
+ * minutes of a sixty-minute break has the remaining forty taken off.
+ *
+ * Capped at the shift's own length, so extra hours are not paid as a matter of course -- overtime is a
+ * decision for the shop, not something that appears by itself in a total.
+ */
+export function shiftPayableMinutes(
+  worked: number,
+  breakTakenMin: number,
+  shift: Pick<Shift, 'start' | 'end' | 'breakMin'> | null,
+): number {
+  if (!shift) return Math.max(0, worked);
+  const stillOwed = Math.max(0, shift.breakMin - Math.max(0, breakTakenMin));
+  return Math.min(Math.max(0, worked - stillOwed), shiftMinutes(shift));
+}
+
 /** Shift length in minutes, less the break (a shift that ends past midnight is fine). */
 export function shiftMinutes(s: Pick<Shift, 'start' | 'end' | 'breakMin'>): number {
   let len = toMin(s.end) - toMin(s.start);
@@ -67,10 +98,10 @@ export function summarise(i: SummaryInput): { rows: DayRow[]; totals: Totals } {
     const leave = leaveOn.get(day) ?? null;
     const minutes = s?.minutes ?? 0;
     const worked = !!s;
-    const payableMinutes = worked ? (i.shift ? Math.min(Math.max(0, minutes - (minutes > i.shift.breakMin ? i.shift.breakMin : 0)), len) : minutes) : 0;
+    const payableMinutes = worked ? shiftPayableMinutes(minutes, s.breakTakenMin ?? 0, i.shift) : 0;
     const lateByMin = worked && s.firstIn && i.shift ? Math.max(0, istMinuteOfDay(s.firstIn) - toMin(i.shift.start) - i.shift.graceMin) : 0;
     const onDuty = worked && !!i.onDutyDays?.has(day);
-    const row: DayRow = { day, weekday, status: 'absent', firstIn: s?.firstIn ?? null, lastOut: s?.lastOut ?? null, minutes, payableMinutes, payable: 0, lateByMin, open: !!s?.open, onDuty, holiday, leave, regularization: i.regularizations?.get(day) ?? null };
+    const row: DayRow = { day, weekday, status: 'absent', firstIn: s?.firstIn ?? null, lastOut: s?.lastOut ?? null, minutes, payableMinutes, payable: 0, lateByMin, open: !!s?.open, onDuty, holiday, leave, regularization: i.regularizations?.get(day) ?? null, breakTakenMin: s?.breakTakenMin ?? 0, sittings: s?.sittings ?? 0 };
     const past = day <= i.today;
 
     if (holiday) { row.status = 'holiday'; row.payable = 1; if (past) t.holidays++; }
