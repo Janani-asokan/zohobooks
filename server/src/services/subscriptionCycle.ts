@@ -89,22 +89,28 @@ export async function quoteCycle(
 
 /** Puts a paid period onto the shop's licence. Monthly and yearly differ only in where the new end date comes from. */
 /* Paying for another period is also the plainest way of saying "yes, carry on", so it puts renewal back on. */
-export async function applyPaidPeriod(db: Db, shopId: string, planId: string, p: { cycle: BillingCycle; periodEnd: string | null; years: number }) {
+export async function applyPaidPeriod(db: Db, shopId: string, planId: string, p: { cycle: BillingCycle; periodEnd: string | null; years: number }): Promise<{ startsOn: string; endsOn: string }> {
   if (p.cycle === 'monthly') {
     if (!p.periodEnd) throw new Error('a monthly payment has no period to apply');
     // GREATEST so a replayed or late settlement can never shorten a licence.
-    await db.query(
+    const { rows } = await db.query(
       `UPDATE shops SET plan_id = $2, billing_cycle = 'monthly', license_end = GREATEST(license_end, $3::date),
-         last_expiry_reminder = NULL, renews = true, renewal_stopped_at = NULL WHERE id = $1`,
+         last_expiry_reminder = NULL, renews = true, renewal_stopped_at = NULL WHERE id = $1
+       RETURNING to_char(license_end, 'YYYY-MM-DD') AS ends_on`,
       [shopId, planId, p.periodEnd],
     );
-    return;
+    // The stretch this payment bought, for the history: the month it was quoted and charged for.
+    return { startsOn: String(p.periodEnd).slice(0, 10).replace(/-\d{2}$/, '-01'), endsOn: String(rows[0]?.ends_on ?? p.periodEnd) };
   }
-  await db.query(
+  // Read the old expiry first, so the history can say where this stretch began rather than guessing at today.
+  const { rows: before } = await db.query("SELECT to_char(GREATEST(license_end, current_date), 'YYYY-MM-DD') AS from_day FROM shops WHERE id = $1", [shopId]);
+  const { rows } = await db.query(
     `UPDATE shops SET plan_id = $2, billing_cycle = 'yearly', license_end = GREATEST(license_end, current_date) + ($3::int * 365),
-       last_expiry_reminder = NULL, renews = true, renewal_stopped_at = NULL WHERE id = $1`,
+       last_expiry_reminder = NULL, renews = true, renewal_stopped_at = NULL WHERE id = $1
+     RETURNING to_char(license_end, 'YYYY-MM-DD') AS ends_on`,
     [shopId, planId, p.years],
   );
+  return { startsOn: String(before[0]?.from_day ?? ''), endsOn: String(rows[0]?.ends_on ?? '') };
 }
 
 export interface RenewalDue {

@@ -232,6 +232,72 @@ describe('Cashfree: the webhook', () => {
     expect(await licenseEnd()).toBe(after);
   });
 
+  const failedPayload = (orderId: string, reason = 'Your bank declined the payment.', code = 'card_declined') =>
+    JSON.stringify({
+      type: 'PAYMENT_FAILED_WEBHOOK',
+      data: { order: { order_id: orderId }, payment: { payment_status: 'FAILED' },
+        error_details: { error_description: reason, error_code: code } },
+    });
+
+  it('records a refused payment, with the bank’s own reason', async () => {
+    withKeys();
+    const { orderId } = await startOrder();
+    const before = await licenseEnd();
+    const body = failedPayload(orderId);
+    const ts = '1700000010';
+    expect((await post(body, { 'x-webhook-timestamp': ts, 'x-webhook-signature': sign(body, ts) })).status).toBe(200);
+
+    const row = await rowFor(orderId);
+    expect(row.status).toBe('failed');
+    // Kept verbatim: a shop can only act on a failure by quoting it to their bank or to us.
+    expect(row.failure_reason).toBe('Your bank declined the payment.');
+    expect(row.failure_code).toBe('card_declined');
+    expect(row.failed_at).toBeTruthy();
+    // A failure must never touch the licence.
+    expect(await licenseEnd()).toBe(before);
+  });
+
+  it('shows the shop its failed payment, apart from its successful ones', async () => {
+    const info = (await owner.get('/api/billing')).body;
+    const failed = info.payments.filter((p: { status: string }) => p.status === 'failed');
+    expect(failed.length).toBeGreaterThan(0);
+    expect(failed[0].failureReason).toBeTruthy();
+    expect(failed[0].kind).toBe('plan');
+    // And the successful ones are still there and still invoiced.
+    expect(info.payments.some((p: { status: string }) => p.status === 'paid')).toBe(true);
+  });
+
+  it('never un-pays a settled order, however late the failure notice arrives', async () => {
+    withKeys();
+    const { orderId } = await startOrder();
+    const paid = payload(orderId);
+    stubCashfree(() => json({ order_status: 'PAID', order_amount: 1, cf_order_id: 'cf-late' }));
+    await post(paid, { 'x-webhook-timestamp': '1700000011', 'x-webhook-signature': sign(paid, '1700000011') });
+    expect((await rowFor(orderId)).status).toBe('paid');
+    const after = await licenseEnd();
+
+    // Cashfree sometimes delivers a failure for one attempt after a later attempt on the same order succeeded.
+    const bad = failedPayload(orderId);
+    expect((await post(bad, { 'x-webhook-timestamp': '1700000012', 'x-webhook-signature': sign(bad, '1700000012') })).status).toBe(200);
+    expect((await rowFor(orderId)).status).toBe('paid');
+    expect(await licenseEnd()).toBe(after);
+  });
+
+  it('writes the stretch of subscription that a settled payment bought', async () => {
+    const info = (await owner.get('/api/billing')).body;
+    expect(Array.isArray(info.periods)).toBe(true);
+    const current = info.periods.find((p: { current: boolean }) => p.current);
+    expect(current, 'the shop should have a period covering today').toBeTruthy();
+    // A renewal bought early covers a stretch that has not started yet, so the licence runs to the end of the
+    // furthest period rather than to the end of the one covering today.
+    const furthest = info.periods.map((p: { endsOn: string }) => p.endsOn).sort().at(-1);
+    expect(furthest).toBe(await licenseEnd());
+    // Each stretch bought online is recorded once, against the payment that bought it.
+    const paidPeriods = info.periods.filter((p: { source: string }) => p.source === 'paid');
+    const ids = paidPeriods.map((p: { paymentId: string }) => p.paymentId);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('believes Cashfree’s API, not the webhook body: a “success” for an unpaid order changes nothing', async () => {
     withKeys();
     const { orderId } = await startOrder();
@@ -255,7 +321,11 @@ describe('Cashfree: the webhook', () => {
     const { orderId } = await startOrder();
     const dropped = JSON.stringify({ type: 'PAYMENT_FAILED_WEBHOOK', data: { order: { order_id: orderId }, payment: { payment_status: 'FAILED' } } });
     expect((await post(dropped, { 'x-webhook-timestamp': ts, 'x-webhook-signature': sign(dropped, ts) })).status).toBe(200);
-    expect((await rowFor(orderId)).status).toBe('created');
+    // A failure with no reason attached is still recorded as a failure, with wording the shop can read, rather
+    // than being left to look like a checkout somebody closed.
+    const row = await rowFor(orderId);
+    expect(row.status).toBe('failed');
+    expect(row.failure_reason).toMatch(/did not go through/i);
   });
 
   it('is shut while no keys are set, so nobody can forge a payment before setup', async () => {

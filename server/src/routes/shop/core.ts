@@ -7,9 +7,10 @@ import { aiBalance } from '../../services/aiUsage';
 import { z } from 'zod';
 import { hashPassword, perm, todayISO, userCtx } from '../../auth';
 import { audit } from '../../audit';
-import { many, one, query, tx, type Db } from '../../db';
-import { loadEntitlements } from '../../services/features';
-import { capacityOf } from '../../../../shared/features';
+import { many, one, query, tx, withTenant, type Db } from '../../db';
+import { activeModules, loadEntitlements } from '../../services/features';
+import { subscriptionPeriods } from '../../services/subscriptionHistory';
+import { capacityOf, featureByKey } from '../../../../shared/features';
 import { badRequest, conflict, h, HttpError, notFound, parse } from '../../http';
 import { getOrg, planLimits, requireRow } from '../../services/common';
 import { cashfreeEnabled, createOrder, fetchOrder } from '../../integrations/cashfree';
@@ -453,7 +454,14 @@ billingRouter.get(
     // Every plan, trial included: a shop on the trial could not otherwise see which plan it is on, which is
     // what made plan switching feel broken. The trial is marked here and the screen never offers to sell it.
     const plans = await query('SELECT * FROM plans ORDER BY sort');
-    const payments = await query('SELECT * FROM subscription_payments WHERE shop_id = $1 ORDER BY created_at DESC LIMIT 20', [c.shopId]);
+    const payments = await query('SELECT * FROM subscription_payments WHERE shop_id = $1 ORDER BY created_at DESC LIMIT 100', [c.shopId]);
+    // The add-ons running right now, and the stretches the plan has run over. Both come from what was recorded
+    // at the time rather than being worked out from the payments, so a complimentary add-on or a renewal taken
+    // over the phone shows up as plainly as a card payment.
+    const [modules, periods] = await Promise.all([
+      withTenant(c.shopId, async () => activeModules(c.shopId)),
+      withTenant(c.shopId, (db) => subscriptionPeriods(db, c.shopId)),
+    ]);
     const [org] = await query('SELECT state FROM organizations WHERE shop_id = $1', [c.shopId]);
     return {
       planId: shop.plan_id,
@@ -483,10 +491,29 @@ billingRouter.get(
         /** A plan can only be bought by the month once a monthly price has been set for it. */
         monthly: p.id !== 'trial' && Number(p.price_per_month ?? 0) > 0,
       })),
+      /** Every add-on switched on right now, with the level and the day it runs to. */
+      modules,
+      /** Which plan ran over which dates, newest first. */
+      periods,
       payments: payments.map((p) => ({
         id: p.id, amount: Number(p.amount), tax: Number(p.tax_amount ?? 0), years: p.years, planId: p.plan_id,
         method: p.method, status: p.status, paidAt: p.paid_at, createdAt: p.created_at, invoiceNo: p.invoice_no ?? null,
         cycle: p.cycle === 'monthly' ? 'monthly' : 'yearly', periodStart: p.period_start ?? null, periodEnd: p.period_end ?? null,
+        /*
+         * What the money was actually for. Add-on purchases live in this same table, and until these three
+         * fields were sent the screen looked their plan_id up in the plan list and labelled a thumb-attendance
+         * purchase as though it were a Premium renewal.
+         */
+        kind: (p.kind ?? 'license') === 'addon' ? 'addon' : 'plan',
+        featureKey: p.feature_key ?? null,
+        featureName: p.feature_key ? (featureByKey(p.feature_key)?.name ?? p.feature_key) : null,
+        featureLevel: p.feature_level ?? null,
+        /** Cashfree's own words, when a payment was refused. Never paraphrased. */
+        failureReason: p.failure_reason || null,
+        failureCode: p.failure_code || null,
+        failedAt: p.failed_at ?? null,
+        /** The gateway's reference, so a shop can quote it to their bank or to us. */
+        reference: p.reference || null,
       })),
     };
   }),

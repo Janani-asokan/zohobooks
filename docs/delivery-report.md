@@ -1338,3 +1338,73 @@ that could duplicate a number); and the prompt appearing only for someone who ca
 The rollover has been exercised by moving a test shop's recorded year backwards, not by waiting for the 1st of
 April. The behaviour on the real date follows from the same comparison, but it has not been observed on a
 real calendar turn.
+
+## 26. Subscription: transactions, history, modules and stopping
+
+**Asked for:** "Transaction History (Failed and Successful) / Subscription History / Current active
+Subscription Modules / Etc / Cancel Subscription."
+
+All four are now on one screen, **Settings → Billing**. Two of them needed real work behind them before the
+screen could be honest.
+
+### Failed transactions were never recorded
+
+A subscription payment went from `created` to `paid` and **nothing ever marked one failed**. A refused card or
+a UPI request the bank turned down left the row sitting at `created` for ever — indistinguishable from a
+checkout somebody simply closed. A "Failed" tab built on the old data would have been permanently empty while
+shops really were having payments refused.
+
+The Cashfree webhook now handles failure events as well as successes, and records the gateway's own words and
+code against the payment. Three rules it follows:
+
+- The bank's reason is kept **verbatim**. Paraphrasing a decline is how people retry the thing that cannot work.
+- A failure only ever applies to a payment still waiting. A late failure notice for an order that really was
+  paid cannot undo an extended licence — there is a test for exactly this.
+- A refusal and an abandoned checkout are shown as **different things**: "Failed", with the reason, versus "Not
+  completed — the payment page was opened and never came back. Nothing was charged."
+
+The transaction list also now says **what each payment bought**. Add-on purchases live in the same table, and
+until this change the screen looked their `plan_id` up in the plan list — so buying fingerprint attendance was
+labelled as though it were a Premium renewal.
+
+### Subscription history did not exist for the plan
+
+Add-ons have kept a full history since they existed. The plan kept none: nothing recorded that a shop was on
+Standard until March and Premium after it. A `subscription_periods` table now records each stretch — plan,
+dates, cycle, what was paid, and how the stretch came about (paid online, recorded by the provider, granted by
+support, free trial). It is written at every point a licence is extended, not reconstructed from payments
+afterwards, so a renewal taken over the phone is as visible to the shop as a card payment.
+
+It was seeded from existing data, so the history does not start empty for a shop that has been paying for
+years. It is also self-healing: a shop whose licence was extended by a route the table never saw gets the
+stretch its licence proves, marked as taken from the licence rather than from a payment.
+
+### Modules active now
+
+Every add-on switched on, with its level, what it runs to, and whether it renews — built from the same rows
+the entitlement check uses, so what this lists and what the app actually permits cannot drift apart. A
+complimentary or trial module is marked as such and says "You are not being charged for this one", because a
+shop reading "active" and then being asked to pay would rightly be confused.
+
+### Cancelling
+
+Deliberately still labelled **"Stop renewing"**, for the plan and for each paid add-on, with the consequence
+written next to the button: nothing is switched off today, the subscription runs to the day it was paid to,
+and nothing is deleted. We hold no standing authority to take money, so there is no mandate to cancel. A
+button saying "Cancel subscription" would imply access ends now, which is not what happens and not what most
+shops want on the day they press it.
+
+### Tested
+
+`server/test/cashfree.test.ts` gained five tests: a refusal is recorded with the bank's reason and code; the
+shop's own screen shows failed and successful separately; a late failure never un-pays a settled order; a
+failure with no reason attached still reads as a failure rather than an abandoned checkout; and a settled
+payment writes exactly one subscription period, once. `src/components/billing/transactions.test.ts` covers the
+bucketing, including that an unknown status is treated as unfinished rather than successful — being wrong in
+the cautious direction, never claiming money arrived.
+
+### Not verified
+
+No real refused payment has been put through the live gateway. The failure path is driven by Cashfree's
+`PAYMENT_FAILED_WEBHOOK` and the statuses they document; it is exercised by signed test deliveries, not by a
+genuinely declined card.

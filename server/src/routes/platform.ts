@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { recordSubscriptionPeriod } from '../services/subscriptionHistory';
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { randomToken, requireSuper, sha256, todayISO } from '../auth';
@@ -107,9 +108,14 @@ platformRouter.post(
     const shop = await provisionShop(req, { ...b, licenseStart: todayISO(), mustChangePassword: true, features: b.features ?? 'trial', businessType: b.businessType || undefined });
     const plan = (await query('SELECT * FROM plans WHERE id = $1', [b.planId]))[0];
     if (Number(plan.price_per_year) > 0) {
-      await query("INSERT INTO subscription_payments (shop_id, plan_id, years, amount, method, reference, status, paid_at) VALUES ($1,$2,$3,$4,'manual',$5,'paid',now())", [
+      const first = await query("INSERT INTO subscription_payments (shop_id, plan_id, years, amount, method, reference, status, paid_at) VALUES ($1,$2,$3,$4,'manual',$5,'paid',now()) RETURNING id", [
         shop.id, b.planId, b.years, Number(plan.price_per_year) * b.years, b.paymentReference,
       ]);
+      await tx((db) => recordSubscriptionPeriod(db, shop.id, {
+        planId: b.planId, startsOn: todayISO(), endsOn: String(shop.license_end).slice(0, 10), cycle: 'yearly',
+        source: 'recorded', amount: Number(plan.price_per_year) * b.years, paymentId: first[0]?.id ?? null,
+        note: 'The first period, recorded when the workspace was set up.',
+      }));
     }
     await sendMail({
       kind: 'workspace_ready', shopId: shop.id,
@@ -143,6 +149,8 @@ platformRouter.patch(
 export async function extendLicense(db: any, shopId: string, planId: string, years: number) {
   const plan = await one(db, 'SELECT * FROM plans WHERE id = $1', [planId]);
   if (!plan || plan.id === 'trial') throw badRequest('Choose a paid plan');
+  // Read where the new stretch begins before the expiry moves, so the history can record it exactly.
+  const prev = await one(db, "SELECT to_char(GREATEST(license_end, current_date), 'YYYY-MM-DD') AS from_day FROM shops WHERE id = $1", [shopId]);
   const s = await one(
     db,
     `UPDATE shops SET plan_id = $2, billing_cycle = 'yearly', license_end = GREATEST(license_end, current_date) + ($3::int * 365), last_expiry_reminder = NULL
@@ -150,7 +158,7 @@ export async function extendLicense(db: any, shopId: string, planId: string, yea
     [shopId, planId, years],
   );
   if (!s) throw notFound('Shop');
-  return { shop: s, amount: Number(plan.price_per_year) * years };
+  return { shop: s, amount: Number(plan.price_per_year) * years, startsOn: String(prev?.from_day ?? '') };
 }
 
 platformRouter.post(
@@ -158,10 +166,16 @@ platformRouter.post(
   h(async (req, res) => {
     const b = parse(z.object({ planId: z.string(), years: z.number().int().min(1).max(5), reference: z.string().max(100).default('') }), req.body);
     await tx(async (db) => {
-      const { shop, amount } = await extendLicense(db, req.params.id, b.planId, b.years);
-      await db.query("INSERT INTO subscription_payments (shop_id, plan_id, years, amount, method, reference, status, paid_at) VALUES ($1,$2,$3,$4,'manual',$5,'paid',now())", [
-        shop.id, b.planId, b.years, amount, b.reference,
-      ]);
+      const { shop, amount, startsOn } = await extendLicense(db, req.params.id, b.planId, b.years);
+      const paid = await one(db, `INSERT INTO subscription_payments (shop_id, plan_id, years, amount, method, reference, status, paid_at)
+        VALUES ($1,$2,$3,$4,'manual',$5,'paid',now()) RETURNING id`, [shop.id, b.planId, b.years, amount, b.reference]);
+      // The shop's own Billing screen shows this stretch alongside the ones it paid for online, marked as
+      // recorded by the provider, so a renewal taken over the phone is not invisible to the shop.
+      await recordSubscriptionPeriod(db, shop.id, {
+        planId: b.planId, startsOn, endsOn: String(shop.license_end).slice(0, 10), cycle: 'yearly',
+        source: 'recorded', amount, paymentId: paid?.id ?? null,
+        note: b.reference ? `Recorded by the provider · ${b.reference}` : 'Recorded by the provider',
+      });
       await audit(db, req, null, 'renew_license', 'shop', shop.id, { plan: b.planId, years: b.years, amount, licenseEnd: shop.license_end });
     });
     const [row] = await query(`${SHOPS_SQL} WHERE s.id = $1`, [req.params.id]);

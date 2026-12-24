@@ -11,6 +11,7 @@
 import type { Db } from '../db';
 import { one } from '../db';
 import { applyPaidPeriod } from './subscriptionCycle';
+import { recordSubscriptionPeriod } from './subscriptionHistory';
 import { activateFeature } from './features';
 import { assignInvoiceNo } from './licenseInvoice';
 import { featureByKey } from '../../../shared/features';
@@ -20,6 +21,8 @@ export interface PendingPayment {
   kind?: string | null; feature_key?: string | null; feature_level?: string | null;
   /** How the licence was bought. A monthly row carries the calendar month it paid for. */
   cycle?: string | null; period_start?: string | null; period_end?: string | null;
+  /** What was charged, for the subscription history row this settlement writes. */
+  amount?: number | string | null; tax_amount?: number | string | null;
 }
 
 /**
@@ -65,7 +68,13 @@ export async function settlePaidOrder(db: Db, sp: PendingPayment, reference: str
     // The period was worked out and charged for when the order was made, so settling uses that same period
     // rather than recomputing it from today: a payment that lands a day late still buys what it paid for.
     const periodEnd = sp.period_end ? String(sp.period_end).slice(0, 10) : null;
-    await applyPaidPeriod(db, sp.shop_id, sp.plan_id, { cycle: sp.cycle === 'monthly' ? 'monthly' : 'yearly', periodEnd, years: sp.years });
+    const period = await applyPaidPeriod(db, sp.shop_id, sp.plan_id, { cycle: sp.cycle === 'monthly' ? 'monthly' : 'yearly', periodEnd, years: sp.years });
+    // Written here rather than worked out from the payments list later, so the history says what really happened.
+    await recordSubscriptionPeriod(db, sp.shop_id, {
+      planId: sp.plan_id, startsOn: period.startsOn, endsOn: period.endsOn,
+      cycle: sp.cycle === 'monthly' ? 'monthly' : 'yearly', source: 'paid',
+      amount: Number(sp.amount ?? 0), taxAmount: Number(sp.tax_amount ?? 0), paymentId: sp.id,
+    });
   }
 
   await db.query("UPDATE subscription_payments SET status = 'paid', reference = $2, paid_at = now() WHERE id = $1", [sp.id, reference]);

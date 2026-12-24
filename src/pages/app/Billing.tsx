@@ -4,8 +4,8 @@ import '@/styles/sales.css';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CreditCard, ShieldCheck, Loader2, AlertTriangle, CheckCircle2, Phone, Download, Puzzle } from 'lucide-react';
-import { api, ApiError, download } from '@/api/client';
+import { CreditCard, ShieldCheck, Loader2, AlertTriangle, CheckCircle2, Phone, Puzzle } from 'lucide-react';
+import { api, ApiError } from '@/api/client';
 import { useMut } from '@/api/hooks';
 import { useAuth, useShopUser } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -17,6 +17,7 @@ import { LicenseIncludes, licenseOf } from '@/components/LicenseWelcome';
 import '@/styles/license.css';
 import { licenseTax } from '../../../shared/licenseTax';
 import { payWith } from '@/lib/cashfree';
+import { ActiveModules, CancellationNote, SubscriptionHistory, TransactionHistory, type Module, type Period, type Txn } from '@/components/billing/SubscriptionSections';
 
 type Cycle = 'yearly' | 'monthly';
 interface Compare { perMonth: number; perYear: number; annualEffectiveMonthly: number; monthlyTwelve: number; annualSaving: number; monthlyUpliftPct: number }
@@ -28,7 +29,11 @@ interface BillingInfo {
   billingCycle: Cycle;
   billingPolicy: { firstPeriod: 'prorated' | 'full'; graceDays: number };
   plans: Array<{ id: string; name: string; pricePerYear: number; pricePerMonth: number; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null; buyable: boolean; monthly: boolean; compare: Compare }>;
-  payments: Array<{ id: string; amount: number; tax: number; years: number; planId: string; method: string; status: string; paidAt: string | null; createdAt: string; invoiceNo: string | null; cycle: Cycle; periodStart: string | null; periodEnd: string | null }>;
+  payments: Txn[];
+  /** Every add-on switched on right now. */
+  modules: Module[];
+  /** Which plan ran over which dates, newest first. */
+  periods: Period[];
 }
 /** What the server says the next payment covers and costs. The screen never works this out for itself. */
 interface CycleQuote {
@@ -43,6 +48,8 @@ export default function Billing() {
   const toast = useToast();
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['billing'], queryFn: () => api.get<BillingInfo>('/billing'), enabled: me.can('admin') });
+  /** A plan id turned into the name the shop knows it by; falls back to the id for a plan we no longer sell. */
+  const planName = (planId: string) => data?.plans.find((x) => x.id === planId)?.name ?? planId;
   // A shop that picked a plan on the public pricing page arrives with it in the address bar, so the picker opens
   // on that plan instead of making them find it again.
   const [params] = useSearchParams();
@@ -247,16 +254,9 @@ export default function Billing() {
               )}
             </div>
           </div>
-          <div className="card table-wrap">
-            <div className="card-header"><h3>Payment history</h3></div>
-            <table className="table">
-              <thead><tr><th>Date</th><th>Plan</th><th>Method</th><th>Status</th><th className="num">Amount</th><th>Tax invoice</th></tr></thead>
-              <tbody>
-                {(data?.payments ?? []).map((p) => <tr key={p.id}><td>{fmtDate(p.paidAt ?? p.createdAt)}</td><td>{data?.plans.find((x) => x.id === p.planId)?.name ?? p.planId} · {p.cycle === 'monthly' ? (p.periodStart && p.periodEnd ? `${fmtDate(p.periodStart)} – ${fmtDate(p.periodEnd)}` : 'monthly') : `${p.years}y`}</td><td>{p.method === 'manual' ? 'Recorded by provider' : 'Online'}</td><td><Badge tone={p.status === 'paid' ? 'green' : 'amber'}>{p.status}</Badge></td><td className="num strong">{money(p.amount + p.tax)}{p.tax > 0 && <div className="muted small" style={{ fontWeight: 400 }}>incl. GST {money(p.tax)}</div>}</td><td>{p.invoiceNo ? <button className="link-btn row" style={{ gap: 6 }} onClick={() => download(`/billing/invoice/${p.id}`, `Tax-invoice-${p.invoiceNo!.replace(/\//g, '-')}.pdf`)}><Download size={14} /> {p.invoiceNo}</button> : <span className="muted small">—</span>}</td></tr>)}
-                {data?.payments.length === 0 && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 20 }}>No payments yet.</td></tr>}
-              </tbody>
-            </table>
-          </div>
+          <ActiveModules modules={data?.modules ?? []} />
+          <SubscriptionHistory periods={data?.periods ?? []} planName={planName} />
+          <TransactionHistory txns={data?.payments ?? []} planName={planName} />
         </div>
       </div>
     </div>
@@ -290,6 +290,7 @@ function RenewalSwitch({ info }: { info: BillingInfo }) {
         onClick={() => set.mutate(!on)}>
         {on ? 'Stop renewing' : 'Keep renewing'}
       </button>
+      <CancellationNote licenseEnd={info.licenseEnd} renews={on} />
     </div>
   );
 }

@@ -114,3 +114,13 @@
 .feature-renewal b { color: var(--text); }
 .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--brand-700); text-decoration: underline; cursor: pointer; }
 .linkish:disabled { opacity: .6; cursor: default; }
+
+/* The add-ons a shop has switched on, listed on the Billing screen beside the plan they belong to. */
+.mod-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.mod-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4);
+  padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius-sm); flex-wrap: wrap; }
+.mod-row > div { min-width: 0; flex: 1 1 260px; }
+.mod-row b { display: block; font-size: 14px; margin-bottom: 2px; }
+.mod-row small { display: block; margin-top: 4px; line-height: 1.5; }
+/* The cancellation wording sits under the switch, so it is read before the button is pressed, not after. */
+.lic-renewal > p { flex-basis: 100%; margin: var(--sp-2) 0 0; }

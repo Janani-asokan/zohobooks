@@ -184,3 +184,39 @@ export async function syncDefaultPrices() {
     [f.key, l.key, f.defaultMonthly[l.key] ?? 0, 'default', f.defaultCredits?.[l.key] ?? null]);
   }
 }
+
+/**
+ * The add-ons a shop has switched on right now: "Current active Subscription Modules".
+ *
+ * Built from the same rows the entitlement check uses, so what this lists and what the app actually lets the
+ * shop do cannot drift apart. A complimentary or trial module is listed alongside a paid one and says which it
+ * is, because a shop seeing "Thumb attendance — active" and then being asked to pay for it would rightly be
+ * confused.
+ */
+export async function activeModules(shopId: string) {
+  const history = await shopFeatureHistory(shopId);
+  return history
+    .filter((h) => h.status === 'active' && h.live)
+    .map((h) => {
+      const f = FEATURES.find((x) => x.key === h.feature);
+      const level = f?.levels.find((l) => l.key === h.level);
+      return {
+        key: h.feature,
+        name: f?.name ?? h.feature,
+        group: f?.group ?? '',
+        summary: f?.summary ?? '',
+        level: h.level,
+        levelName: level?.name ?? h.level,
+        /** 'paid', or the reason it is on without payment ('trial', 'complimentary', ...). */
+        source: h.source,
+        startsOn: h.startsOn,
+        /** null for an add-on with no end date, which is how a complimentary one is usually granted. */
+        endsOn: h.endsOn,
+        cycle: h.cycle,
+        monthlyPrice: h.monthlyPrice,
+        renews: h.renews,
+        /** Only a paid module is the shop's to stop; a complimentary one is ours to end. */
+        canStopRenewal: h.source === 'paid',
+      };
+    });
+}
