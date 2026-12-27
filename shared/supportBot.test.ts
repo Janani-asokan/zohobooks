@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestHowTo, itemWords, understand } from './supportBot';
+import { bestHowTo, HOWTO, itemWords, understand } from './supportBot';
 
 describe('help bot understanding', () => {
   it('finds stock questions and the item words', () => {
@@ -31,5 +31,45 @@ describe('help bot understanding', () => {
     expect(understand('hello')).toEqual({ kind: 'greeting' });
     expect(understand('asdf qwer')).toEqual({ kind: 'unknown' });
     expect(bestHowTo('xyz')).toBeNull();
+  });
+
+  /*
+   * The newer help entries, asked the way a shop owner actually asks. An answer nobody can reach is not help,
+   * and these cover the two things support hears about most -- the scanner not working, and hours looking wrong.
+   */
+  it('answers the questions the attendance scanner creates', () => {
+    expect(understand('my mantra mfs100 scanner is not found')).toEqual({ kind: 'howto', id: 'rd-scanner' });
+    expect(understand('how do I install the driver for the fingerprint scanner')).toEqual({ kind: 'howto', id: 'rd-scanner' });
+    expect(understand('how to register fingerprint for new staff')).toEqual({ kind: 'howto', id: 'thumb-register' });
+    expect(understand('kiosk key lost')).toEqual({ kind: 'howto', id: 'kiosk' });
+    expect(understand('how do I set up the shop tablet')).toEqual({ kind: 'howto', id: 'kiosk' });
+  });
+
+  it('answers the consent question, because the law makes the shop answer for it', () => {
+    expect(understand('what is dpdp consent for fingerprint')).toEqual({ kind: 'howto', id: 'thumb-consent' });
+    expect(understand('staff wants to withdraw consent')).toEqual({ kind: 'howto', id: 'thumb-consent' });
+  });
+
+  it('explains hours before an owner concludes the software is cheating them', () => {
+    expect(understand('payable hours wrong after lunch break')).toEqual({ kind: 'howto', id: 'multi-punch' });
+    expect(understand('can staff do multiple check in a day')).toEqual({ kind: 'howto', id: 'multi-punch' });
+    expect(understand('how does split shift work')).toEqual({ kind: 'howto', id: 'multi-punch' });
+  });
+
+  it('answers the yearly and the money questions', () => {
+    expect(understand('how to start new financial year')).toEqual({ kind: 'howto', id: 'financial-year' });
+    expect(understand('will previous year data be deleted')).toEqual({ kind: 'howto', id: 'financial-year' });
+    expect(understand('my payment failed why')).toEqual({ kind: 'howto', id: 'billing-history' });
+    expect(understand('how do I cancel subscription')).toEqual({ kind: 'howto', id: 'billing-history' });
+    expect(understand('import customers from tally')).toEqual({ kind: 'howto', id: 'tally-import' });
+  });
+
+  it('keeps every answer reachable and every link pointing somewhere', () => {
+    // An entry no question reaches is dead weight, and a typo in a link is a dead end in the chat.
+    for (const h of HOWTO) {
+      expect(h.keywords.length, `${h.id} has no keywords`).toBeGreaterThan(0);
+      expect(bestHowTo(h.keywords[0]!)?.id, `nothing matches ${h.id}'s own first keyword`).toBeTruthy();
+      if (h.link) expect(h.link.to, `${h.id} link`).toMatch(/^\/app\//);
+    }
   });
 });

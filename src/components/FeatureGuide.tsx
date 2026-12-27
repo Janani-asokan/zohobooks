@@ -122,19 +122,21 @@ export const FEATURE_GUIDES: FeatureGuideDef[] = [
   },
   {
     id: 'attendance', title: 'Staff attendance', icon: Fingerprint, page: /^\/app\/attendance\/?$/,
-    intro: 'Who came in, when, and for how long: with a thumb scanner, the phone, or by hand.',
+    intro: 'Who came in, when, and for how long — from a finger on the shop’s reader.',
     steps: [
-      { title: 'Set the shift', text: 'Add your shift timings and weekly off days, so late arrivals and working hours are worked out for you.' },
-      { title: 'Punch in and out', text: 'Staff punch with the thumb scanner kiosk on the shop PC, or from their phone.' },
+      { title: 'Set up the reader', text: 'One small file and the scanner’s driver, once per computer. The Thumb scanner screen ticks each step off by itself and can show you pictures.' },
+      { title: 'Ask, then register', text: 'Record each person’s agreement — the law makes you responsible for their fingerprints — then register the finger. Nothing is stored until they have agreed.' },
+      { title: 'Set the shift', text: 'Add your shift timings, break and weekly off days, so late arrivals and working hours are worked out for you.' },
+      { title: 'They just touch the reader', text: 'No signing in and no buttons: the scan says who it is. As many times a day as they need — the first touch is in, the next is out.' },
       { title: 'Leave and holidays', text: 'Staff ask for leave in the app and you approve it. Add your shop’s holidays once a year.' },
       { title: 'Attendance summary', text: 'Each person’s first in, last out, hours and status for the week or month, ready to export for salaries.' },
     ],
     workflow: [
-      { label: 'Define shifts', text: 'Timings and weekly offs.', to: '/app/attendance?tab=shifts' },
+      { label: 'Thumb scanner', text: 'Set the reader up, record agreements, register fingers.', to: '/app/attendance?tab=thumb' },
+      { label: 'Define shifts', text: 'Timings, break and weekly offs.', to: '/app/attendance?tab=shifts' },
       { label: 'Holidays', text: 'Your shop’s holiday list.', to: '/app/attendance?tab=holidays' },
       { label: 'Leave requests', text: 'Approve or reject leave.', to: '/app/attendance?tab=leave' },
       { label: 'Attendance summary', text: 'Payable days and hours for salaries.', to: '/app/attendance?tab=summary' },
-      { label: 'Thumb scanner', text: 'Set up the attendance kiosk.', to: '/app/attendance?tab=thumb' },
     ],
   },
   {

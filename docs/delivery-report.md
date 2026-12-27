@@ -1520,3 +1520,50 @@ This changes payable-hour figures for any shop that both sets a break and has st
 Their totals will go **up**, because they were wrong before, and a shop reconciling against an earlier export
 will see a difference. That is the bug being removed, not a new one appearing. Past attendance marks are
 untouched; only the arithmetic over them has changed.
+
+## 29. The help that was missing for everything we just built
+
+Three features shipped in the last few days — financial years, subscription history, fingerprint consent —
+and the help knowledge base said nothing about any of them. Attendance had three entries out of twenty-seven,
+none of them about the part that actually generates support calls: getting the scanner working.
+
+Worse, the one scanner entry was **wrong**. It still told shops to "install its RD Service from the maker"
+and said the scan proves "the person is the one already signed in" — both true a while ago, both untrue since
+the zero-setup work. A customer following it would install the wrong thing and then expect to sign in before
+punching. Stale help is worse than no help, because it is followed.
+
+### What was added
+
+Eight entries, each reaching the screen it talks about:
+
+| Question a shop actually asks | Answers |
+|---|---|
+| "mantra mfs100 scanner not found" | the three things the computer needs, and the step-by-step pictures |
+| "how to register fingerprint for new staff" | agreement first, then the finger, and why a poor reading is worth retaking |
+| "staff wants to withdraw consent" | what the law needs, and that withdrawing deletes the fingerprint |
+| "kiosk key lost" | make a new kiosk rather than hunt for a key shown once |
+| "payable hours wrong after lunch break" | sittings, and the break only coming off if not already taken |
+| "how to start new financial year" | numbers restart, nothing is moved or deleted |
+| "my payment failed why" | the bank's reason, and what "not completed" means |
+| "import customers from tally" | the export path in Tally and where to upload it |
+
+The attendance feature guide was rewritten alongside them: it described punching "from their phone", which
+this shop software no longer does, and said nothing about consent or registering a finger.
+
+### Tested
+
+Five tests in `shared/supportBot.test.ts` ask the questions in their natural wording and assert the right
+entry comes back, plus a guard that walks **every** entry in the knowledge base and fails if one cannot be
+reached by its own first keyword or has a link that is not an app route. An answer nobody can reach is not
+help.
+
+Verified through the running server, not only the matcher: all nine questions were put to
+`/api/shop/support/chat` and each returned the right answer **with** its link, and all five link destinations
+were opened and loaded.
+
+### Honest note
+
+The knowledge base is a keyword matcher, not a model. It answers what it has been given words for, and a
+question phrased unusually still falls through to "talk to a person" — which is the right ending, not a
+failure. These eight entries cover the questions this work created; they do not make the knowledge base
+complete.
