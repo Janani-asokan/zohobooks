@@ -12,6 +12,8 @@ export interface DaySummary {
   breakTakenMin: number;
   /** How many separate sittings made up the day. Two or more means they punched out and came back. */
   sittings: number;
+  /** When each sitting began, in order. A shift with two windows needs these to tell who was late for which. */
+  sittingStarts: string[];
 }
 export interface PersonSummary { daysPresent: number; minutes: number; days: Record<string, DaySummary>; outsideMarks: number; noBiometricMarks: number; manualMarks: number }
 
@@ -43,7 +45,7 @@ export function attendanceSummary(marks: Mark[], _from: string, _to: string, now
   const out: Record<string, PersonSummary> = {};
   const sorted = [...marks].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
   const open = new Map<string, number>(); // userId|day → check-in time
-  const day = (p: PersonSummary, iso: string) => (p.days[iso] ??= { status: 'present', firstIn: null, lastOut: null, minutes: 0, open: false, breakTakenMin: 0, sittings: 0 });
+  const day = (p: PersonSummary, iso: string) => (p.days[iso] ??= { status: 'present', firstIn: null, lastOut: null, minutes: 0, open: false, breakTakenMin: 0, sittings: 0, sittingStarts: [] });
   // The last check-out seen for a person on a day, so the gap before their next check-in can be measured.
   const lastOutAt = new Map<string, number>();
   for (const m of sorted) {
@@ -59,6 +61,7 @@ export function attendanceSummary(marks: Mark[], _from: string, _to: string, now
       if (!open.has(k)) {
         open.set(k, t);
         d.sittings++;
+        d.sittingStarts.push(m.at);
         /*
          * Coming back after a check-out: the time in between is a break they took, whether that is twenty
          * minutes for tea or three hours between the morning and evening sittings of a split shift.

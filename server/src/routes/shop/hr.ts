@@ -26,6 +26,7 @@ const dayStr = (d: unknown) => (typeof d === 'string' ? d.slice(0, 10) : istDate
 const shiftOut = (s: any): Shift & { isDefault: boolean } => ({
   id: s.id, name: s.name, start: hhmm(s.start_time)!, end: hhmm(s.end_time)!, graceMin: s.grace_min, breakMin: s.break_min,
   weeklyOff: (s.weekly_off ?? []).map(Number), isDefault: s.is_default,
+  secondStart: hhmm(s.second_start), secondEnd: hhmm(s.second_end),
 });
 const shifts = async (db: Db, shopId: string) => (await many(db, 'SELECT * FROM attendance_shifts WHERE shop_id = $1 AND archived_at IS NULL ORDER BY is_default DESC, name', [shopId])).map(shiftOut);
 
@@ -47,22 +48,32 @@ const holidayMap = async (db: Db, shopId: string, from: string, to: string) =>
 
 /* ---------- Shifts ---------- */
 
+const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
 const shiftBody = z.object({
   name: z.string().trim().min(1, 'Give the shift a name').max(60),
   start: z.string().regex(HHMM, 'Pick a start time'), end: z.string().regex(HHMM, 'Pick an end time'),
   graceMin: z.coerce.number().int().min(0).max(240).default(10), breakMin: z.coerce.number().int().min(0).max(480).default(0),
   weeklyOff: z.array(z.number().int().min(0).max(6)).max(6, 'At least one working day is needed').default([0]),
   isDefault: z.boolean().default(false),
-}).refine((b) => b.start !== b.end, { path: ['end'], message: 'The shift must end at a different time' });
+  // The optional afternoon-off shape: a shop that shuts after lunch and opens again in the evening.
+  secondStart: z.string().regex(HHMM, 'Pick a time').nullish(),
+  secondEnd: z.string().regex(HHMM, 'Pick a time').nullish(),
+}).refine((b) => b.start !== b.end, { path: ['end'], message: 'The shift must end at a different time' })
+  .refine((b) => !b.secondStart === !b.secondEnd, { path: ['secondEnd'], message: 'Give both the start and the end of the second sitting' })
+  .refine((b) => !b.secondStart || !b.secondEnd || b.secondStart !== b.secondEnd, { path: ['secondEnd'], message: 'The second sitting must end at a different time' })
+  // The evening has to come after the morning, or the two sittings are the same hours twice over.
+  .refine((b) => !b.secondStart || toMinutes(b.secondStart) >= toMinutes(b.end), { path: ['secondStart'], message: 'The second sitting has to start after the first one ends' });
 
 hrRouter.get('/attendance/shifts', T(async (db, _req, c) => shifts(db, c.shopId)));
 
 async function saveShift(db: Db, c: UserCtx, b: z.infer<typeof shiftBody>, id?: string) {
   if (b.isDefault) await db.query('UPDATE attendance_shifts SET is_default = false WHERE shop_id = $1 AND is_default AND ($2::uuid IS NULL OR id <> $2)', [c.shopId, id ?? null]);
-  const vals = [c.shopId, b.name, b.start, b.end, b.graceMin, b.breakMin, [...new Set(b.weeklyOff)].sort(), b.isDefault];
+  const vals = [c.shopId, b.name, b.start, b.end, b.graceMin, b.breakMin, [...new Set(b.weeklyOff)].sort(), b.isDefault,
+    b.secondStart ?? null, b.secondEnd ?? null];
   const row = id
-    ? await one(db, `UPDATE attendance_shifts SET name=$2, start_time=$3, end_time=$4, grace_min=$5, break_min=$6, weekly_off=$7, is_default=$8 WHERE shop_id=$1 AND id=$9 AND archived_at IS NULL RETURNING *`, [...vals, id])
-    : await one(db, `INSERT INTO attendance_shifts (shop_id, name, start_time, end_time, grace_min, break_min, weekly_off, is_default) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, vals);
+    ? await one(db, `UPDATE attendance_shifts SET name=$2, start_time=$3, end_time=$4, grace_min=$5, break_min=$6, weekly_off=$7, is_default=$8, second_start=$9, second_end=$10 WHERE shop_id=$1 AND id=$11 AND archived_at IS NULL RETURNING *`, [...vals, id])
+    : await one(db, `INSERT INTO attendance_shifts (shop_id, name, start_time, end_time, grace_min, break_min, weekly_off, is_default, second_start, second_end) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`, vals);
   if (!row) throw notFound('Shift');
   return shiftOut(row);
 }
@@ -358,7 +369,7 @@ async function summaryFor(db: Db, shopId: string, userIds: string[], from: strin
         .map((d) => ({ day: d, type: l.type_name, paid: l.paid, half: l.half_day })));
     const onDutyDays = new Set(marks.filter((m) => m.userId === p.id && m.outside).map((m) => m.day));
     const r = summarise({ days, today: now, shift, holidays, leaves: leaveDayList, att: att[p.id]?.days ?? {}, onDutyDays, regularizations: new Map(regs.filter((x) => x.user_id === p.id).map((x) => [x.day, x.status])) });
-    return { id: p.id, name: p.name, role: p.role, active: p.active, managerName: p.managerName, shift: shift && { id: shift.id, name: shift.name, start: shift.start, end: shift.end, weeklyOff: shift.weeklyOff }, ...r };
+    return { id: p.id, name: p.name, role: p.role, active: p.active, managerName: p.managerName, shift: shift && { id: shift.id, name: shift.name, start: shift.start, end: shift.end, weeklyOff: shift.weeklyOff, secondStart: shift.secondStart ?? null, secondEnd: shift.secondEnd ?? null }, ...r };
   });
 }
 
@@ -423,7 +434,7 @@ hrRouter.get('/attendance/reports', T(async (db, req, c) => {
       const endMin = sh ? minOfClock(sh.end) : null;
       return {
         id: p.id, name: p.name, role: p.role,
-        shift: p.shift && { id: p.shift.id, name: p.shift.name, start: p.shift.start, end: p.shift.end },
+        shift: p.shift && { id: p.shift.id, name: p.shift.name, start: p.shift.start, end: p.shift.end, secondStart: p.shift.secondStart ?? null, secondEnd: p.shift.secondEnd ?? null },
         totals: p.totals,
         rows: p.rows.map((r) => {
           // Left early: only meaningful once they have actually checked out, and only against a shift end.

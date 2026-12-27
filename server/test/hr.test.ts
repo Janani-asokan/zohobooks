@@ -23,7 +23,7 @@ describe('HR rules: each day against the shift, holidays and leave', () => {
   it('gives present, late, half day, absent, weekend, holiday and leave with the right totals', () => {
     const days = ['2026-03-01', '2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05', '2026-03-06', '2026-03-07', '2026-03-08'];
     // breakTakenMin 0: these days are worked straight through, so the shift's break is still owed in full.
-    const day = (firstIn: string, lastOut: string, d: string) => ({ status: 'present' as const, firstIn: at(d, firstIn), lastOut: at(d, lastOut), minutes: 0, open: false, breakTakenMin: 0, sittings: 1 });
+    const day = (firstIn: string, lastOut: string, d: string) => ({ status: 'present' as const, firstIn: at(d, firstIn), lastOut: at(d, lastOut), minutes: 0, open: false, breakTakenMin: 0, sittings: 1, sittingStarts: [at(d, firstIn)] });
     const att = {
       '2026-03-02': { ...day('09:35', '18:35', '2026-03-02'), minutes: 540 },  // on time (within grace)
       '2026-03-03': { ...day('10:15', '18:30', '2026-03-03'), minutes: 495 },  // late by 35 min
@@ -75,6 +75,36 @@ describe('HR API: shifts, holidays, leave, regularization, summary, team', () =>
     const bad = await owner.post('/api/shop/attendance/shifts').send({ name: '', start: '09:00', end: '09:00' });
     expect(bad.status).toBe(400);
     expect(Object.keys(bad.body.details ?? {})).toEqual(expect.arrayContaining(['name']));
+  });
+
+  it('saves a shift with a second sitting, and refuses a half-described one', async () => {
+    // The shop that shuts for the afternoon: 9-1, then 4-9.
+    const r = await owner.post('/api/shop/attendance/shifts')
+      .send({ name: 'Morning and evening', start: '09:00', end: '13:00', secondStart: '16:00', secondEnd: '21:00', graceMin: 10, breakMin: 0, weeklyOff: [0] });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ start: '09:00', end: '13:00', secondStart: '16:00', secondEnd: '21:00' });
+
+    // Half a sitting is not a thing.
+    const half = await owner.post('/api/shop/attendance/shifts').send({ name: 'Half', start: '09:00', end: '13:00', secondStart: '16:00' });
+    expect(half.status).toBe(400);
+    expect(Object.keys(half.body.details ?? {})).toEqual(expect.arrayContaining(['secondEnd']));
+
+    // The evening cannot begin before the morning has finished.
+    const backwards = await owner.post('/api/shop/attendance/shifts')
+      .send({ name: 'Backwards', start: '09:00', end: '18:00', secondStart: '16:00', secondEnd: '21:00' });
+    expect(backwards.status).toBe(400);
+    expect(Object.keys(backwards.body.details ?? {})).toEqual(expect.arrayContaining(['secondStart']));
+  });
+
+  it('clears the second sitting when a shop goes back to opening all day', async () => {
+    const made = await owner.post('/api/shop/attendance/shifts')
+      .send({ name: 'Was split', start: '09:00', end: '13:00', secondStart: '16:00', secondEnd: '21:00', weeklyOff: [0] });
+    expect(made.status).toBe(200);
+    const back = await owner.put(`/api/shop/attendance/shifts/${made.body.id}`)
+      .send({ name: 'Was split', start: '09:00', end: '18:00', secondStart: null, secondEnd: null, weeklyOff: [0] });
+    expect(back.status, JSON.stringify(back.body)).toBe(200);
+    expect(back.body.secondStart).toBeNull();
+    expect(back.body.secondEnd).toBeNull();
   });
 
   it('assigns a reporting manager and refuses a loop', async () => {

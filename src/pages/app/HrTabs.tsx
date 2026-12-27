@@ -23,8 +23,10 @@ const hm = (iso: string) => { const m = istMinuteOfDay(iso); return `${String(Ma
 const late = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m late` : `${m} min late`);
 const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 
-interface ShiftLite { id: string; name: string; start: string; end: string; weeklyOff: number[] }
-const shiftText = (s: ShiftLite | null) => (s ? `${s.name} · ${s.start}–${s.end}` : 'No shift set');
+interface ShiftLite { id: string; name: string; start: string; end: string; weeklyOff: number[]; secondStart?: string | null; secondEnd?: string | null }
+// A shop that shuts for the afternoon reads as a four-hour shift unless the evening is named too.
+const shiftText = (s: ShiftLite | null) =>
+  (s ? `${s.name} · ${s.start}–${s.end}${s.secondStart && s.secondEnd ? ` and ${s.secondStart}–${s.secondEnd}` : ''}` : 'No shift set');
 
 /** This week / last week / this month / last month, as India dates. */
 function periods() {
@@ -207,7 +209,15 @@ function PersonSummaryView({ from, to, label, userId, setUserId }: { from: strin
                 {p.rows.map((r) => (
                   <tr key={r.day} className={r.day === today ? 'hr-today' : r.status === 'weekend' || r.status === 'holiday' ? 'hr-off' : ''}>
                     <td className="strong">{niceDay(r.day)}{r.day === today && <span className="small muted"> · today</span>}</td>
-                    <td>{r.firstIn ? istTime(r.firstIn) : '—'}{r.lateByMin > 0 && <div className="small" style={{ color: 'var(--amber-700)' }}>{late(r.lateByMin)}</div>}</td>
+                    <td>{r.firstIn ? istTime(r.firstIn) : '—'}{r.lateByMin > 0 && (
+                      <div className="small" style={{ color: 'var(--amber-700)' }}>
+                        {/* On a split shift the lateness may be a late return, not a late arrival: say so. */}
+                        {r.lateFirstMin > 0 ? late(r.lateFirstMin) : null}
+                        {r.lateByMin > r.lateFirstMin && (
+                          <div>{late(r.lateByMin - r.lateFirstMin)} back after the shop reopened</div>
+                        )}
+                      </div>
+                    )}</td>
                     <td>{r.lastOut ? istTime(r.lastOut) : '—'}{r.open && r.day !== today && <div className="small" style={{ color: 'var(--amber-700)' }}>No check-out</div>}</td>
                     <td className="num">
                       {r.minutes ? hoursText(r.minutes) : '—'}
@@ -635,7 +645,8 @@ export function ShiftsSetup({ places }: { places: ReactNode }) {
               <thead><tr><th>Shift</th><th>Timing</th><th className="num">Grace</th><th className="num">Break</th><th>Weekly off</th><th className="num">Staff</th><th /></tr></thead>
               <tbody>{(shifts.data ?? []).map((s) => (
                 <tr key={s.id}>
-                  <td className="strong">{s.name}{s.isDefault && <> <Badge tone="teal" plain>Default</Badge></>}</td><td>{s.start} – {s.end}</td><td className="num">{s.graceMin} min</td><td className="num">{s.breakMin} min</td>
+                  <td className="strong">{s.name}{s.isDefault && <> <Badge tone="teal" plain>Default</Badge></>}</td>
+                  <td>{s.start} – {s.end}{s.secondStart && s.secondEnd && <div className="small muted">then {s.secondStart} – {s.secondEnd}</div>}</td><td className="num">{s.graceMin} min</td><td className="num">{s.breakMin} min</td>
                   <td>{s.weeklyOff.map((w) => WEEKDAYS[w]).join(', ') || 'None'}</td>
                   <td className="num">{active.filter((p) => p.shiftId === s.id || (!p.shiftId && s.isDefault)).length}</td>
                   <td className="hr-actions"><button className="icon-btn" aria-label={`Edit ${s.name}`} onClick={() => setEdit(s)}><Pencil size={15} /></button><button className="icon-btn" aria-label={`Remove ${s.name}`} onClick={() => window.confirm(`Remove the ${s.name} shift?`) && delShift.mutate(s.id)}><Trash2 size={15} /></button></td>
@@ -700,23 +711,52 @@ export function ShiftsSetup({ places }: { places: ReactNode }) {
 }
 
 function ShiftModal({ shift, onClose }: { shift: ShiftFull | null; onClose: () => void }) {
-  const [f, setF] = useState({ name: shift?.name ?? 'General shift', start: shift?.start ?? '09:30', end: shift?.end ?? '18:30', graceMin: shift?.graceMin ?? 10, breakMin: shift?.breakMin ?? 60, weeklyOff: shift?.weeklyOff ?? [0], isDefault: shift?.isDefault ?? false });
+  const [f, setF] = useState({
+    name: shift?.name ?? 'General shift', start: shift?.start ?? '09:30', end: shift?.end ?? '18:30',
+    graceMin: shift?.graceMin ?? 10, breakMin: shift?.breakMin ?? 60, weeklyOff: shift?.weeklyOff ?? [0],
+    isDefault: shift?.isDefault ?? false,
+    secondStart: shift?.secondStart ?? null as string | null, secondEnd: shift?.secondEnd ?? null as string | null,
+  });
+  // A shop that shuts for the afternoon. Off by default, because most shops run straight through.
+  const [split, setSplit] = useState(!!shift?.secondStart);
   const save = useMut((b: typeof f) => (shift ? api.put(`/shop/attendance/shifts/${shift.id}`, b) : api.post('/shop/attendance/shifts', b)), [['attendance']], { success: 'Shift saved' });
   const err = fieldErrors(save.error);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const hours = useMemo(() => {
-    const [a, b] = [f.start, f.end].map((t) => { const [h, m] = t.split(':').map(Number); return (h ?? 0) * 60 + (m ?? 0); }) as [number, number];
-    let len = b - a; if (len <= 0) len += 1440; return Math.max(0, len - f.breakMin);
-  }, [f.start, f.end, f.breakMin]);
+    const span = (from: string, to: string) => {
+      const [a, b] = [from, to].map((t) => { const [h, m] = t.split(':').map(Number); return (h ?? 0) * 60 + (m ?? 0); }) as [number, number];
+      let len = b - a; if (len <= 0) len += 1440; return len;
+    };
+    const total = span(f.start, f.end) + (split && f.secondStart && f.secondEnd ? span(f.secondStart, f.secondEnd) : 0);
+    return Math.max(0, total - f.breakMin);
+  }, [f.start, f.end, f.breakMin, f.secondStart, f.secondEnd, split]);
   return (
     <Modal open onClose={onClose} title={shift ? `Edit ${shift.name}` : 'New shift'} subtitle={`${hoursText(hours)} of work a day`}
-      footer={<><button className="btn btn-secondary" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={save.isPending} onClick={() => save.mutate(f, { onSuccess: onClose })}>Save shift</button></>}>
+      footer={<><button className="btn btn-secondary" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={save.isPending} onClick={() => save.mutate({ ...f, secondStart: split ? f.secondStart : null, secondEnd: split ? f.secondEnd : null }, { onSuccess: onClose })}>Save shift</button></>}>
       <div className="form-grid">
         <Field label="Shift name" required error={err.name} className="span-all"><input className="input" value={f.name} maxLength={60} onChange={(e) => set('name', e.target.value)} /></Field>
         <Field label="Starts" required error={err.start}><input className="input" type="time" value={f.start} onChange={(e) => set('start', e.target.value)} /></Field>
         <Field label="Ends" required error={err.end}><input className="input" type="time" value={f.end} onChange={(e) => set('end', e.target.value)} /></Field>
         <Field label="Grace for late arrival (minutes)" error={err.graceMin}><input className="input" type="number" min={0} max={240} value={f.graceMin} onChange={(e) => set('graceMin', Number(e.target.value))} /></Field>
         <Field label="Break (minutes)" hint="Only taken off if they did not punch out for it" error={err.breakMin}><input className="input" type="number" min={0} max={480} value={f.breakMin} onChange={(e) => set('breakMin', Number(e.target.value))} /></Field>
+        <label className="row span-all hr-check">
+          <input type="checkbox" className="checkbox" checked={split}
+            onChange={(e) => {
+              setSplit(e.target.checked);
+              // Turning this on for the first time: the gap between the sittings is the real break, so the
+              // hour this form suggests for a straight-through shift would be an hour taken off twice over.
+              if (e.target.checked && !f.secondStart) setF((x) => ({ ...x, secondStart: '16:00', secondEnd: '21:00', breakMin: 0 }));
+            }} />
+          The shop shuts in the middle of the day and opens again
+        </label>
+        {split && <>
+          <Field label="Second sitting starts" required error={err.secondStart}><input className="input" type="time" value={f.secondStart ?? ''} onChange={(e) => set('secondStart', e.target.value)} /></Field>
+          <Field label="Second sitting ends" required error={err.secondEnd}><input className="input" type="time" value={f.secondEnd ?? ''} onChange={(e) => set('secondEnd', e.target.value)} /></Field>
+          <p className="small muted span-all" style={{ margin: 0 }}>
+            The hours in between are the shop being shut, not a break — nothing is deducted for them. Coming back
+            late after it reopens is counted as late, the same as arriving late in the morning.
+          </p>
+        </>}
         <Field label="Weekly off" className="span-all" error={err.weeklyOff}>
           <div className="hr-weekdays">{WEEKDAYS.map((w, i) => (
             <button key={w} type="button" className={f.weeklyOff.includes(i) ? 'on' : ''} aria-pressed={f.weeklyOff.includes(i)} onClick={() => set('weeklyOff', f.weeklyOff.includes(i) ? f.weeklyOff.filter((x) => x !== i) : [...f.weeklyOff, i])}>{w}</button>

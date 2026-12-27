@@ -5,7 +5,21 @@
  */
 import type { DaySummary } from './attendance';
 
-export interface Shift { id: string; name: string; start: string; end: string; graceMin: number; breakMin: number; weeklyOff: number[] }
+export interface Shift {
+  id: string; name: string; start: string; end: string; graceMin: number; breakMin: number; weeklyOff: number[];
+  /**
+   * An optional second sitting, for a shop that shuts for the afternoon and opens again in the evening.
+   * Both are set or neither is. The hours between the two are the shop being shut, not a break.
+   */
+  secondStart?: string | null; secondEnd?: string | null;
+}
+
+/** The sittings a shift is made of: one for most shops, two for the ones that shut in the middle of the day. */
+export function shiftWindows(s: Pick<Shift, 'start' | 'end' | 'secondStart' | 'secondEnd'>): Array<{ start: string; end: string }> {
+  const w = [{ start: s.start, end: s.end }];
+  if (s.secondStart && s.secondEnd) w.push({ start: s.secondStart, end: s.secondEnd });
+  return w;
+}
 export interface LeaveDay { day: string; type: string; paid: boolean; half: boolean }
 export type DayStatus = 'present' | 'late' | 'half' | 'absent' | 'weekend' | 'holiday' | 'leave' | 'today' | 'upcoming';
 
@@ -13,6 +27,11 @@ export interface DayRow {
   day: string; weekday: number; status: DayStatus;
   firstIn: string | null; lastOut: string | null; minutes: number; payableMinutes: number; payable: number;
   lateByMin: number; open: boolean; onDuty: boolean;
+  /**
+   * How much of lateByMin came from the first sitting. On a split shift the rest was a late return after the
+   * shop reopened, and saying "50 min late" under a nine o'clock arrival would be a plain misreading.
+   */
+  lateFirstMin: number;
   /** Minutes they were punched out and back during the day, and how many sittings the day was made of. */
   breakTakenMin: number; sittings: number;
   holiday: string | null; leave: LeaveDay | null; regularization: string | null;
@@ -56,11 +75,48 @@ export function shiftPayableMinutes(
   return Math.min(Math.max(0, worked - stillOwed), shiftMinutes(shift));
 }
 
-/** Shift length in minutes, less the break (a shift that ends past midnight is fine). */
-export function shiftMinutes(s: Pick<Shift, 'start' | 'end' | 'breakMin'>): number {
-  let len = toMin(s.end) - toMin(s.start);
+/** How long one window runs, in minutes; one that ends past midnight is fine. */
+function windowMinutes(start: string, end: string): number {
+  let len = toMin(end) - toMin(start);
   if (len <= 0) len += 1440;
+  return len;
+}
+
+/** Shift length in minutes: every sitting added up, less the break (a shift that ends past midnight is fine). */
+export function shiftMinutes(s: Pick<Shift, 'start' | 'end' | 'breakMin' | 'secondStart' | 'secondEnd'>): number {
+  const len = shiftWindows(s).reduce((t, w) => t + windowMinutes(w.start, w.end), 0);
   return Math.max(0, len - s.breakMin);
+}
+
+/**
+ * How late somebody was, counting each sitting of the shift separately.
+ *
+ * With one sitting this is the old rule: how far past the start, less the grace. With two, a person can be on
+ * time in the morning and an hour late after the shop reopens, and only measuring the morning would never
+ * once mark them late -- which is the whole reason a shop asked to describe its afternoon properly.
+ *
+ * Each window is matched to the earliest sitting that began within it (allowing an early arrival up to two
+ * hours before it opens, which is not lateness). A window nobody turned up for adds nothing here: that is an
+ * absence for part of the day, not a late arrival, and it already shows in the hours.
+ */
+export function lateMinutes(
+  shift: Pick<Shift, 'start' | 'end' | 'graceMin' | 'secondStart' | 'secondEnd'>,
+  sittingStartsMinOfDay: number[],
+): number {
+  const EARLY = 120;
+  let late = 0;
+  for (const w of shiftWindows(shift)) {
+    const open = toMin(w.start);
+    const shut = open + windowMinutes(w.start, w.end);
+    const inWindow = sittingStartsMinOfDay
+      .map((m) => (m < open - EARLY && shut > 1440 ? m + 1440 : m))   // a sitting after midnight belongs to the window that runs into it
+      .filter((m) => m >= open - EARLY && m < shut)
+      .sort((a, b) => a - b);
+    const first = inWindow[0];
+    if (first === undefined) continue;
+    late += Math.max(0, first - open - shift.graceMin);
+  }
+  return late;
 }
 /** Minutes after midnight, India time, of an ISO timestamp. */
 export const istMinuteOfDay = (iso: string) => Math.floor(((new Date(iso).getTime() + 330 * 60_000) % 86_400_000) / 60_000);
@@ -99,9 +155,12 @@ export function summarise(i: SummaryInput): { rows: DayRow[]; totals: Totals } {
     const minutes = s?.minutes ?? 0;
     const worked = !!s;
     const payableMinutes = worked ? shiftPayableMinutes(minutes, s.breakTakenMin ?? 0, i.shift) : 0;
-    const lateByMin = worked && s.firstIn && i.shift ? Math.max(0, istMinuteOfDay(s.firstIn) - toMin(i.shift.start) - i.shift.graceMin) : 0;
+    // Every sitting is offered, so a shift with an afternoon break can mark a late return as well as a late start.
+    const startsMin = worked ? (s.sittingStarts?.length ? s.sittingStarts : s.firstIn ? [s.firstIn] : []).map(istMinuteOfDay) : [];
+    const lateByMin = worked && i.shift ? lateMinutes(i.shift, startsMin) : 0;
+    const lateFirstMin = worked && i.shift ? lateMinutes({ ...i.shift, secondStart: null, secondEnd: null }, startsMin) : 0;
     const onDuty = worked && !!i.onDutyDays?.has(day);
-    const row: DayRow = { day, weekday, status: 'absent', firstIn: s?.firstIn ?? null, lastOut: s?.lastOut ?? null, minutes, payableMinutes, payable: 0, lateByMin, open: !!s?.open, onDuty, holiday, leave, regularization: i.regularizations?.get(day) ?? null, breakTakenMin: s?.breakTakenMin ?? 0, sittings: s?.sittings ?? 0 };
+    const row: DayRow = { day, weekday, status: 'absent', firstIn: s?.firstIn ?? null, lastOut: s?.lastOut ?? null, minutes, payableMinutes, payable: 0, lateByMin, open: !!s?.open, onDuty, holiday, leave, regularization: i.regularizations?.get(day) ?? null, breakTakenMin: s?.breakTakenMin ?? 0, sittings: s?.sittings ?? 0, lateFirstMin };
     const past = day <= i.today;
 
     if (holiday) { row.status = 'holiday'; row.payable = 1; if (past) t.holidays++; }

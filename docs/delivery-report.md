@@ -1567,3 +1567,65 @@ The knowledge base is a keyword matcher, not a model. It answers what it has bee
 question phrased unusually still falls through to "talk to a person" — which is the right ending, not a
 failure. These eight entries cover the questions this work created; they do not make the knowledge base
 complete.
+
+## 30. A shift can now have two sittings
+
+**The other half of split shifts.** §28 fixed the arithmetic; this fixes the shape.
+
+### What was wrong
+
+A shop that shuts for the afternoon — open 9 to 1, shut, open again 4 to 9, which is how a great many Indian
+retail shops actually run — had no way to say so. The only way to describe it was a **9-to-9 shift with a
+three-hour break**.
+
+The hours came out right. The shape was a fiction, and it cost the shop something real: **lateness was
+measured against nine in the morning and nothing else.** Somebody who arrived on time, went home at one, and
+strolled back at five instead of four was never once marked late. For a shop whose whole reason for buying an
+attendance system is knowing who turns up when, that is the feature not working.
+
+### What now happens
+
+- A shift can carry an optional **second sitting**. One tick-box in Shift setup: *"The shop shuts in the
+  middle of the day and opens again."*
+- **Expected hours are both sittings added up.** 9–1 plus 4–9 is nine hours, and the shut hours are not
+  deducted, because the shop being closed is not the staff's break.
+- **Lateness is measured against each sitting.** On time in the morning and an hour late back is now fifty
+  minutes late (an hour, less the ten-minute grace). Late for both adds up.
+- **An early arrival is not lateness**, and a sitting nobody turned up for adds nothing — that is an absence
+  for part of the day, which the hours already show, not a late arrival.
+- Ticking the box **zeroes the suggested break**, because the gap between the sittings is the real break and
+  the hour this form suggests for a straight-through shift would otherwise come off twice.
+
+### Saying where the lateness came from
+
+A first draft of this put "50 min late" underneath a nine o'clock arrival, which is simply a misreading —
+they were on time. Each day now also carries how much of the lateness belonged to the first sitting, so the
+register says **"50 min late back after the shop reopened"** instead. A one-sitting shift reads exactly as it
+did before.
+
+### Shops already set up the old way
+
+Nothing moves under them. A 9-to-9 shift with a three-hour break still comes to nine payable hours and still
+reports no lateness for a 9-to-1-and-4-to-9 day — there is a test asserting exactly that, because a change
+that silently re-scored last month's attendance would be worse than the gap it closes. Describing the
+afternoon properly is an improvement a shop opts into.
+
+### Tested
+
+`shared/splitShift.test.ts`, 12 tests: both sittings counted as the day's length, a late return caught, both
+sittings' lateness summed, an early arrival not punished, a missed sitting staying silent, a one-sitting
+shift behaving exactly as before, the sitting starts being recorded at all, a full day end to end on time and
+then back late, the old three-hour-break description still giving the same answers, and the first-sitting
+breakdown. Plus two server tests: a second sitting saved and read back, a half-described one refused, an
+evening that starts before the morning ends refused, and switching a shop back to opening all day really
+clearing it.
+
+Verified in the browser as well: the tick-box, the two time fields, the subtitle moving from 13h to 9h as the
+sittings were set, the shift saved and listed as "09:00 – 13:00 / then 16:00 – 21:00", and a real punched day
+(9–1, back at 5, out at 9) reading 8h worked, 8h payable, **50 min late back after the shop reopened**.
+
+### Not done
+
+Lateness and hours are per day, so a shift whose second sitting runs past midnight is handled, but one whose
+*first* sitting does is not a shape this allows — the evening must start after the morning ends. No shop has
+asked for the other arrangement, and guessing at it would add a case nobody has tested against reality.
