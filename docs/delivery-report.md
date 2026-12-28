@@ -1841,3 +1841,42 @@ rather than twelve for every level in the catalogue.
 One of those tests guards something invisible: `/ai/field-summary` matches **both** the field rule and the AI
 rule, and the winner is whichever entry comes first in the array. The order of the catalogue is load-bearing,
 and reordering it would quietly move that path onto the AI add-on. The test fails if that order changes.
+
+## 35. The same state fault on our own invoice, and the year a bill belongs to
+
+Two more files with no tests of their own: `shared/licenseTax.ts`, the GST on what a shop pays **us**, and
+`shared/fy.ts`, which decides which financial year a document belongs to and what its number is.
+
+### The subscription invoice had the fault we had just fixed elsewhere
+
+`licenseTax` read the shop's state with `stateCode(shopState)`, which matches names exactly. A shop saved as
+`kerala` rather than `Kerala` produced no code at all, so the supply read as intra-state.
+
+The amount charged was right either way — 18% is 18% — but **the invoice was wrong**: a shop in another state
+whose state was stored in an odd form was shown CGST + SGST on a supply that was actually inter-state, which is
+not a tax invoice they can rely on, and not what our own return should say.
+
+It now goes through the `canonicalState` added in §33, so the subscription invoice and the shop's own bills
+agree about where the shop is. The organisation profile also stores the canonical form now, as the customer
+form does, so the two can't drift apart in the database.
+
+### What `fy.ts` got right
+
+Nothing was wrong here, and the tests say why each part is right rather than only that it is:
+
+- `daysUntil` flattens the time of day on **both** sides, so a licence expiring today reads 0 whether it is
+  looked at at nine in the morning or at midnight, and it copies the date it is handed instead of moving it.
+- `fyLabel` keeps the leading zero at the turn of a century: `2099-00`, not `2099-0`.
+- `fyRange` ends on 31 March whether or not it is a leap year.
+- **A shop can switch the yearly restart on or off without ever issuing two bills with the same number.** The
+  counter key changes with it (`invoice:all` against `invoice:2026-27`), and the year sits inside the number,
+  so the new 1 cannot collide with the old 1. That is the property worth protecting in document numbering, and
+  it now has a test naming it.
+
+`fyRange`'s end is midnight on 31 March, which would drop that day from a range filter — but it is only used to
+show the current year on the configuration screen, never to select rows, so it is correct as used. Noted here
+rather than changed, because changing it would be a fix to nothing.
+
+17 tests across the two files, including every tax part adding back up to the total for ten awkward amounts in
+three states — a split that loses a paisa makes an invoice that does not add up, which is the one thing a tax
+invoice may not do.

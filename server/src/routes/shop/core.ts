@@ -14,7 +14,7 @@ import { capacityOf, featureByKey } from '../../../../shared/features';
 import { badRequest, conflict, h, HttpError, notFound, parse } from '../../http';
 import { getOrg, planLimits, requireRow } from '../../services/common';
 import { cashfreeEnabled, createOrder, fetchOrder } from '../../integrations/cashfree';
-import { EMAIL_RE, GSTIN_RE, gstinMatchesState } from '../../../../shared/gst';
+import { canonicalState, EMAIL_RE, GSTIN_RE, gstinMatchesState } from '../../../../shared/gst';
 import { licenseTax, LICENSE_GST_RATE } from '../../../../shared/licenseTax';
 import { comparePrices } from '../../../../shared/billing';
 import { billingPolicy, quoteCycle } from '../../services/subscriptionCycle';
@@ -62,7 +62,8 @@ coreRouter.put(
           email: z.string().trim().max(120).default(''),
           phone: z.string().trim().max(30, VENDOR_PHONE_RULE).default(''),
           address: z.string().max(500).default(''),
-          state: z.string().trim().min(1),
+          // One form, so the tax on the shop's own bills and on its subscription invoice agree.
+          state: z.string().trim().min(1).transform(canonicalState),
           // ~300 KB cap on the data-URL logo
           logo: z.string().max(400_000).refine((v) => !v || v.startsWith('data:image/'), 'Logo must be an image').default(''),
           invoiceFooter: z.string().max(300).default(''),

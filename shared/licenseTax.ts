@@ -1,4 +1,4 @@
-import { stateCode } from './gst';
+import { canonicalState, stateCode } from './gst';
 
 /**
  * GST on the Corpus360 Lite subscription itself -- what the shop pays us, not what the shop charges its own
@@ -34,7 +34,9 @@ const paise = (n: number) => Math.round(n * 100) / 100;
 export function licenseTax(baseRupees: number, shopState: string): LicenseTax {
   const base = paise(baseRupees);
   const tax = paise(base * LICENSE_GST_RATE);
-  const code = shopState.length === 2 && /^\d\d$/.test(shopState) ? shopState : stateCode(shopState);
+  // Through canonicalState, so a shop whose state was saved as "kerala" is not told it paid IGST when it
+  // paid CGST + SGST. The amount is the same either way; the invoice it gets is not.
+  const code = shopState.length === 2 && /^\d\d$/.test(shopState) ? shopState : stateCode(canonicalState(shopState));
   const interState = !!code && code !== SELLER_STATE_CODE;
   const half = paise(tax / 2);
   return {
