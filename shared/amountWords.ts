@@ -24,7 +24,16 @@ export function amountInWords(amount: number): string {
     if (rest) parts.push(three(rest));
     return parts.join(' ');
   };
-  const rupees = Math.floor(amount);
-  const paise = Math.round((amount - rupees) * 100);
-  return `Rupees ${words(rupees)}${paise ? ` and ${two(paise)} Paise` : ''} Only`;
+  /*
+   * Round to paise first, then split.
+   *
+   * Splitting before rounding is what printed "undefined Paise" on an invoice: 99.999 gave 99 rupees and
+   * Math.round(99.9) = 100 paise, and a hundred is past the end of the tens table. A hundred paise is a rupee,
+   * so it belongs on the other side of the decimal point, not in a word that does not exist.
+   */
+  const sign = amount < 0 ? 'Minus ' : '';
+  const totalPaise = Math.round(Math.abs(amount) * 100);
+  const rupees = Math.floor(totalPaise / 100);
+  const paise = totalPaise % 100;
+  return `Rupees ${sign}${words(rupees)}${paise ? ` and ${two(paise)} Paise` : ''} Only`;
 }

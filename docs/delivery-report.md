@@ -1629,3 +1629,66 @@ sittings were set, the shift saved and listed as "09:00 – 13:00 / then 16:00 �
 Lateness and hours are per day, so a shift whose second sitting runs past midnight is handled, but one whose
 *first* sitting does is not a shape this allows — the evening must start after the morning ends. No shop has
 asked for the other arrangement, and guessing at it would add a case nobody has tested against reality.
+
+## 31. An audit of the arithmetic nobody had tested
+
+I went looking for the files that carry calculations and have no tests, on the view that an untested
+calculation is where a bug sits unnoticed. Three findings, two of them real.
+
+### "undefined Paise" on a tax invoice
+
+`amountInWords` puts the amount in words on every printed invoice and on our own subscription invoices. It
+split the rupees from the paise **before** rounding:
+
+```
+99.999  →  99 rupees, Math.round(99.9) = 100 paise
+```
+
+A hundred is past the end of the tens table, so the invoice read **"Rupees Ninety Nine and undefined Paise
+Only"**. On a legal document.
+
+A negative amount was worse: `Math.floor(-500 / 1e7)` is `-1`, not `0`, so the function called itself with
+`-1` for ever and the render died with a stack overflow.
+
+**Both are now fixed** — round to paise first, then split, so a hundred paise becomes a rupee; and word a
+negative as "Minus".
+
+**Honest about reachability:** I could not reach either from the two places that call it today. Shop invoice
+totals are `numeric(_, 2)` from the database and the subscription total is rounded before it is worded, so
+neither a `.999` nor a negative gets there now. These were traps, not live faults. They were worth closing
+because the function is deliberately shared, and the next caller — a credit note, a prorated line, a figure
+nobody rounded — would have printed "undefined" on a customer's invoice or crashed the page.
+
+### A repeated column heading silently lost data — this one is real
+
+`parseCsvRaw` keys each row by its heading. A spreadsheet with two columns both called "Amount":
+
+```
+Name,Amount,Amount        →  { Name: 'Ravi', Amount: '250' }
+Ravi,100,250                              the 100 is simply gone
+```
+
+The first column was overwritten and lost, and the import mapping screen offered "Amount" twice with both
+choices pointing at the same data. For the bulk import of items and invoices this is a quiet wrong-data
+import — the worst kind, because it looks like it worked. A repeat is now numbered, `Amount (2)`, so every
+column stays reachable and the person can see the file has two.
+
+### The chart of accounts was clean
+
+No repeated keys or codes, every subtype valid for its type, every banking category pointing at a real
+account. Nothing to fix — but it is a list, so nothing would have failed loudly if it went wrong: a repeated
+key shadows an account and a repeated code puts two names on one line of a trial balance. There are now
+guards.
+
+### Tested
+
+16 tests across `shared/amountWords.test.ts`, `shared/csv.test.ts` and `shared/accounting.test.ts`, including
+a loop that words two thousand awkward fractions and asserts none of them produces "undefined" or "NaN".
+
+### One thing I did not change, for you to decide
+
+Exported CSVs do not escape cells that begin with `=`, `+`, `-` or `@`. Opened in Excel, such a cell is
+treated as a formula — so a customer whose *name* is a formula could run something on the shop's computer.
+The usual fix is to prefix those cells with an apostrophe, and I have not done it because the Customers
+screen offers "CSV for re-import" and prefixing would corrupt that round trip. It needs a decision about
+which exports are for reading and which are for re-importing, and that is yours rather than mine to guess.

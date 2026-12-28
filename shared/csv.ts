@@ -14,7 +14,21 @@ export function parseCsvRaw(text: string): { headers: string[]; rows: Array<Reco
   const grid = splitCsv(text, sep);
   const [head, ...body] = grid;
   if (!head) return { headers: [], rows: [] };
-  const headers = head.map((h, i) => h.trim() || `Column ${i + 1}`);
+  /*
+   * Headers have to be distinct, because the rows are keyed by them.
+   *
+   * A spreadsheet with two columns both called "Amount" used to lose one of them without a word: the second
+   * overwrote the first in the row object, the mapping screen offered the same name twice, and whichever the
+   * person picked they got the same data. Numbering a repeat keeps every column reachable and tells them
+   * plainly that the file has two.
+   */
+  const seen = new Map<string, number>();
+  const headers = head.map((h, i) => {
+    const base = h.trim() || `Column ${i + 1}`;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return n === 1 ? base : `${base} (${n})`;
+  });
   return { headers, rows: body.map((r) => Object.fromEntries(headers.map((h, i) => [h, (r[i] ?? '').trim()]))) };
 }
 
