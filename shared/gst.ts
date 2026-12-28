@@ -18,7 +18,30 @@ export const EMAIL_RE = /^[A-Za-z0-9%+_-]+(?:\.[A-Za-z0-9%+_-]+)*@(?:[A-Za-z0-9]
 /** A GSTIN's first two digits must match the state it's registered in. */
 export const gstinMatchesState = (gstin: string, state: string) => !gstin || gstin.slice(0, 2) === stateCode(state);
 
-export const isInterState = (supplierState: string, placeOfSupply: string) => !!supplierState && !!placeOfSupply && supplierState !== placeOfSupply;
+/**
+ * The same state written the same way, whatever form it arrived in.
+ *
+ * A state reaches us as a name from a dropdown, as the two digits at the front of a GSTIN, and as whatever a
+ * person typed into a spreadsheet column. Compared as plain strings, "Tamil Nadu", "tamil nadu" and "33" are
+ * three different states -- and the one place that comparison is used decides between CGST + SGST and IGST.
+ * A customer saved with any of the other two forms was charged IGST on a sale down the road.
+ *
+ * Anything we cannot place is returned trimmed rather than emptied, so a genuinely foreign or unknown place
+ * of supply still reads as different from the shop's own state instead of silently reading as the same.
+ */
+export function canonicalState(s: string): string {
+  const t = (s ?? '').trim();
+  if (!t) return '';
+  if (/^\d{2}$/.test(t)) return stateFromCode(t) || t;
+  return INDIAN_STATES.find((x) => x.toLowerCase() === t.toLowerCase()) ?? t;
+}
+
+/** Whether a sale crosses a state line, and so is taxed as IGST rather than CGST + SGST. */
+export const isInterState = (supplierState: string, placeOfSupply: string) => {
+  const a = canonicalState(supplierState);
+  const b = canonicalState(placeOfSupply);
+  return !!a && !!b && a.toLowerCase() !== b.toLowerCase();
+};
 
 /** B2C invoices above this value to another state are reported individually (GSTR-1 B2CL). */
 export const B2CL_THRESHOLD = 100000;

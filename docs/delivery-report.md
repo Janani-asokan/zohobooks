@@ -1741,3 +1741,55 @@ a permission that does not exist, the matrix covering everything exactly once, a
 collecting, sales staff not seeing cost, a viewer holding nothing that writes, Collector offered only to a
 lending shop, and the password rule matching the hint shown beside it. Plus a server test putting each
 implication through the real endpoint.
+
+## 33. IGST on a local sale, because of how somebody typed a state
+
+GST is what this product is for, and `shared/gst.ts` had no tests. The audit turned up one real fault.
+
+### The fault
+
+`isInterState(supplierState, placeOfSupply)` is a single boolean, and it decides between **CGST + SGST** and
+**IGST** on every bill a shop issues. It compared the two as plain strings.
+
+A state reaches the system in three forms: a name from a dropdown, the two digits at the front of a GSTIN,
+and whatever somebody typed into a spreadsheet column. As plain strings, `Tamil Nadu`, `tamil nadu` and `33`
+are three different states.
+
+The customer form accepted **any** string for state — `z.string().trim().max(60)`, no check against the real
+list. So a customer saved through the API, or imported by a path that did not normalise, could sit in the
+database as `33` or `tamil nadu`. Every invoice to that customer was then computed as a sale across a state
+line and **charged IGST on a local sale**. The customer cannot claim it the way they expected, the shop's
+GSTR-1 is wrong, and nothing anywhere says so.
+
+### Fixed at both ends
+
+- **`canonicalState`** puts a state into one form: a two-digit code becomes its state, a name is matched
+  without regard to case or surrounding space. `isInterState` compares the canonical forms, so the bills of
+  customers **already stored** with an odd value come out right from now on without touching their data.
+- **The customer form stores the canonical form**, so new and edited customers are saved one way.
+- Anything we cannot place — a genuinely foreign place of supply — is kept as written rather than emptied.
+  Emptying it would read as "same state" and charge the wrong tax in the other direction.
+
+### What was already right
+
+- The GSTIN check digit is the real GSTN mod-36 algorithm: it reproduces the check digit of the example
+  GSTIN published in GSTN's own documentation, which is the only way to tell a correct implementation from a
+  plausible one.
+- The state table holds every current code exactly once, and neither of the two retired codes — 25 (the old
+  Daman and Diu) and 28 (the old Andhra Pradesh).
+- A GSTIN is read for its state, its PAN, who holds it, and whether a character was mistyped, and every
+  branch says something useful rather than failing silently.
+
+### Tested
+
+13 tests in `shared/gst.test.ts`: every name round-tripping through its code, the retired codes staying out,
+the three written forms of one state not charging IGST, genuinely different states still differing in every
+form, an unrecognised place staying different, the published check digit, a proprietor read as an individual,
+a pasted GSTIN in lower case with spaces, and the HSN nudges.
+
+### Not changed
+
+The customer form still *accepts* a state it cannot place, rather than rejecting it. Rejecting would be
+stricter, but it would also start refusing saves for shops whose customer records already hold something
+unusual, and that is a decision with a support cost attached — worth making deliberately rather than as part
+of a bug fix.

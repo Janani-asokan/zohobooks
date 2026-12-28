@@ -18,7 +18,7 @@ import {
 import { buildEInvoice, buildEwayBill } from '../../integrations/gstn';
 import { computeTotals } from '../../../../shared/calc';
 import { formatInvoiceNumber, fyLabel, invoiceCounterKey } from '../../../../shared/fy';
-import { EMAIL_RE, GSTIN_RE, gstinMatchesState, isInterState } from '../../../../shared/gst';
+import { canonicalState, EMAIL_RE, GSTIN_RE, gstinMatchesState, isInterState } from '../../../../shared/gst';
 import { parseCsv, toCsv } from '../../../../shared/csv';
 import { afterCommit, T } from './ctx';
 import { notifyPaymentOnWhatsapp } from '../../services/msg91Whatsapp';
@@ -38,7 +38,8 @@ const customerBody = z
     email: z.string().trim().default(''),
     // Optional; when given, a real 10-digit mobile, saved as "+91 98765 43210" (shared/phone.ts).
     phone: z.string().trim().max(30, MOBILE_RULE).default('').refine(isValidMobileOrEmpty, MOBILE_RULE).transform((v) => normalizeMobile(v) ?? ''),
-    state: z.string().trim().max(60).default(''),
+    // Stored in one form, so the tax on their bills does not depend on how somebody typed their state.
+    state: z.string().trim().max(60).default('').transform(canonicalState),
     address: z.string().max(500).default(''),
     tier: z.enum(['SP1', 'SP2', 'SP3']).default('SP1'),
     /** 0 = no limit. Omit to keep the saved limit. */
