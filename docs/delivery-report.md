@@ -1931,3 +1931,38 @@ claims to support, in a function whose output is a quantity someone pays for.
   before trusting the weight in it, and already had tests. Left alone.
 
 20 tests across the two files.
+
+## 37. The spreadsheet export, read back the way a spreadsheet reads it
+
+`shared/xlsx.ts` writes the .xlsx a shop downloads. A spreadsheet export is either opened by the accountant or
+it is not — there is no half-working — and it had no tests.
+
+### It was right, and this says how that was established
+
+Rather than trust that what was written is what was meant, the bytes were read back: the ZIP walked entry by
+entry, every part's checksum recomputed and compared, the end-of-directory record checked to point at where the
+directory really starts. Then the same files were opened with **openpyxl**, an independent spreadsheet reader,
+and the values came back exactly as they went in — numbers still numbers, `Sugar & spice <1kg>` intact.
+
+Worth recording from that: **a cell beginning `=SUM(...)` is written as text, not as a formula.** The same text
+in a CSV is run by Excel as a formula, which is the open question from §31 about escaping CSV exports — the
+.xlsx path does not have that problem, so a shop that exports to Excel rather than CSV is already safe.
+
+### One latent trap closed
+
+Excel allows a sheet name of 31 characters and no two sheets alike. Two long report names that agree in their
+first 31 — *"Monthly sales by item and branch report"* and *"...branch summary"* — both truncated to the same
+name, making a workbook Excel refuses to open. The ZIP would be perfectly valid; the fault is in what it says.
+
+Repeats are now numbered, the same thing already done for repeated spreadsheet headings in `shared/csv.ts`, and
+a name made only of characters Excel forbids no longer comes out blank.
+
+**Latent, not live:** `buildWorkbook` — the multi-sheet entry point — has no callers. Everything that exports
+today goes through `buildXlsx`, which writes a single sheet and cannot collide with itself.
+
+### Tested
+
+11 tests, including the checksum walk on every part, numbers staying numbers, control characters being dropped
+(one inside a cell makes a file that will not open, and a pasted customer name can carry them), columns named
+past Z as `AA` rather than `[`, a report that found nothing, the styles part being linked under an id of its
+own after the sheets, and no two sheets sharing a name.

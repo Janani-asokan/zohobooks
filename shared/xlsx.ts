@@ -38,7 +38,19 @@ export function buildXlsx(sheet: XlsxSheet): Uint8Array { return buildWorkbook([
 
 /** Several sheets in one workbook (tabs at the bottom, in this order). */
 export function buildWorkbook(sheets: XlsxSheet[]): Uint8Array {
-  const names = sheets.map((sh, i) => xml(sh.name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || `Sheet${i + 1}`));
+  /*
+   * Sheet names: Excel allows 31 characters and no two sheets alike, so two long report names that agree in
+   * their first 31 -- "Monthly sales by item and branch report" and "... branch summary" -- both truncated to
+   * the same thing and made a workbook Excel will not open. Numbering the repeats is the same thing done for
+   * repeated spreadsheet headings in shared/csv.ts.
+   */
+  const seen = new Map<string, number>();
+  const names = sheets.map((sh, i) => {
+    const cleaned = sh.name.replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 31).trim() || `Sheet${i + 1}`;
+    const count = (seen.get(cleaned.toLowerCase()) ?? 0) + 1;
+    seen.set(cleaned.toLowerCase(), count);
+    return xml(count === 1 ? cleaned : `${cleaned.slice(0, 31 - String(count).length - 1)} ${count}`);
+  });
   const n = sheets.length;
   return zip([
     ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
