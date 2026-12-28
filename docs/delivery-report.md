@@ -1880,3 +1880,54 @@ rather than changed, because changing it would be a fix to nothing.
 17 tests across the two files, including every tax part adding back up to the total for ten awkward amounts in
 three states — a split that loses a paisa makes an invoice that does not add up, which is the one thing a tax
 invoice may not do.
+
+## 36. Half a kilo billed as half a tonne
+
+This is the worst thing the audit has turned up, and unlike the last two it is **live**, on the billing line.
+
+### What happened
+
+`parseScale` reads a line from the shop's weighing scale, and `Pos.tsx:157` puts that reading straight into the
+quantity on the bill. Indian retail scales send several formats; one of the documented ones is a fixed-width
+field of **grams**, padded with zeros — `+001250` means 1.250 kg.
+
+The code told grams from kilograms **by size**: a whole number with no unit and an absolute value of 1000 or
+more was divided by a thousand. Anything below a thousand was left alone.
+
+So on such a scale:
+
+| Scale sends | Means | Was billed as |
+|---|---|---|
+| `+001250` | 1.250 kg | 1.25 kg ✓ |
+| `+000999` | 999 g | **999 kg** |
+| `+000500` | 500 g | **500 kg** |
+| `+000100` | 100 g | **100 kg** |
+
+Every weight **under a kilo** was billed as that many kilograms — a thousand times over. At a grocery counter,
+under a kilo is most of what gets weighed: a customer buying 250 g of cardamom would be charged for 250 kg.
+
+### The fix
+
+The tell is the **padding**, not the size. A scale sending a fixed-width field pads it with zeros; a number that
+has not been padded is a number as the scale meant it. So a zero-padded whole number is now read as grams
+whatever its size, and an unpadded one is left exactly as it was read — because a platform scale sending `500`
+really does mean 500 kg, and second-guessing that would trade one wrong reading for another.
+
+### How far it reached
+
+The code path is live and on the billing line. The fault needs a scale that streams **unitless zero-padded
+grams** — one of several formats the file supports — and whether any shop currently has such a scale connected
+is not something that can be checked from here. What can be said is that the parser was wrong for a format it
+claims to support, in a function whose output is a quantity someone pays for.
+
+### Also checked
+
+- **`shared/barcode.ts`**: the EAN-13 check digit is right — verified against barcodes published as examples of
+  the standard, not against the function's own output. UPC-A matches its EAN-13 form, `findByCode` prefers the
+  barcode an item carries now over one it merely used to, a shop's own codes stay in the `2` range reserved for
+  in-store use, a series grows wider rather than wrong when it runs past its padding, and GS1 numbers are
+  refused outright until the shop enters its own company prefix. Nothing wrong; 10 tests to keep it that way.
+- **`parseScaleLabel`** (embedded-weight labels, `shared/units.ts`) already validates the label's check digit
+  before trusting the weight in it, and already had tests. Left alone.
+
+20 tests across the two files.
