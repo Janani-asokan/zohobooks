@@ -6,7 +6,7 @@ import { perm } from '../../auth';
 import { audit } from '../../audit';
 import { many, one, query, tx } from '../../db';
 import { HttpError, badRequest, forbidden, parse } from '../../http';
-import { GRANTABLE, ROLE_PERMISSIONS, STAFF_ROLES, hirableRoles, rolePermissions, type StaffRole } from '../../../../shared/permissions';
+import { GRANTABLE, ROLE_PERMISSIONS, STAFF_ROLES, hirableRoles, rolePermissions, type Permission, type StaffRole } from '../../../../shared/permissions';
 import { shopHas } from '../../services/features';
 import { T } from './ctx';
 
@@ -45,9 +45,22 @@ adminRouter.put(
     const b = parse(z.object({ permissions: z.array(z.string()).max(50) }), req.body);
     if (b.permissions.includes('admin')) throw badRequest('Administration stays with the owner');
     const perms = GRANTABLE.filter((p) => b.permissions.includes(p));
-    if (perms.includes('purchases.write') && !perms.includes('purchases.read')) perms.push('purchases.read');
-    if (perms.includes('banking.write') && !perms.includes('banking.read')) perms.push('banking.read');
-    if (perms.includes('accounting.write') && !perms.includes('accounting.read')) perms.push('accounting.read');
+    /*
+     * Being allowed to change something is no use without being allowed to see it. The licence screens are
+     * the plainest case: the list and the licence itself are behind licenses.read, so a role given only
+     * licenses.write could renew nothing, because it could not find anything to renew.
+     *
+     * Lending is not in this list on purpose -- its borrower and loan lists decide for themselves what a
+     * collector may see, so lending.write does not depend on lending.read.
+     */
+    const implies: Array<[Permission, Permission]> = [
+      ['purchases.write', 'purchases.read'],
+      ['banking.write', 'banking.read'],
+      ['accounting.write', 'accounting.read'],
+      ['licenses.write', 'licenses.read'],
+      ['licenses.override', 'licenses.read'],
+    ];
+    for (const [needs, add] of implies) if (perms.includes(needs) && !perms.includes(add)) perms.push(add);
     const before = await query('SELECT permissions FROM role_permissions WHERE shop_id = $1 AND role = $2', [c.shopId, role]);
     await query(`INSERT INTO role_permissions (shop_id, role, permissions) VALUES ($1,$2,$3)
       ON CONFLICT (shop_id, role) DO UPDATE SET permissions = EXCLUDED.permissions, updated_at = now()`, [c.shopId, role, perms]);

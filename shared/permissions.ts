@@ -72,7 +72,16 @@ export function rolePermissions(role: UserRole, custom?: readonly string[] | nul
   return GRANTABLE.filter((p) => custom.includes(p));
 }
 
-export const can = (role: UserRole, p: Permission) => ROLE_PERMISSIONS[role]?.includes(p) ?? false;
+/*
+ * There is deliberately no `can(role, permission)` helper here.
+ *
+ * There was one, and it answered from ROLE_PERMISSIONS alone -- the defaults -- so for any shop that had
+ * customised a role it gave the wrong answer in both directions: still true for a permission the shop had
+ * taken away, false for one it had granted. Nothing called it, which is the only reason it never did harm.
+ *
+ * Ask the resolved list instead: `permissionsFor(shopId, role)` on the server, `me.can(...)` in the client.
+ * Both carry the shop's own settings.
+ */
 
 /** Password policy shared by server validation and the UI hint. */
 export const PASSWORD_RULE = 'At least 8 characters, including a letter and a number';

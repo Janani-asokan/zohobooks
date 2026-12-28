@@ -1692,3 +1692,52 @@ treated as a formula — so a customer whose *name* is a formula could run somet
 The usual fix is to prefix those cells with an apostrophe, and I have not done it because the Customers
 screen offers "CSV for re-import" and prefixing would corrupt that round trip. It needs a decision about
 which exports are for reading and which are for re-importing, and that is yours rather than mine to guess.
+
+## 32. Who can do what: an audit of the permission rules
+
+Permissions had no tests at all. A mistake there is not a wrong number on a screen — it is a salesman seeing
+the shop's margins, or an owner shut out of their own settings.
+
+### What held up
+
+Most of it was sound, and worth saying so plainly:
+
+- **Administration stays with the owner.** No staff role has it, it is filtered out of the grantable list,
+  and the endpoint that saves a role's permissions rejects it outright. Three separate defences.
+- **The owner cannot be locked out.** The endpoint only accepts staff role names, so there is no way to
+  save an empty permission list against Owner.
+- Every permission appears exactly once in the roles matrix, so none is unreachable on that screen.
+- A write permission already implied its read for purchases, banking and accounting.
+
+### A role that could not do its job
+
+The implied-read rule had not been extended to **warehouse licences**. The licence list and each licence are
+behind `licenses.read`, while adding, renewing, suspending, changing capacity and granting grace periods sit
+behind `licenses.write` and `licenses.override`.
+
+So a shop that granted a role only the doing permissions got **a role that could renew nothing, because it
+could not find anything to renew** — six endpoints it was allowed to call and no way to reach any of them.
+Both now imply read, the same way the other three do.
+
+**Lending is deliberately not in that list.** Its borrower and loan lists decide for themselves what a
+collector may see, so `lending.write` genuinely does not depend on `lending.read`. There is a test holding
+that distinction, so nobody tidies it away later.
+
+### A helper that could only give a wrong answer
+
+`shared/permissions.ts` exported `can(role, permission)`, which answered from the defaults alone. For any
+shop that had customised a role it was wrong in **both** directions: still true for a permission the shop
+had taken away, false for one it had granted. Nothing called it, which is the only reason it never did harm.
+
+It is gone, with a comment where it stood saying what to use instead — the resolved list, which carries the
+shop's own settings. Removing it is deliberate, not a tidy-up: leaving a plausible-looking helper that
+returns the wrong answer is how a real permission bug gets written later.
+
+### Tested
+
+Eight tests in `shared/permissions.test.ts` — admin unreachable by every route including a custom grant, the
+owner unaffected by an empty custom list, unknown strings dropped rather than carried about, no role holding
+a permission that does not exist, the matrix covering everything exactly once, a collector limited to
+collecting, sales staff not seeing cost, a viewer holding nothing that writes, Collector offered only to a
+lending shop, and the password rule matching the hint shown beside it. Plus a server test putting each
+implication through the real endpoint.

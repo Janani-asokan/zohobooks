@@ -92,6 +92,25 @@ describe('roles and permissions', () => {
     expect((await wh.put('/api/shop/roles/Sales Staff').send({ permissions: [] })).status).toBe(403);
   });
 
+  it('adds the seeing to the doing, so a role can actually do its job', async () => {
+    // Being allowed to change something is no use without being allowed to see it. Granting only the write
+    // half used to make a role that could renew nothing, because the licence list was behind the read half.
+    const put = (permissions: string[]) => owner.put('/api/shop/roles/Warehouse').send({ permissions });
+
+    expect((await put(['licenses.write'])).body.permissions).toContain('licenses.read');
+    expect((await put(['licenses.override'])).body.permissions).toContain('licenses.read');
+    expect((await put(['purchases.write'])).body.permissions).toContain('purchases.read');
+    expect((await put(['banking.write'])).body.permissions).toContain('banking.read');
+    expect((await put(['accounting.write'])).body.permissions).toContain('accounting.read');
+
+    // Lending is deliberately not in that list: its lists decide for themselves what a collector may see.
+    expect((await put(['lending.write'])).body.permissions).not.toContain('lending.read');
+
+    // And nothing is added to a role that only reads.
+    expect((await put(['licenses.read'])).body.permissions).toEqual(['licenses.read']);
+    expect((await owner.del('/api/shop/roles/Warehouse')).status).toBe(200);
+  });
+
   it('logs every change, including routes without their own audit entry', async () => {
     await owner.put('/api/shop/roles/Viewer').send({ permissions: ['reports.read'] });
     const log = (await owner.get('/api/shop/audit?entity=role')).body;
