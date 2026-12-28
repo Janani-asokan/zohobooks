@@ -231,9 +231,16 @@ export function hasFeature(ent: Entitlements, key: string, minLevel?: string) {
   const level = ent[key];
   if (!level) return false;
   if (!minLevel) return true;
-  const f = featureByKey(key);
-  const order = f?.levels.map((l) => l.key) ?? [];
-  return order.indexOf(level) >= order.indexOf(minLevel);
+  const order = featureByKey(key)?.levels.map((l) => l.key) ?? [];
+  const have = order.indexOf(level);
+  const need = order.indexOf(minLevel);
+  /*
+   * Both have to be levels this feature really has. Comparing the positions alone answered `true` when either
+   * was unknown -- two -1s compare equal, and an unknown level asked for sits below every real one -- so a
+   * gate written as hasFeature(ent, 'ai', 'Plus'), with the level misspelled or renamed, opened the paid level
+   * to every shop instead of none. A check nobody can read the answer of has to fail shut.
+   */
+  return have >= 0 && need >= 0 && have >= need;
 }
 
 /** The feature that an API path (relative to /api/shop) needs, if any. Core paths return undefined. */
@@ -258,8 +265,20 @@ export const AI_PRICES: Record<string, { input: number; output: number; cacheRea
   'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
 };
-/** A model not in the list is charged at the dearest known price, so usage is never under-counted. */
-const DEAREST = AI_PRICES['claude-fable-5-1']!;
+/**
+ * A model not in the list is charged at the dearest known price for each kind of token, so usage is never
+ * under-counted.
+ *
+ * This was one named model, and that model was not in fact the dearest on every kind: its cached reads cost a
+ * quarter of the dearest's, so an unlisted model doing cache-heavy work -- which is most of what an assistant
+ * does -- was billed at a quarter of what the dearest known model would have cost. Taking the highest of each
+ * column keeps the promise above true as models are added, without anyone having to notice.
+ */
+const DEAREST = (() => {
+  const all = Object.values(AI_PRICES);
+  const dearest = (k: keyof (typeof all)[number]) => Math.max(...all.map((p) => p[k]));
+  return { input: dearest('input'), output: dearest('output'), cacheRead: dearest('cacheRead'), cacheWrite: dearest('cacheWrite') };
+})();
 
 export interface TokenUsage { input: number; output: number; cacheRead: number; cacheWrite: number }
 export function aiCost(model: string, u: TokenUsage) {

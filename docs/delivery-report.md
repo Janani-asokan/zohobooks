@@ -1793,3 +1793,51 @@ The customer form still *accepts* a state it cannot place, rather than rejecting
 stricter, but it would also start refusing saves for shops whose customer records already hold something
 unusual, and that is a decision with a support cost attached — worth making deliberately rather than as part
 of a bug fix.
+
+## 34. Two safety nets in the feature catalogue that did not catch anything
+
+`shared/features.ts` decides what a paying shop can open and what its AI use costs. Its own header said *"the
+tests check that every entry is consistent"* — there were no tests. These are them, and writing them turned up
+two faults. **Both are latent, not live**, and the report says so rather than dressing them up.
+
+### A check that failed open
+
+`hasFeature(ent, key, minLevel)` compared the position of the shop's level against the position of the level
+asked for. `indexOf` answers **−1** for anything it cannot find, and two −1s compare equal — so:
+
+- `hasFeature(ent, 'ai', 'Plus')` — the level misspelled — answered **true** for a shop on the cheaper level.
+- `hasFeature(ent, 'ai', 'enterprise')` — a level that does not exist — answered **true** as well.
+
+A gate written with a renamed or mistyped level opened the paid level to **every** shop instead of none. It now
+requires both to be levels the feature really has, so an unreadable question fails shut.
+
+**Not live:** no caller anywhere passes a level today — the one entry point, `me.has(key, minLevel)`, is called
+without one everywhere. So no shop has been getting a paid level free. It is the next person writing
+`me.has('ai', 'Plus')` who would have found this, in production.
+
+### A fallback price that undercharged
+
+`aiCost` charges an unlisted model at what the comment calls "the dearest known price, so usage is never
+under-counted". It was one named model — and that model was **not** the dearest on every kind of token. Its
+cached reads cost a quarter of the dearest's.
+
+Cached reads are most of what an assistant does. For 100 million cache-read tokens an unlisted model was
+counted at **US$25** where the dearest known model would have cost **US$100** — a quarter of the true figure,
+in a function whose entire purpose is to not do that. The fallback now takes the highest of each column from
+the table itself, so the promise stays true as models are added and nobody has to remember.
+
+**Not live:** the configured model, `claude-opus-5-5`, is in the price table, so the fallback is not currently
+reached. It exists for the day a model is swapped and the table is not updated — which is exactly when nobody
+is watching.
+
+### What held up
+
+The catalogue itself was sound, and 17 tests now hold it that way: one entry per key, every level priced and
+nothing priced that is not a level, AI credits only on the AI feature, capacity add-ons unlocking no screens
+of their own, every path rule anchored so one feature cannot open another's, core billing kept off the add-on
+list whatever a shop has stored, a dated model id read as its family, and the yearly price being ten months
+rather than twelve for every level in the catalogue.
+
+One of those tests guards something invisible: `/ai/field-summary` matches **both** the field rule and the AI
+rule, and the winner is whichever entry comes first in the array. The order of the catalogue is load-bearing,
+and reordering it would quietly move that path onto the AI add-on. The test fails if that order changes.
