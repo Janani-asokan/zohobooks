@@ -2068,3 +2068,49 @@ leads are registered, monthly payouts above ₹500, and clawbacks on refunds. Th
 payout code anywhere in the server, and no partner route in the app. If the programme is run by hand that is
 fine, but the policy describes a partner portal to visitors, and no such portal exists. Left as it stands,
 for the people who approved the copy to decide.
+
+## 41. Who the server actually stops — an audit that found nothing, and two checks so it stays that way
+
+The checklist asks a tester to sign in as Sales Staff, type the address of Settings, Billing and Team, and
+confirm each is refused rather than merely missing from the menu. That is answerable from the code, so it was
+answered there first.
+
+**Permissions.** Of 250 write endpoints under `/api/shop`, 109 carry no `perm()` middleware. Nearly all are
+self-service — punching in, starting a field day, applying for leave, asking the assistant, opening a support
+chat — and the rest check inside the handler, which they must: a rule like "your own visit, or anyone's if
+you may see the team" cannot be expressed as middleware. Reading `canManage`, `isHr`, `mustHr` and
+`allowed(c, …)` into the sweep brought the unexplained ones down to twenty-three, every one of which turned
+out to be either self-service or a read the permission model deliberately leaves open. There is no
+`sales.read` or `items.read` key: invoices, customers and items are readable by any member of the shop by
+design, and only purchases, banking, accounting, reports, lending, licences and the audit log are gated. The
+e-way bill export, which has no guard, is consistent with that rather than a way round it.
+
+All 23 permissions an owner can grant are enforced somewhere — four of them (`field.view`,
+`attendance.manage`, `lending.collect`, `hr.manage`) only inside handlers, which is why a search for `perm(`
+alone makes them look dead. `server/test/permissionsEnforced.test.ts` now fails if a key is ever added to the
+catalogue with nothing on the server reading it: the owner would be ticking a box that does nothing while the
+screen disappears from the menu and the request behind it still succeeds.
+
+**Tenant isolation.** This is done at the database, not in application code: `withTenant` sets `app.shop_id`
+for the transaction and a policy on each table confines every statement to that shop. It is FORCE ROW LEVEL
+SECURITY, not merely ENABLE, which is the part that is easy to get wrong — a table's owner is exempt from its
+own policies otherwise, and the application connects as the role that owns them.
+
+Of 112 tables carrying a `shop_id`, 96 are fenced off that way. The sixteen that are not are all reached on
+paths where no shop is known yet: signing in, the payment gateway calling back, a public share link, a kiosk
+identifying itself by device token, and the platform console, which is meant to see every shop. Each query
+against them was read: they key on a user id, an order id or a device id, or are global on purpose, such as
+the checks that an email and a phone number are unique across every shop. One is loose rather than unsafe —
+sharing a report sweeps expired `shared_files` rows for every shop, not just the caller's — and it is left
+alone, because scoping it would leave those rows behind forever.
+
+`server/test/tenantIsolation.test.ts` asks the live schema the same question, and names those sixteen with a
+reason apiece. A table added later with a `shop_id` and no policy fails the test, and an entry on the list
+that is no longer true fails it too.
+
+Both files were run against a deliberately broken state — a permission nothing reads, a table taken off the
+list, a stale exception — and seen to fail before being relied on. Neither audit found a fault to fix.
+
+Worth saying plainly: the sweep that produced these numbers reads SQL out of string literals, and truncates
+each one at its first quoted value, so its raw output named sixty-eight queries as missing a `shop_id` when
+most of them have one just past the cut. Every name above was read in the source before being believed.
