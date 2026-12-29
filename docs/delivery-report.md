@@ -1966,3 +1966,51 @@ today goes through `buildXlsx`, which writes a single sheet and cannot collide w
 (one inside a cell makes a file that will not open, and a pasted customer name can carry them), columns named
 past Z as `AA` rather than `[`, a report that found nothing, the styles part being linked under an id of its
 own after the sheets, and no two sheets sharing a name.
+
+## 38. The books, voucher by voucher — and a correction to where the audit was looking
+
+### First, a correction
+
+Three files were on the list as "untested" because no file named `<name>.test.ts` sat beside them. That was the
+wrong way to look. `shared/templates.ts` is covered by **ten** tests in `server/test/templates.test.ts`,
+including the invariant its header promises — *"applying the same type again adds nothing and changes nothing"*
+— and `printSettings.ts` and `integrations.ts` are covered from `invoicePrint.test.ts`, `print.test.ts` and
+`outboundLogs.test.ts`. Nothing needed adding to any of them.
+
+A consistency probe over the eleven business templates did raise one flag — the General template's default unit,
+`pcs`, is not among its own units — but the existing test already allows exactly that (`t.units.length === 0 ||
+...`), because that template deliberately offers no trade-specific unit list. **A false positive, not a fault**,
+and recorded as one.
+
+### Where the real gap was
+
+`server/src/services/ledger.ts` is the double-entry engine: 321 lines turning every invoice, payment, credit
+note, purchase, expense, stock movement and journal into postings. It had one test touching it, asserting that
+the **trial balance ties in total**.
+
+A total is a weak instrument. It says the books are wrong without saying which voucher is wrong, and it says
+nothing at all about a kind of transaction the demo data happens not to contain.
+
+Six tests now check the book the way a reviewer would:
+
+- **Every voucher's debits equal its credits**, to the half-paisa, and the failure message names the voucher
+  and how far out it is.
+- **Every voucher has at least two lines, each one-sided.** A line carrying both a debit and a credit is a
+  posting built wrong, and it hides inside a voucher that still ties — no total would ever show it.
+- **Every posted account exists in the chart of accounts.** This is the check a total cannot make: a posting to
+  a key the chart does not have is dropped from the trial balance, so the money simply disappears from the
+  reports rather than showing up as an imbalance.
+- The book draws on at least five kinds of transaction, so the checks above cannot quietly stop testing
+  anything if the demo data thins out.
+- A manual journal — the one voucher a human types by hand, so the one most able to be wrong — is posted and
+  the whole book re-checked, with the accounts read from the shop's own chart rather than named in the test.
+- An unbalanced journal is **refused** rather than posted, and the trial balance is confirmed untouched after
+  the attempt.
+
+### The result
+
+**The engine is correct.** Every voucher across every source type in the demo book balances, every line is
+one-sided, and nothing is posted to an account that is not in the chart. No fix was needed and none was made.
+
+That is worth stating plainly: this section adds no change to the product. What it adds is that the next change
+to the ledger cannot quietly unbalance a shop's books without a test naming the voucher it broke.
