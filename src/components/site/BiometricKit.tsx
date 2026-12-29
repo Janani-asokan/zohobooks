@@ -28,7 +28,8 @@ const COSTS = [
   'The reader is a one-time purchase, from any Mantra dealer or online.',
   'No monthly charge per employee, and no charge per punch.',
   'Attendance is part of every plan, not a paid add-on.',
-  'Shifts, leave and field visits are optional add-ons from ₹49 a month.',
+  'Shifts, leave and holidays are included with it, at no extra charge.',
+  'Only field visits is a paid add-on, from ₹199 a month.',
 ];
 
 /*

@@ -2036,3 +2036,35 @@ matches every address it made the check vacuous — it is now excluded by shape 
 A nested `/app/hr/*` is kept, but translated as `(/.*)?`, because React Router matches the bare `/app/hr`
 against it too and treating that as dead would have been a false alarm. Each of the three checks was run
 against a deliberately broken link and seen to fail before being relied upon.
+
+## 40. A public page that quoted a quarter of the real price
+
+The biometric section told visitors: "Shifts, leave and field visits are optional add-ons from ₹49 a month."
+Every part of that was wrong. Attendance is a core feature, so shifts, leave and holidays come with every
+plan — the attendance screens contain no feature gate at all, and `hasFeature` returns true for `attendance`
+whatever a shop has bought. The one add-on the line did name, field visits, costs ₹199. The ₹49 it quoted is
+the price of recurring invoices, which has nothing to do with staff. A shopkeeper reading it could have
+decided to buy expecting a quarter of what we charge.
+
+The two lines now say that shifts, leave and holidays are included at no extra charge, and that only field
+visits is paid, from ₹199 a month.
+
+The pricing table itself was never at risk: `/public/pricing` builds it from the same catalogue the billing
+code charges from, so it cannot disagree with itself. The danger is only in prose written by hand, and
+`src/siteCopy.test.ts` now covers it: every "₹N a month" figure on the public pages must be a price something
+really costs, the "add-ons from ₹49" line on the landing page must equal the cheapest add-on we actually sell,
+the field-visits figure must equal the field price, and no core feature may be described as a paid add-on.
+Each was checked against a deliberately wrong figure, including the case that matters most — a price changed
+in the catalogue while the copy is left alone — and seen to fail.
+
+One limit, stated plainly: the checks compare the copy against `defaultMonthly` in the catalogue. A price
+overridden for a shop in the super admin console is not covered, because the copy is the same page for
+everyone while that price is not.
+
+### Not a code fault, but worth a decision
+
+`src/pages/policyDocs.ts` publishes a partner commission policy: referral codes, a partner portal where
+leads are registered, monthly payouts above ₹500, and clawbacks on refunds. There is no referral, partner or
+payout code anywhere in the server, and no partner route in the app. If the programme is run by hand that is
+fine, but the policy describes a partner portal to visitors, and no such portal exists. Left as it stands,
+for the people who approved the copy to decide.
