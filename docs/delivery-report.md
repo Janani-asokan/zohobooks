@@ -2014,3 +2014,25 @@ one-sided, and nothing is posted to an account that is not in the chart. No fix 
 
 That is worth stating plainly: this section adds no change to the product. What it adds is that the next change
 to the ledger cannot quietly unbalance a shop's books without a test naming the voucher it broke.
+
+## 39. A link on the public page that led to the sign-in form
+
+`src/components/site/BiometricKit.tsx` invited a visitor reading about the fingerprint kit to "Talk to us",
+and pointed at `/contact`. There is no `/contact` route. The address fell through to `<Route path="*">`,
+whose `RootRedirect` sends anyone not signed in to `/login` — so a prospective customer who asked to talk to
+us was shown a password box instead. The contact page exists and the footer already links to it, so the link
+now points at `/policies/contact-us`.
+
+Nothing in the build or the type checker had a word to say about this, and nothing would have: a `<Link>` to
+a path with no route is valid TypeScript and valid React. So `src/links.test.ts` now reads the route table
+out of `App.tsx` — following how the routes nest — and checks that every `<Link>`, `<NavLink>`, `<Navigate>`,
+anchor and `navigate()` call in `src/` resolves to one of them. It does the same for the `to:` paths the help
+chat and the licence reminders hand back from the server, where a typo is invisible until a shopkeeper clicks
+it and lands on the sign-in page. All 31 of those were already correct.
+
+Two things about the check are worth writing down, because both made it pass when it should have failed.
+The root catch-all is written as a nested `<Route path="*">`, so it reads as `/*`, and as a pattern that
+matches every address it made the check vacuous — it is now excluded by shape rather than by its exact text.
+A nested `/app/hr/*` is kept, but translated as `(/.*)?`, because React Router matches the bare `/app/hr`
+against it too and treating that as dead would have been a false alarm. Each of the three checks was run
+against a deliberately broken link and seen to fail before being relied upon.

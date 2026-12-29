@@ -189,7 +189,7 @@ export default function BiometricKit() {
             </ul>
             <p className="bk-note">
               Prices for the reader change and we do not sell it, so ask us and we will point you at a current
-              dealer. <Link to="/contact">Talk to us</Link> or <Link to="/signup">start free</Link> and set it up later —
+              dealer. <Link to="/policies/contact-us">Talk to us</Link> or <Link to="/signup">start free</Link> and set it up later —
               attendance works by hand until the reader arrives.
             </p>
           </div>
