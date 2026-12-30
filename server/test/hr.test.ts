@@ -146,8 +146,19 @@ describe('HR API: shifts, holidays, leave, regularization, summary, team', () =>
     const ok = await manager.post(`/api/shop/attendance/leave/${r.body.id}/decision`).send({ approve: true });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     expect(ok.body.status).toBe('approved');
-    const bal = (await sales.get('/api/shop/attendance/leave')).body.balances.find((b: { id: string }) => b.id === casual.id);
+    /*
+     * Leave is charged to the year it starts in, so the balance to look at is that year's -- not whatever year
+     * it happens to be today. Asking for the current year passed for most of the year and failed each New Year,
+     * when the days two days from now fall in the next one.
+     */
+    const leaveYear = from.slice(0, 4);
+    const bal = (await sales.get(`/api/shop/attendance/leave?year=${leaveYear}`)).body.balances.find((b: { id: string }) => b.id === casual.id);
     expect(bal.taken).toBe(r.body.days);
+    // Whatever the year in view, leave still to come is shown -- to the person and to the manager who approved it.
+    const seenByThem = (await sales.get('/api/shop/attendance/leave')).body;
+    expect(seenByThem.mine.map((x: { id: string }) => x.id), 'their own booking vanished from their leave screen').toContain(r.body.id);
+    const seenByManager = (await manager.get('/api/shop/attendance/leave')).body;
+    expect(seenByManager.team.map((x: { id: string }) => x.id), 'an approved booking vanished from the team list').toContain(r.body.id);
     const sum = (await sales.get(`/api/shop/attendance/summary?from=${from}&to=${to}`)).body;
     expect(sum.person.rows.filter((x: { status: string }) => x.status === 'leave').length).toBe(r.body.days);
   });

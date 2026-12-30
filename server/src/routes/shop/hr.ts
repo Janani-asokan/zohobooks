@@ -216,10 +216,22 @@ async function balances(db: Db, shopId: string, userId: string, year: string) {
 hrRouter.get('/attendance/leave', T(async (db, req, c) => {
   const scope = await scopeOf(db, c);
   const year = /^\d{4}$/.test(String(req.query.year)) ? String(req.query.year) : today().slice(0, 4);
-  const mine = (await many(db, `${REQ_SQL} WHERE r.shop_id = $1 AND r.user_id = $2 AND r.to_day >= $3 AND r.from_day <= $4 ORDER BY r.from_day DESC`, [c.shopId, c.id, `${year}-01-01`, `${year}-12-31`])).map(reqOut);
+  /*
+   * Leave is charged to the year it starts in, so a person asking in December for days in January is counted
+   * against next year's allowance -- which is right, and meant that the leave then showed on no screen at all.
+   * Their own list was the year they were looking at, and the manager's team list kept a request only while it
+   * was pending, so an approved January booking vanished from both. Anything still to come is now always shown
+   * alongside the year in view, however the years fall.
+   */
+  const upcoming = year >= today().slice(0, 4);
+  const mine = (await many(db, `${REQ_SQL} WHERE r.shop_id = $1 AND r.user_id = $2
+      AND ((r.to_day >= $3 AND r.from_day <= $4) OR ($5 AND r.to_day >= $6)) ORDER BY r.from_day DESC`,
+  [c.shopId, c.id, `${year}-01-01`, `${year}-12-31`, upcoming, today()])).map(reqOut);
   const team = scope === 'all' || scope.length
-    ? (await many(db, `${REQ_SQL} WHERE r.shop_id = $1 AND r.user_id <> $2 ${scope === 'all' ? '' : 'AND r.user_id = ANY($5)'} AND (r.status = 'pending' OR (r.to_day >= $3 AND r.from_day <= $4)) ORDER BY (r.status = 'pending') DESC, r.from_day DESC LIMIT 300`,
-      scope === 'all' ? [c.shopId, c.id, `${year}-01-01`, `${year}-12-31`] : [c.shopId, c.id, `${year}-01-01`, `${year}-12-31`, scope])).map(reqOut)
+    ? (await many(db, `${REQ_SQL} WHERE r.shop_id = $1 AND r.user_id <> $2 ${scope === 'all' ? '' : 'AND r.user_id = ANY($7)'}
+        AND (r.status = 'pending' OR (r.to_day >= $3 AND r.from_day <= $4) OR ($5 AND r.to_day >= $6))
+        ORDER BY (r.status = 'pending') DESC, r.from_day DESC LIMIT 300`,
+    scope === 'all' ? [c.shopId, c.id, `${year}-01-01`, `${year}-12-31`, upcoming, today()] : [c.shopId, c.id, `${year}-01-01`, `${year}-12-31`, upcoming, today(), scope])).map(reqOut)
     : [];
   return { year, canApprove: scope === 'all' || scope.length > 0, mine, team, balances: await balances(db, c.shopId, c.id, year), types: await leaveTypes(db, c.shopId) };
 }));

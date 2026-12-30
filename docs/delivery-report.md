@@ -2114,3 +2114,48 @@ list, a stale exception — and seen to fail before being relied on. Neither aud
 Worth saying plainly: the sweep that produced these numbers reads SQL out of string literals, and truncates
 each one at its first quoted value, so its raw output named sixty-eight queries as missing a `shop_id` when
 most of them have one just past the cut. Every name above was read in the source before being believed.
+
+## 42. Leave booked in December for January, which nobody could see
+
+The date rolled over to 30 December while this work was going on, and `server/test/hr.test.ts` started
+failing. It was worth following rather than patching, and it turned out to be two separate things.
+
+The test asked for leave two days out, then checked the balance for the current year. Leave is charged to the
+year it starts in, which is right, so for most of the year the two agreed and at the turn of each year they do
+not: days two days from now are next year's. The test was accidentally right rather than correct, and it now
+reads the balance for the year the leave starts in.
+
+Following it found something real. Booking leave in December for January put the request on no screen at all.
+A person's own list was filtered to the year in view, which defaults to this one, so their booking disappeared
+the moment they made it. The manager's team list kept it only while it was pending — once approved, it went
+too. A shop would have had somebody absent in January with nothing on either screen to say why, and late
+December is exactly when those days are booked.
+
+`GET /attendance/leave` now shows leave still to come alongside whatever year is in view, for the person and
+for the team. The balance is untouched: those days belong to next year's allowance and appear in next year's
+figures, which is what the allowance means. The regression test fails without the fix, with the message that
+a booking vanished from the screen.
+
+### Numbering under load
+
+Two tills must never be handed the same bill number. `nextSeq` is one
+`INSERT ... ON CONFLICT DO UPDATE ... RETURNING`, so a second till blocks on the row until the first commits —
+correct by construction, and every numbered document also carries a UNIQUE (shop_id, number) index behind
+that. Both paths that read a number without taking one (`peekSeq`) are previews, not saves.
+
+`server/test/numbering.test.ts` raises twelve bills at once and asks for twelve different consecutive numbers,
+and checks that a quote does not eat an invoice number — a shared counter would read as a gap in the invoice
+book, which is the thing an assessing officer asks about. Replacing `nextSeq` with a read-then-write made the
+twelve collide and the unique index refuse them, which is both halves of the defence shown working.
+
+### Paying twice
+
+Pressing Pay twice cannot charge twice. `/api/billing/cashfree/order` writes its own row before it ever calls
+the gateway, and `gateway_order_id` is unique, so two clicks inside the same millisecond end with one order
+and a refusal, not two. Clicks further apart make two orders, of which one is paid and the other stays an
+abandoned attempt — which is what it was. Verification is deliberately repeatable and the licence is extended
+only on Cashfree's word, never the browser's.
+
+Worth knowing for later: the Idempotency-Key the client sends covers only the eleven saves that work offline,
+and `/api/billing` is not behind that middleware at all. Payments are safe for the reasons above rather than
+because of it.
