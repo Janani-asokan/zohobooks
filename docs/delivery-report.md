@@ -2282,3 +2282,28 @@ the shop, then that it is your own face or that you manage people, and serves it
 cached. The one quibble is that bulk returns the number of IDs it was handed rather than the number of rows
 it changed, so it would say "500 updated" for 500 IDs of which three were yours -- the screen only ever sends
 the shop's own IDs, so it cannot mislead anyone today, and it is noted rather than changed.
+
+### Four more things checked, and one to decide after launch
+
+The invoice importer turned out to be the careful member of its family: it keeps the shop's own bill number,
+and a number already here is refused rather than quietly renumbered, which is tested. Re-importing a sales
+register therefore cannot double a shop's revenue or its GST return. A row with no number at all is still
+added every time, which the code says plainly is unavoidable -- with nothing to tell two bills apart, there
+is no safe way to match them.
+
+Stock survives an edit, which is where this kind of software usually goes wrong. Selling two of a cable took
+199 to 197; changing that line to five took it to 194, moving by the difference rather than by five again;
+cancelling the bill put all five back. Bank transactions, bulk item actions and the attendance selfie are all
+properly scoped to the shop and need nothing.
+
+One thing to decide, and not now. The sales list fetches every invoice the shop has ever issued in a single
+response, with no limit, and the screen does the searching and the year filtering in the browser. At about
+1.7 KB an invoice that is fine today and roughly 8 MB for a shop that has written five thousand bills, which
+a counter billing twenty a day reaches inside the first year -- on a phone, on mobile data, every time the
+page is opened. Each invoice also carries its lines, which that screen never reads.
+
+I have not changed it. Making the list smaller means either paging it or dropping the lines, and both reach
+further than they look: the year dropdown is built from the invoices already loaded, the search runs over the
+same array, and the list is one of the responses cached for working offline, where something may well want
+those lines. That is a change to make deliberately, with the screen in front of you, not quietly in the week
+of a launch. Worth putting on the list for the first quiet month after.
