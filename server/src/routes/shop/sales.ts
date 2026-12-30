@@ -271,6 +271,7 @@ salesRouter.post(
     const errors: Array<{ row: number; error: string }> = [];
     const warnings: string[] = [];
     let created = 0;
+    let updated = 0;
     for (const [i, r] of rows.entries()) {
       const gstin = (r.gstin ?? '').toUpperCase();
       // A wrong mobile number does not lose the customer: they are added without it, and the row is named.
@@ -282,11 +283,29 @@ salesRouter.post(
         state: r.state || org.state, address: r.address ?? '', tier: /^SP[123]$/.test(r.tier ?? '') ? r.tier : 'SP1',
       });
       if (!p.success) { errors.push({ row: i + 2, error: p.error.issues[0]!.message }); continue; }
-      await insertCustomer(db, c.shopId, p.data, org.state);
-      created++;
+      /*
+       * The export is offered as "CSV for re-import", so a shop fixes a few numbers in a spreadsheet and sends
+       * the same file back. Every row used to be added afresh: a shop with 400 customers came back with 800,
+       * each one split from its own history. The export writes the customer's own ID, so a row that carries one
+       * we issued updates that customer instead. A row from somewhere else, or with the column deleted, has no
+       * match and is added as before.
+       */
+      const ref = (r.customer_id ?? '').trim();
+      const existing = ref ? await one(db, 'SELECT id FROM customers WHERE shop_id = $1 AND custom_id = $2', [c.shopId, ref]) : null;
+      if (existing) {
+        await db.query(
+          'UPDATE customers SET type=$3, name=$4, company_name=$5, gstin=$6, email=$7, phone=$8, state=$9, address=$10, tier=$11 WHERE shop_id=$1 AND id=$2',
+          [c.shopId, existing.id, p.data.type, p.data.name, p.data.type === 'Business' ? p.data.companyName : '', p.data.type === 'Business' ? p.data.gstin : '',
+            p.data.email, p.data.phone, p.data.state, p.data.address, p.data.tier],
+        );
+        updated++;
+      } else {
+        await insertCustomer(db, c.shopId, p.data, org.state);
+        created++;
+      }
     }
-    await audit(db, req, c.shopId, 'import', 'customer', '', { created, errors: errors.length });
-    return { created, updated: 0, errors, warnings };
+    await audit(db, req, c.shopId, 'import', 'customer', '', { created, updated, errors: errors.length });
+    return { created, updated, errors, warnings };
   }),
 );
 

@@ -2236,3 +2236,26 @@ reported the server typecheck as clean when it was not. The cause was my own com
 the compiler returned. The permissions test now finds its way to the source with `__dirname`, which is what
 every other test here uses. Worth noting that nothing in CI runs the TypeScript check -- the image build does
 not call it -- so it holds only as long as it is run by hand before a commit.
+
+### Export, correct a number, re-import -- and have one of each customer
+
+The customer list offers "CSV for re-import" right beside the Import button, so the obvious thing to do is
+export the list, fix a few phone numbers in a spreadsheet and send the same file back. Doing that added every
+customer a second time. A shop with four hundred customers came back with eight hundred, each one split from
+its own history -- the receivables, the statement, the contact notes all staying with the original while new
+bills went to the copy. Measured before the fix: seven customers in, seven created, fourteen out.
+
+The export already writes each customer's own ID in the first column and the import threw it away. It now
+looks that ID up within the shop and updates the customer instead of adding another. A row carrying an ID we
+never issued, or a file with that column deleted, still creates as before, so an ordinary import from another
+system is unaffected. The reply already had an `updated` count that was hardcoded to zero, and the import
+screen was already written to display it, so both now say what really happened with no change to either.
+
+The items import has worked this way all along -- it matches on SKU, then barcode, then name. Customers was
+simply the one place the pattern was not applied. Vendors have no CSV import at all, so there was nothing to
+put right there.
+
+Worth recording separately: the CSV handling itself is correct. A customer called `Sharma, R. "Raja" & Sons`
+with a line break inside their address survives the round trip byte for byte, quotes doubled and fields
+quoted the way the format requires, and the file carries a byte-order mark so Excel opens it without a fuss.
+Four tests now cover this, and three of them fail if the matching is taken out again.
