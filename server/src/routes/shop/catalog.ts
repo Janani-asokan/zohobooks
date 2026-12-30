@@ -407,8 +407,13 @@ catalogRouter.post(
           ? await one(db, 'SELECT id FROM items WHERE shop_id = $1 AND lower(sku) = lower($2) AND NOT archived', [c.shopId, b.sku])
           // The same box can be listed as a 12-digit UPC or a 13-digit EAN with a leading 0.
           : b.barcode ? await one(db, "SELECT id FROM items WHERE shop_id = $1 AND barcode <> '' AND ltrim(barcode, '0') = ltrim($2, '0') AND NOT archived", [c.shopId, b.barcode])
-          // One row per phone with only a name: the rows after the first add their IMEI to the same item.
-          : serials.length ? await one(db, 'SELECT id FROM items WHERE shop_id = $1 AND lower(name) = lower($2) AND NOT archived AND NOT is_group ORDER BY created_at LIMIT 1', [c.shopId, b.name]) : null;
+          /*
+           * Neither: match on the name. Services have no barcode and often no SKU, and a shop that exported its
+           * items, changed a price and sent the file back got a second copy of every one of those -- two "Screen
+           * repair" lines at different prices, with no way to tell which the till would pick. This is also how
+           * one row per phone with only a name adds its IMEI to the same item.
+           */
+          : await one(db, 'SELECT id FROM items WHERE shop_id = $1 AND lower(name) = lower($2) AND NOT archived AND NOT is_group ORDER BY created_at LIMIT 1', [c.shopId, b.name]);
         if (existing) {
           await db.query(`UPDATE items SET type=$3,name=$4,barcode=$5,unit=$6,hsn=$7,cost=$8,sp1=$9,sp2=$10,sp3=$11,tax_slab_id=$12,reorder_level=$13,
               mrp=coalesce($14, mrp), category=coalesce(nullif($15, ''), category), brand=coalesce(nullif($16, ''), brand) WHERE shop_id=$1 AND id=$2`, [

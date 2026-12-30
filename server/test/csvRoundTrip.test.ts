@@ -4,6 +4,28 @@ import { freshDb, login } from './helpers';
 beforeAll(freshDb);
 
 /*
+ * Same story for items. These match on SKU, then barcode, then name -- the name step used to apply only to
+ * rows carrying serial numbers, which left services and loose goods, the very things with no SKU and no
+ * barcode, being added afresh every time.
+ */
+describe('items: export then re-import', () => {
+  it('does not add a second copy of an item that has no SKU and no barcode', async () => {
+    const o = await login('owner@shop.com', 'owner123');
+    const slab = (await o.get('/api/shop/tax-slabs')).body[0].id;
+    const name = 'Plain Repair Service';
+    expect((await o.post('/api/shop/items').send({ type: 'Services', name, sku: '', barcode: '', unit: 'pcs', hsn: '', cost: 0, sp1: 500, sp2: 450, sp3: 400, taxSlabId: slab, reorderLevel: 0 })).status).toBe(200);
+    const before = (await o.get('/api/shop/items')).body;
+    const csv = (await o.get('/api/shop/items/export.csv')).text;
+    expect(csv).toContain(`Services,${name},,,`); // no SKU, no barcode
+    const res = await o.post('/api/shop/items/import').send({ csv });
+    expect(res.body.created, 'the shop’s own export added items again').toBe(0);
+    const after = (await o.get('/api/shop/items')).body;
+    expect(after, 'the item list grew when the same file was sent back').toHaveLength(before.length);
+    expect(after.filter((i: { name: string }) => i.name === name)).toHaveLength(1);
+  });
+});
+
+/*
  * The customer list offers "CSV for re-import" beside the Import button, so the expected use is to export,
  * correct a few rows in a spreadsheet and send the same file back. That has to leave one of each customer.
  */

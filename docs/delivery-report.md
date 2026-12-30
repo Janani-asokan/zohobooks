@@ -2259,3 +2259,26 @@ Worth recording separately: the CSV handling itself is correct. A customer calle
 with a line break inside their address survives the round trip byte for byte, quotes doubled and fields
 quoted the way the format requires, and the file carries a byte-order mark so Excel opens it without a fuss.
 Four tests now cover this, and three of them fail if the matching is taken out again.
+
+### The same doubling, in the items list
+
+Having found it for customers I looked for it next door, and it was there too, in a narrower form. Items are
+matched on SKU, then barcode, then name -- but that last step only applied to rows carrying serial numbers,
+which is where it came from (one row per phone, the rows after the first adding their IMEI to the same item).
+Anything with no SKU and no barcode therefore fell through and was added afresh. That is exactly the shape of
+a service: no barcode, usually no SKU. A shop that exported its items, changed a price in a spreadsheet and
+sent the file back got a second "Screen repair" at a different price, with nothing to say which one the till
+would reach for. Measured: ten items in, eleven out, the service duplicated while the nine with SKUs updated
+cleanly.
+
+The name step is now the general fallback rather than something only serial rows get. Items that carry a SKU
+or a barcode are still matched on those first, so nothing about the normal path changes, and a row whose name
+matches nothing is still added. The IMEI, loose-goods, onboarding and invoice-import suites all pass
+untouched, which is what I wanted to know before widening a match.
+
+Two other untested routes were read closely and need nothing. Bulk archive and bulk tax changes are both
+scoped with `WHERE shop_id`, so a borrowed ID from another shop changes nothing. The attendance selfie checks
+the shop, then that it is your own face or that you manage people, and serves it no-sniff and privately
+cached. The one quibble is that bulk returns the number of IDs it was handed rather than the number of rows
+it changed, so it would say "500 updated" for 500 IDs of which three were yours -- the screen only ever sends
+the shop's own IDs, so it cannot mislead anyone today, and it is noted rather than changed.
