@@ -47,6 +47,21 @@ describe('authentication', () => {
     expect(cookie).toMatch(/SameSite=Lax/i);
   });
 
+  it('signing out really ends the session, not just the cookie', async () => {
+    /*
+     * Clearing the cookie only asks the browser to forget it. What matters is that the token itself stops
+     * working, because a copy of it -- in a log, on a shared counter machine, in someone's history -- would
+     * otherwise still be a way in long after the person thought they had left.
+     */
+    const s = await login('warehouse@shop.com', 'warehouse123');
+    const cookie = s.agent.jar.getCookies({ domain: '127.0.0.1', path: '/', secure: false, script: false } as never).join('; ');
+    expect((await s.get('/api/auth/me')).status).toBe(200);
+    expect((await s.post('/api/auth/logout')).status).toBe(200);
+    // the same cookie, replayed by hand after signing out
+    const replay = await request(app).get('/api/auth/me').set('Cookie', cookie);
+    expect(replay.status, 'the session token still worked after signing out').toBe(401);
+  });
+
   it('resets a password with a one-time link and signs out other sessions', async () => {
     const old = await login('manager@shop.com', 'manager123');
     const f = await post('/api/auth/forgot', { email: 'manager@shop.com' });

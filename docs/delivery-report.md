@@ -2205,3 +2205,26 @@ tenant scope. The part worth praising is the short code: SMS links carry 24 char
 cap a variable at 30, so that path matches on a prefix -- and it asks for two rows, then refuses to serve
 anything unless exactly one came back. An ambiguous short code returns "not found" instead of quietly
 handing over whichever invoice sorted first. Nothing to fix.
+
+### Signing out, and what the rest of the sign-in path already does
+
+Went looking for a hole in sign-in and did not find one. Passwords are bcrypt at cost 11; an unknown email is
+checked against a dummy hash so it costs the same time as a real one and cannot be told apart; there are 20
+attempts a minute per address and, separately, a five-strike lock on the account itself, which is what stops
+somebody spreading their guesses across a lot of addresses; the session cookie is httpOnly, secure and
+SameSite=Lax; and the session token is kept only as a SHA-256 hash, so a copy of the database is not a
+drawerful of live sessions. Every way in honours the lock, including the code-by-SMS and Google paths, and a
+person who proves they hold the email or the phone can reset and get straight back in -- so a lock-out is not
+a way to strand a shop owner at their counter.
+
+The one thing none of that was proving was signing out. The code deletes the session row and clears the
+cookie, which is right, but nothing checked it, and clearing a cookie only asks the browser to forget: what
+matters is that the token itself stops working, because a copy of it would otherwise still be a way in long
+after the person thought they had left. There is now a test that keeps the cookie, signs out, and replays it
+by hand. Checked the way these checks have to be: with the deletion removed the replay comes back 200, so it
+is a real test and not a reassuring one.
+
+A sweep of all 541 routes found 49 that no test names. The largest group is the 23 barcode and label
+endpoints -- but that reads worse than it is, because the work those routes do lives in labelEngine, labelFit,
+labelLayout, labelPage and barcode, every one of which has its own tests, and the routes are mostly validation
+around them. Worth knowing, not worth alarm.
