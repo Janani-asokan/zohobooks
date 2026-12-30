@@ -2177,3 +2177,31 @@ Two more things were checked for the same fault and are correct as they stand. T
 holidays and upcoming leave both use rolling windows from today rather than a year, so they already read past
 31 December. The holidays screen has had its year picker all along. The year boxing was only ever on the
 leave screen, and the asymmetry is why it went unnoticed.
+
+### What a thumb can actually hit
+
+Checked every main screen at phone width (390px, iPhone 12) for anything off the edge or out of reach:
+28 screens, and not one of them overflows sideways. The first sweep said fifteen did, which was the check
+being wrong rather than the screens -- tab strips and category chips that scroll sideways are the right
+pattern on a phone, and the check was only ignoring the scrolling strip itself, not the things inside it.
+Corrected, and then proved it can still fail by planting a 900px element and watching it get caught.
+
+What the sweep did find is that every list's tick box is 18px square. A mouse hits that easily; a thumb does
+not, and choosing three invoices to send becomes a game of aim. On a touch screen they are now 24px, the
+smallest target the accessibility guidelines accept. Pointer devices keep the approved 18px exactly as it is.
+A pseudo-element would have been neater -- same look, bigger reach -- but those do not render on an input, so
+the control itself has to carry the size. Measured both ways afterwards: 24px on a phone with none left
+under, 18px on the desktop, and the box still ticks its row on both.
+
+Two things the sweep flagged were left alone deliberately. Invoice-number links in a table row are 21px tall,
+and the logo in the header 22px, but both are inline text links, which that guideline explicitly excepts, and
+padding them out would push the table rows apart for no real gain.
+
+### A share link that cannot be pointed at somebody else's invoice
+
+Read end to end rather than assumed. The token is 144 bits of randomness, renewing one revokes the old link
+at once, the public page is rate limited and marked noindex, and the invoice is read inside the shop's own
+tenant scope. The part worth praising is the short code: SMS links carry 24 characters because the DLT rules
+cap a variable at 30, so that path matches on a prefix -- and it asks for two rows, then refuses to serve
+anything unless exactly one came back. An ambiguous short code returns "not found" instead of quietly
+handing over whichever invoice sorted first. Nothing to fix.
