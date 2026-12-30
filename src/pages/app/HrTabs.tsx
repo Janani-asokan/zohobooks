@@ -332,7 +332,13 @@ interface Balance extends LeaveType { taken: number; pending: number; left: numb
 interface LeaveData { year: string; canApprove: boolean; mine: LeaveReq[]; team: LeaveReq[]; balances: Balance[]; types: LeaveType[] }
 
 export function LeaveTracker({ canManage, goTab }: { canManage: boolean; goTab: (t: string) => void }) {
-  const q = useQuery({ queryKey: ['attendance', 'leave'], queryFn: () => api.get<LeaveData>('/shop/attendance/leave') });
+  /*
+   * Leave is charged to the year it starts in, so somebody booking January leave in December is spending next
+   * year's allowance. Without a way to change the year they could only ever see this year's figures, and the
+   * balance beside their booking was not the balance it came out of. The holidays tab already works this way.
+   */
+  const [year, setYear] = useState(() => todayIst().slice(0, 4));
+  const q = useQuery({ queryKey: ['attendance', 'leave', year], queryFn: () => api.get<LeaveData>(`/shop/attendance/leave?year=${year}`) });
   const regs = useQuery({ queryKey: ['attendance', 'regs'], queryFn: () => api.get<{ canApprove: boolean; mine: Reg[]; team: Reg[] }>('/shop/attendance/regularizations') });
   const [apply, setApply] = useState(false);
   const [deciding, setDeciding] = useState<{ kind: 'leave' | 'reg'; id: string; name: string } | null>(null);
@@ -345,6 +351,7 @@ export function LeaveTracker({ canManage, goTab }: { canManage: boolean; goTab: 
   const pendingLeave = d.team.filter((r) => r.status === 'pending');
   const pendingRegs = (regs.data?.team ?? []).filter((r) => r.status === 'pending');
   const today = todayIst();
+  const thisYear = Number(today.slice(0, 4));
   const onLeaveToday = d.team.filter((r) => r.status === 'approved' && r.from <= today && r.to >= today);
   return (
     <>
@@ -358,7 +365,11 @@ export function LeaveTracker({ canManage, goTab }: { canManage: boolean; goTab: 
         </div>
       ) : (
         <>
-          <div className="row hr-toolbar"><h3 className="hr-h" style={{ margin: 0 }}>My leave {d.year}</h3><span style={{ flex: 1 }} /><button className="btn btn-primary" onClick={() => setApply(true)}><CalendarPlus size={16} /> Apply leave</button></div>
+          <div className="row hr-toolbar"><h3 className="hr-h" style={{ margin: 0 }}>My leave {d.year}</h3><span style={{ flex: 1 }} />
+            <select className="select" value={year} onChange={(e) => setYear(e.target.value)} style={{ width: 110 }} aria-label="Leave year">
+              {[thisYear - 1, thisYear, thisYear + 1].map((v) => <option key={v}>{v}</option>)}
+            </select>
+            <button className="btn btn-primary" onClick={() => setApply(true)}><CalendarPlus size={16} /> Apply leave</button></div>
           <div className="hr-balances">
             {d.balances.map((b) => (
               <div key={b.id} className={`card hr-bal hr-c-${b.color}`}>

@@ -2159,3 +2159,21 @@ only on Cashfree's word, never the browser's.
 Worth knowing for later: the Idempotency-Key the client sends covers only the eleven saves that work offline,
 and `/api/billing` is not behind that middleware at all. Payments are safe for the reasons above rather than
 because of it.
+
+### A year to look at, on the screen that charges by year
+
+Fixing the leave screen left it half done. Leave is charged to the year it starts in, but `LeaveTracker`
+asked for no year at all, so it only ever showed this one. Somebody booking January leave in December could
+see the booking after the change above, while the allowance beside it was this year's — not the one the
+booking came out of — and last year's leave could not be looked at. The holidays tab already had the control
+for exactly this, so the leave tab now has the same one: last year, this year, next year.
+
+Checked in a browser rather than assumed: the list defaults to 2026, switching to 2027 refetches `year=2027`,
+the heading follows, and the balances show next year's untouched allowances. The first attempt showed no
+selector at all, which was right — the demo shop has no leave types, so that whole part of the screen is
+replaced by an invitation to set them up.
+
+Two more things were checked for the same fault and are correct as they stand. The team dashboard's next
+holidays and upcoming leave both use rolling windows from today rather than a year, so they already read past
+31 December. The holidays screen has had its year picker all along. The year boxing was only ever on the
+leave screen, and the asymmetry is why it went unnoticed.
