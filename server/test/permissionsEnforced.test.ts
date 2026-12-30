@@ -15,7 +15,7 @@ import { GRANTABLE, PERMISSIONS } from '../../shared/permissions';
  * count, because a rule like "your own visit, or anyone's if you may see the team" cannot be middleware.
  * This exists so the next key added cannot quietly arrive with nothing behind it.
  */
-const SERVER = join(new URL('.', import.meta.url).pathname, '../src');
+const SERVER = join(__dirname, '../src');
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

@@ -2228,3 +2228,11 @@ A sweep of all 541 routes found 49 that no test names. The largest group is the 
 endpoints -- but that reads worse than it is, because the work those routes do lives in labelEngine, labelFit,
 labelLayout, labelPage and barcode, every one of which has its own tests, and the routes are mostly validation
 around them. Worth knowing, not worth alarm.
+
+Two type errors in my own earlier test files came to light while checking this one, and are fixed here: an
+unused import in the ledger test, and `import.meta` in the permissions test, which the server's TypeScript
+settings compile as CommonJS and will not accept. Both are in tests, so neither could reach a shop, but I had
+reported the server typecheck as clean when it was not. The cause was my own command printing "ok" whatever
+the compiler returned. The permissions test now finds its way to the source with `__dirname`, which is what
+every other test here uses. Worth noting that nothing in CI runs the TypeScript check -- the image build does
+not call it -- so it holds only as long as it is run by hand before a commit.

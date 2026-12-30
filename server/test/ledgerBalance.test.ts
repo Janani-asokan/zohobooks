@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { query, withTenant } from '../src/db';
 import { activateFeature } from '../src/services/features';
 import { chartOfAccounts, ledgerEntries } from '../src/services/ledger';
-import { app, freshDb, login, today } from './helpers';
+import { freshDb, login, today } from './helpers';
 
 /*
  * Double-entry, voucher by voucher.
