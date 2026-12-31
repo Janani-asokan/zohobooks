@@ -2356,3 +2356,32 @@ that it loses whatever was billed since.
 Worth saying plainly: these copies live on the same Droplet as the database. They protect against a bad
 migration, a wrong delete, a corrupted table. They do not protect against losing the Droplet. Somewhere off
 the machine is a separate decision, and it needs a key I should not be handling.
+
+### A failed deploy that told nobody, for as long as nobody looked
+
+The update script runs every five minutes as root and is, to its credit, full of hard-won checks: it refuses
+to carry on when it cannot reach GitHub, it makes room before pulling rather than after, it recreates the
+container itself instead of trusting compose to notice a new image, and at the end it compares the image the
+app is really running against the one the run prepared, because twice a deploy served the previous build
+while reporting success.
+
+That last check was being skipped in the one case it was written for. The checkout is reset to the new commit
+near the start, long before the image is pulled or built. So a run that reset and then failed -- GitHub's
+image not published yet and the fallback build running out of memory on a one-CPU server -- left the checkout
+on the new commit with the old image still serving. Five minutes later the next run compared the checkout
+against the remote, found them equal, saw a healthy app, and exited without printing anything at all. The
+site would sit on old code indefinitely, every run reporting nothing wrong, until somebody thought to pass
+--force.
+
+Reproduced before changing anything, with a real repository and stubbed docker: run one failed loudly, run
+two printed nothing and exited 0.
+
+The fix is to stop treating the checkout as proof. The commit is written to /opt/corpus360/deployed only at
+the end, in the branch where the running image has actually been confirmed, and the early exit now requires
+that file to match the remote as well. A deploy that did not finish is tried again on the next tick instead
+of being mistaken for one that did. Checked all four ways afterwards: the broken deploy now retries where it
+used to go silent, a working deploy records itself, and the run after a good deploy is still quiet, which
+matters just as much -- a fix that rebuilt every five minutes would be worse than the fault.
+
+One harmless note for the first deploy after this: there is no stamp file yet, so that run will go through
+the motions once before settling down.

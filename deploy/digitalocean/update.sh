@@ -25,7 +25,16 @@ if ! REMOTE=$(git rev-parse '@{u}' 2>/dev/null); then
   exit 1
 fi
 healthy() { curl -fsS -m 5 http://127.0.0.1/api/health >/dev/null 2>&1; }
-if [ "$LOCAL" = "$REMOTE" ] && [ "${1:-}" != "--force" ] && healthy && [ ! -s "$ROOT/restore-from" ]; then exit 0; fi
+# What was last seen actually running, which is not the same as what the checkout says.
+#
+# The reset to the new commit happens long before the image is built, so a run that reset and then failed to
+# pull or build left the checkout on the new commit with the old image still serving. The next run compared
+# the checkout against the remote, found them equal, saw a healthy app and exited without a word -- and the
+# site stayed on the old code, quietly, for as long as nobody looked. Only the check at the end of this
+# script, which compares the image the app is really running, is allowed to write this file. A deploy that
+# did not finish therefore gets tried again in five minutes instead of being mistaken for one that did.
+DEPLOYED=$(cat "$ROOT/deployed" 2>/dev/null || true)
+if [ "$LOCAL" = "$REMOTE" ] && [ "$DEPLOYED" = "$REMOTE" ] && [ "${1:-}" != "--force" ] && healthy && [ ! -s "$ROOT/restore-from" ]; then exit 0; fi
 echo "$(date -Is) updating $LOCAL -> $REMOTE"
 # Rebuilding takes 20+ minutes of the server's single CPU and slows the live site meanwhile: skip it when the new
 # commits only touch what the server doesn't run (the phone app, docs, CI). Settings and scripts still apply.
@@ -148,6 +157,8 @@ else
   # The image is right; this says the files it serves are too, which is what the site actually shows.
   BUNDLE=$(docker exec "$($DC ps -q app | head -1)" sh -c "grep -o 'assets/index-[A-Za-z0-9_-]*\.js' /app/dist/index.html | head -1" 2>/dev/null || true)
   [ -n "$BUNDLE" ] && echo "serving $BUNDLE"
+  # Only here, where the running image has been confirmed, is the commit recorded as deployed.
+  echo "$REMOTE" > "$ROOT/deployed"
 fi
 
 docker image prune -af --filter 'until=168h' >/dev/null
