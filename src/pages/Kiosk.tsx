@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Fingerprint, KeyRound, Loader2, LogIn, LogOut, Maximize, XCircle } from 'lucide-react';
 import { API_BASE } from '@/lib/platform';
-import { DRIVERS, driverByKey, type ScanHit } from '@/lib/thumbScanner';
+import { DRIVERS, driverByKey, ENROL_MIN_QUALITY, type ScanHit } from '@/lib/thumbScanner';
 import { heldPunches, holdPunch, newPunchRef, onPunchQueueChange, sendHeldPunches, type HeldPunch } from '@/lib/attendanceQueue';
 import { playChime, unlockChime } from '@/lib/chime';
 import { isNetworkError } from '@/lib/offlineQueue';
@@ -120,7 +120,7 @@ export default function Kiosk() {
         const r = await call<{ name: string }>(key, '/enrol', { code: e.code, scannerId: hit.scannerId, template: hit.template });
         setEnrol(null); load();
         // A faint print registers happily and then fails every morning, so say so now while it can be redone.
-        const weak = (hit.quality !== undefined && hit.quality < 60) || (hit.nfiq !== undefined && hit.nfiq >= 4);
+        const weak = (hit.quality !== undefined && hit.quality < ENROL_MIN_QUALITY) || (hit.nfiq !== undefined && hit.nfiq >= 4);
         const grade = hit.quality !== undefined ? ` Read strength ${hit.quality} out of 100.` : '';
         show({ ok: true, title: `${r.name}, your thumb is registered`,
           sub: weak

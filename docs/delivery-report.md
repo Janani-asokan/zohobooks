@@ -2484,3 +2484,31 @@ was present to seal it with.
 NOT VERIFIED ON HARDWARE. The reader was stood in for to exercise the screen, because no MFS100 is attached
 here. What a real finger reads on a real device, and whether a print kept at 45 to 59 is recognised reliably
 at the scanner day to day, still needs the device.
+
+### Lowering the bar to 50, and the three floors that would have undone it
+
+Asked to lower the reading we require at registration from 60 to 50. Done -- and both of the presses in the
+report from the floor, 54 and 57, now register first time with nothing to click.
+
+The part worth recording is what lowering it on its own would have achieved: nothing good. Three other places
+tell the reader the lowest reading it may hand back, and all three sat above the faintest print we are
+willing to keep. The scanner desk asked for 60, the signed capture and the setup test for 55. A person
+registered at 48 -- which the previous change had just made possible -- would have been enrolled perfectly
+well and then stood at the scanner every morning with nothing happening at all. Not a refusal, not a message:
+the reader simply never reports a finger that faint, so the screen has nothing to react to. The hardest kind
+of fault to report, because there is nothing to report.
+
+All three now come from one constant, set to the faintest print registration will accept. This is not the
+matching threshold and does not touch it -- the server still decides whose print it is. It only decides
+whether a marginal press reaches the server at all, and now one does, to be recognised or honestly refused.
+The cost is that a stray brush against the glass can produce a press that matches nobody, where before the
+reader swallowed it; being told "not recognised" is the better failure.
+
+Checked at four strengths against the real screen with the reader stood in for: 57 and 54 save first time
+with no offer shown, 47 brings up the offer to keep a fainter press, 30 brings up the advice to try another
+finger and stays refused.
+
+NOT VERIFIED ON HARDWARE, and this is the change most in need of it. Whether a print registered in the
+forties and fifties is recognised reliably at a real scanner, morning after morning, is exactly the question
+a stood-in reader cannot answer. If punches start being missed, the number to raise is ENROL_MIN_QUALITY in
+src/lib/thumbScanner.ts, and the reader floor beneath it.

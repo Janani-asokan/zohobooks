@@ -115,7 +115,7 @@ export const mantraDriver: ThumbDriver = {
     const loop = async () => {
       while (!stopped) {
         try {
-          const r = await mantra<MantraCapture>('capture', { Quality: 60, TimeOut: 10 }, 15_000);
+          const r = await mantra<MantraCapture>('capture', { Quality: READ_FLOOR, TimeOut: 10 }, 15_000);
           failures = 0;
           if (stopped) return;
           if (r.ErrorCode === '0' && r.IsoTemplate) { onHit({ template: r.IsoTemplate, quality: r.Quality, nfiq: r.Nfiq }); await new Promise((res) => setTimeout(res, 2500)); }
@@ -346,7 +346,7 @@ export async function probeScanner(opts: { gesture?: boolean } = {}): Promise<Sc
 export async function testScan(timeoutSec = 15): Promise<{ ok: boolean; quality?: number; nfiq?: number; message: string }> {
   try {
     const r = await mantra<{ ErrorCode: string; ErrorDescription?: string; IsoTemplate?: string; Quality?: number; Nfiq?: number }>(
-      'capture', { Quality: 55, TimeOut: timeoutSec }, (timeoutSec + 5) * 1000);
+      'capture', { Quality: READ_FLOOR, TimeOut: timeoutSec }, (timeoutSec + 5) * 1000);
     if (r.ErrorCode === '0' && r.IsoTemplate) {
       return { ok: true, quality: r.Quality, nfiq: r.Nfiq, message: `Read a finger clearly (quality ${r.Quality ?? '—'} out of 100).` };
     }
@@ -380,7 +380,7 @@ export interface SignedCapture { serial: string; model: string; quality: number;
 export async function bridgeCapture(timeoutSec = 20): Promise<SignedCapture | null> {
   try {
     const r = await mantra<MantraCapture & { Hash?: string; ConnectorId?: string; Ts?: number; Sig?: string; SerialNo?: string; Model?: string }>(
-      'capture', { Quality: 55, TimeOut: timeoutSec, Sign: true }, (timeoutSec + 5) * 1000);
+      'capture', { Quality: READ_FLOOR, TimeOut: timeoutSec, Sign: true }, (timeoutSec + 5) * 1000);
     if (r.ErrorCode !== '0') {
       if (/time ?out|-1140/i.test(`${r.ErrorCode} ${r.ErrorDescription ?? ''}`)) {
         throw new Error('No finger was read. Place your finger flat on the scanner and hold it still.');
@@ -452,8 +452,13 @@ export interface EnrolRead {
   message: string;
 }
 
-/** The reading we ask for. Below this a print matches badly for years, so it is worth asking again. */
-export const ENROL_MIN_QUALITY = 60;
+/**
+ * The reading we ask for at registration. It was 60, which turned out to be more than a good many real fingers
+ * ever give -- dry skin and years of work both wear the ridges down -- and shops were left pressing the same
+ * thumb over and over at 54 and 57. Asking for 50 registers most of those people first time; anything fainter
+ * is still offered as a choice rather than taken quietly.
+ */
+export const ENROL_MIN_QUALITY = 50;
 /*
  * The lowest we will keep at all, once the person has tried for a while and asked us to take what they have.
  * Plenty of real fingers -- dry, worn thin by work, or simply older -- never read 60 on any press, and a bar
@@ -462,6 +467,18 @@ export const ENROL_MIN_QUALITY = 60;
  * it is their choice and they are told it may take a second try at the scanner.
  */
 export const ENROL_WEAK_QUALITY = 45;
+
+/*
+ * What the reader itself is told to accept anywhere a finger is being recognised.
+ *
+ * This is not the matching threshold -- the server decides who a print belongs to. It only decides whether the
+ * reader hands us an image at all, and it has to sit at or below the faintest print we are willing to register.
+ * It did not: the scanner desk asked the reader for 60 and the signed capture for 55, so somebody registered at
+ * 48 would have been enrolled perfectly well and then stood at the scanner every morning with nothing
+ * happening at all -- no refusal, no message, just a reader that never reported a finger. A marginal press now
+ * reaches the server, which either recognises it or says so.
+ */
+const READ_FLOOR = ENROL_WEAK_QUALITY;
 
 export async function enrolRead(timeoutSec = 12, minQuality = ENROL_MIN_QUALITY): Promise<EnrolRead> {
   let r: { ErrorCode: string; ErrorDescription?: string; IsoTemplate?: string; Quality?: number; Nfiq?: number };
