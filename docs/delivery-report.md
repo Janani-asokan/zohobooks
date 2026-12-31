@@ -2326,3 +2326,33 @@ comes back 409 rather than printing, because the database has a unique index on 
 guard is in two places, which is the right number for a thing that costs a roll of labels when it fails.
 
 Nothing needed fixing here. Both tests were written to fail first and then watched to pass.
+
+### The nightly backup could leave an empty file with the right name on it
+
+The backup turned out to be real and properly arranged: a cron entry at half past two, installed by setup.sh
+and reinstalled on every deploy, keeping fourteen days in /opt/corpus360/backups. The container's own backup
+job is deliberately off because the host does it, and the comment in the compose file saying so is accurate.
+
+But the script wrote the dump straight to its final name, and a redirection creates the file before the
+command it is feeding has run. So a night when the database container was down left behind
+`ledgerly-<that date>.dump` at zero bytes -- a file with the right name, sitting in the backup folder,
+looking exactly like a backup until the day somebody needs it. And because the name is just the date, a
+re-run on a day that already had a good copy replaced it with the empty one. Demonstrated before changing
+anything: a failing run destroyed the existing copy and left nothing but a 0-byte file.
+
+It now writes to a temporary file, checks it is a real archive -- not empty, starting with PGDMP, over a
+kilobyte -- and only then moves it into place, with the partial file cleared away on any exit. Tried against
+a database that is down, a command that exits cleanly having written nothing, and one that writes an error
+message instead of a dump: all three now fail loudly and leave the previous copy untouched, where all three
+used to destroy it. A real dump still lands as before.
+
+Two things follow from this that are the shop's to do, not mine. The backups folder on the live server may
+already hold empty files from nights this went wrong; `ls -lh /opt/corpus360/backups` shows it in one line,
+and anything at 0 bytes is a night with no copy. And the README had no instructions for restoring one of
+these -- it covered taking a backup and the one-time import from Render, but not the way back, which is the
+thing you want written down before you need it rather than after. That is now in there, with the warning
+that it loses whatever was billed since.
+
+Worth saying plainly: these copies live on the same Droplet as the database. They protect against a bad
+migration, a wrong delete, a corrupted table. They do not protect against losing the Droplet. Somewhere off
+the machine is a separate decision, and it needs a key I should not be handling.

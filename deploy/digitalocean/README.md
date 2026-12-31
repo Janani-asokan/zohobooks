@@ -29,6 +29,23 @@ the Droplet builds the image itself. As of 21 Nov 2026 the package is public and
 - Logs: `cd /opt/corpus360/src/deploy/digitalocean && docker compose logs app --tail 100`
 - Back up now: `corpus360-backup`
 
+## Restore last night's copy
+The nightly copies sit in `/opt/corpus360/backups`. Look first, and check the sizes: a real copy is hundreds
+of kilobytes or more, and anything showing 0 is a failed run from before the backup script was made to refuse
+those.
+```bash
+ls -lh /opt/corpus360/backups
+```
+Then, naming the file you want:
+```bash
+cd /opt/corpus360/src/deploy/digitalocean
+docker compose --env-file /opt/corpus360/.env stop app
+docker compose --env-file /opt/corpus360/.env exec -T db pg_restore -U ledgerly -d ledgerly --clean --if-exists --no-owner < /opt/corpus360/backups/ledgerly-YYYY-MM-DD.dump
+docker compose --env-file /opt/corpus360/.env up -d
+```
+This puts the database back to that night and loses everything billed since. Unless the database itself is
+what is broken, run `corpus360-backup` first so there is a way back from the way back.
+
 ## Copy data from Render
 ```bash
 cd /opt/corpus360/src/deploy/digitalocean
