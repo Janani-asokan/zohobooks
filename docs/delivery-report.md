@@ -2385,3 +2385,34 @@ matters just as much -- a fix that rebuilt every five minutes would be worse tha
 
 One harmless note for the first deploy after this: there is no stamp file yet, so that run will go through
 the motions once before settling down.
+
+### The end-to-end smoke test had stopped working, and nothing said so
+
+There is a browser smoke test in the repository that signs in as each role and walks the main journeys --
+issue an invoice and take a payment, a POS sale, the GST returns, the balance sheet, what a sales assistant
+is refused, the super admin console. It is the only check that drives the real screens rather than the code
+beneath them. Run for the first time in a long while, three of its eleven steps passed.
+
+None of the eight failures was a fault in the product. Every one was the test having fallen behind:
+
+A dialogue now greets a shop whose licence has just been set up, covering the page until it is dismissed.
+Seven steps were clicking on it instead of the page and timing out. It is now clicked away the way a person
+clicks it away -- not deleted from the page, which would walk a screen no user ever sees.
+
+The super admin console is no longer reachable with the demo password: because that password is printed on
+the login page, the product quite rightly demands a new one first. The step had been waiting for a console
+the product was refusing to show. It now checks the refusal holds, goes through it as the admin would, and
+puts the password back so the test can be run twice.
+
+One step clicked the moment a link appeared. Every card rises into place over half a second and restarts
+that movement as each query lands, so the click was chasing a tile that was still moving -- it failed about
+one run in two. It now waits for the data to arrive first.
+
+The PDF step needs a Chromium the server itself can drive. The production image installs one and points
+CHROMIUM_PATH at it, so live PDFs are fine; a development container keeps its browser elsewhere, and
+without that variable the step fails with a 503 that reads exactly like a broken feature. That, and the
+fresh-database requirement, are now written at the top of the file.
+
+Eleven of eleven pass, and the run was repeated to be sure the intermittent one had really gone. Worth
+saying plainly: a smoke test that nobody runs rots, and this one had. It is worth running before each
+release rather than once a year.

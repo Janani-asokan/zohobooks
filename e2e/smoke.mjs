@@ -1,11 +1,26 @@
 /**
  * Browser smoke test. Start the app first (`npm run db:seed && npm run dev`), then: `npm run test:e2e`.
  * Walks the main journeys for each role and fails on any page error.
+ *
+ * Two notes about the machine it runs on, both of which have cost an afternoon before. The PDF step needs a
+ * Chromium the SERVER can drive: the production image installs one and points CHROMIUM_PATH at it, but a
+ * development container usually keeps it elsewhere, and without that variable the step fails with a 503 that
+ * looks like a broken feature and is not. Start the app with the path set, e.g.
+ *   CHROMIUM_PATH=/opt/pw-browsers/chromium npm run dev
+ * and pass the same variable to this script where Playwright's own download is absent.
+ *
+ * Start from a freshly seeded database. The super admin step signs in with the demo password, which the
+ * console refuses until the account has one of its own; the step sets one, checks the console, then puts it
+ * back, so it survives being run again.
  */
 import { chromium } from 'playwright';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:5173';
-const browser = await chromium.launch();
+// Containers and CI images often carry one full chromium rather than Playwright's own download, so the
+// browser can be pointed at: CHROMIUM_PATH=/opt/pw-browsers/chromium npm run test:e2e
+const browser = await chromium.launch(process.env.CHROMIUM_PATH
+  ? { executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] }
+  : {});
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
@@ -26,6 +41,14 @@ const login = async (email, password) => {
   await page.fill('input[autocomplete=current-password]', password);
   await page.click('button[type=submit]');
   await page.waitForURL(/\/(app|super-admin)/);
+  /*
+   * A shop whose licence has just been set up is met by a dialogue covering the whole page until it is
+   * dismissed, and every click after signing in landed on it instead of the page -- which is why seven of
+   * these steps had been timing out. It is clicked away here the way a person clicks it away, rather than
+   * being deleted from the page, which would walk a screen no user ever sees.
+   */
+  const welcome = page.locator('.overlay button:has-text("Start using it")').first();
+  await welcome.waitFor({ state: 'visible', timeout: 3000 }).then(() => welcome.click(), () => undefined);
 };
 const logout = async () => {
   await page.click('.profile-btn');
@@ -94,6 +117,10 @@ await step('POS sale completes', async () => {
 });
 await step('GST returns load', async () => {
   await page.goto(BASE + '/app/reports');
+  // Every card on a page rises into place over half a second, and each query that arrives restarts it, so a
+  // click sent the moment the link appears can chase a tile that is still moving. This step was the only one
+  // clicking straight after a navigation, and it failed about one run in two. Let the data land first.
+  await page.waitForLoadState('networkidle');
   await page.click('text=GST Returns');
   await page.waitForSelector('text=GSTR-3B');
 });
@@ -116,8 +143,29 @@ await step('sales staff cannot see reports or purchases', async () => {
 await step('super admin console loads without shop data', async () => {
   await logout();
   await login('admin@ledgerly.in', 'admin123');
+  /*
+   * The demo password is printed on the login page, so a freshly seeded console refuses to open until this
+   * account has one of its own. That refusal is why this step used to time out: it sat waiting for a console
+   * the product was quite rightly declining to show. Check the refusal holds, go through it as the admin
+   * would, then put the password back so the test can be run again. A database that has already been through
+   * this keeps the flag off, so the gate is looked for rather than waited on.
+   */
+  const gate = page.locator('text=Set your own password').first();
+  const gated = await gate.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
+  if (gated) {
+    if (await page.locator('.stat-card').count()) throw new Error('the console opened on the public demo password');
+    await page.fill('input[placeholder="Enter your password"]', 'admin123');
+    await page.fill('input[placeholder="New password"]', 'SmokeTest123');
+    await page.click('button:has-text("Save and continue")');
+  }
   await page.waitForSelector('.stat-card');
   if (await page.locator('text=INV-20').count()) throw new Error('Invoice data visible in console');
+  if (gated) {
+    await page.evaluate(() => fetch('/api/auth/change-password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ledgerly' },
+      body: JSON.stringify({ current: 'SmokeTest123', next: 'admin123' }),
+    }));
+  }
 });
 
 await browser.close();
