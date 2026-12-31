@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ThumbConsent } from '@/components/attendance/ThumbConsent';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Copy, Fingerprint, Loader2, MessageSquareText, MonitorSmartphone, Plus, ShieldCheck, Trash2, X, XCircle } from 'lucide-react';
@@ -7,7 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { Badge, EmptyState, Field, Modal, Toggle } from '@/components/ui';
 import { PUBLIC_ORIGIN } from '@/lib/platform';
-import { bridgePaired, enrolRead, pairBridge, sameFinger, type ScannerProbe, type ScannerState } from '@/lib/thumbScanner';
+import { bridgePaired, ENROL_MIN_QUALITY, ENROL_WEAK_QUALITY, enrolRead, pairBridge, sameFinger, type ScannerProbe, type ScannerState } from '@/lib/thumbScanner';
 import { STAFF_ROLES } from '../../../shared/permissions';
 import ScannerSetup from '@/components/ScannerSetup';
 
@@ -69,6 +69,17 @@ export function ScanModal({ who, userId, mine, onClose }: { who: string; userId:
   const [note, setNote] = useState('');
   const [best, setBest] = useState<number | null>(null);
   const [round, setRound] = useState(0);
+  /*
+   * How many presses in a row the reader has turned down, and the bar they are being held to. Some fingers
+   * never reach the bar we ask for, and the screen used to answer every one of those presses with the same
+   * request to try again, for ever. After a few, the person is offered the choice of keeping a weaker press.
+   * The bar lives in a ref because the loop below reads it between presses, and a button has to be able to
+   * move it while that loop is running.
+   */
+  const [misses, setMisses] = useState(0);
+  const [bestMiss, setBestMiss] = useState(0);
+  const [lowered, setLowered] = useState(false);
+  const barRef = useRef(ENROL_MIN_QUALITY);
 
   /*
    * One run of this effect is one whole registration: collect the presses, then save them. It is keyed on the
@@ -83,14 +94,31 @@ export function ScanModal({ who, userId, mine, onClose }: { who: string; userId:
     void (async () => {
       const got: string[] = [];
       let top = 0;
+      let turnedDown = 0;
+      let bestTurnedDown = 0;
       while (!stop && got.length < NEEDED) {
-        const r = await enrolRead();
+        const r = await enrolRead(12, barRef.current);
         if (stop) return;
         if (!r.ok) {
           if (!r.retry) { setPhase('error'); setNote(r.message); return; }
+          // Only a press the reader actually read and judged too faint counts against them; a timeout or a
+          // finger that never landed says nothing about how clear their print is.
+          if (r.quality !== undefined) {
+            turnedDown += 1;
+            setMisses(turnedDown);
+            // The clearest of the presses we turned down. Offering to keep a fainter one is only worth doing
+            // when one of them was actually within reach; otherwise the button refuses too, which is worse
+            // than not offering it.
+            bestTurnedDown = Math.max(bestTurnedDown, r.quality);
+            setBestMiss(bestTurnedDown);
+          }
           if (r.message) setHint(r.message);
           continue;
         }
+        turnedDown = 0;
+        bestTurnedDown = 0;
+        setMisses(0);
+        setBestMiss(0);
         // Two impressions of two different fingers make someone the scanner knows half the time, which reads
         // as a faulty reader rather than a mixed-up registration.
         if (got.length) {
@@ -167,9 +195,39 @@ export function ScanModal({ who, userId, mine, onClose }: { who: string; userId:
         <p className="small muted fp-sub">
           {phase === 'reading' && (hint || `We take ${NEEDED} presses so the finger is recognised however it lands on the glass. Press flat and hold still for a second.`)}
           {phase === 'saving' && 'Keeping all three presses.'}
-          {phase === 'done' && <>{mine ? 'You' : who} can punch in at the scanner now. {NEEDED} presses kept{best !== null ? `, best read ${best} out of 100` : ''}.</>}
+          {phase === 'done' && <>
+            {mine ? 'You' : who} can punch in at the scanner now. {NEEDED} presses kept{best !== null ? `, best read ${best} out of 100` : ''}.
+            {best !== null && best < ENROL_MIN_QUALITY && <> This is a fainter print than we would like, so a punch may need a second press. Registering again on a day the finger is less dry is worth a try.</>}
+          </>}
           {phase === 'error' && note}
         </p>
+
+        {/*
+          * The way out of a finger that will not reach the bar. It appears only after three presses have been
+          * turned down, so nobody is nudged towards a weaker registration before trying properly, and it says
+          * what the trade-off is rather than just lowering the bar quietly.
+          */}
+        {phase === 'reading' && misses >= 3 && !lowered && bestMiss >= ENROL_WEAK_QUALITY && (
+          <div className="fp-weak">
+            <button type="button" className="btn btn-sm" onClick={() => { barRef.current = ENROL_WEAK_QUALITY; setLowered(true); setMisses(0); setHint('Press again and we will keep it, even if it reads faint.'); }}>
+              Keep a fainter press
+            </button>
+            <p className="small muted" style={{ marginTop: 6 }}>
+              Some fingers never read {ENROL_MIN_QUALITY} out of 100 — dry skin and years of work both wear the
+              ridges down. A fainter print still works; punches may just need a second press now and then.
+            </p>
+          </div>
+        )}
+
+        {/* Nothing close to usable has come off this finger, so wiping it again is not the advice to give. */}
+        {phase === 'reading' && misses >= 3 && bestMiss > 0 && bestMiss < ENROL_WEAK_QUALITY && (
+          <p className="small muted fp-weak">
+            This finger is not reading at all well — the clearest press so far was {bestMiss} out of 100.
+            {taken.length === 0
+              ? ' Try another finger from the list below; a thumb worn smooth often registers where an index finger will not.'
+              : ' Cancel and start again on a different finger; a thumb worn smooth often registers where an index finger will not.'}
+          </p>
+        )}
 
         {phase === 'reading' && taken.length === 0 && (
           <label className="fp-finger small muted">

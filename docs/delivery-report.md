@@ -2447,3 +2447,40 @@ failed on the retry channel, as it should have.
 
 The sweep was also checked the other way round, by planting an error in a screen and confirming it was
 caught and attributed to the right one -- a clean sweep is only worth having if it can go dirty.
+
+### Registering a fingerprint was impossible for some fingers
+
+Reported from the shop floor: press after press refused at 54 and 57 out of 100, with the same instruction to
+wipe the finger and try again. The screen was not being difficult for the sake of it, but it was behaving
+exactly as if it were.
+
+The bar for keeping a press was 60, and behind it was a loop with no way out: keep collecting until three
+presses clear 60. For a finger that never reads 60 -- dry skin, ridges worn thin by work, older hands, all
+ordinary in a shop -- that loop never ends. The person is asked for the same finger again for as long as they
+are willing to keep pressing, and there is no button anywhere that says "take what you have". Those two
+screenshots were somebody discovering that.
+
+Worth saying what the 60 was protecting: a weak template really does match badly, for years, and a shop whose
+staff are recognised half the time blames the scanner. That concern was right. Refusing to register anybody
+at all was not the way to act on it.
+
+So the bar stays where it is, and now has something behind it. After three presses are turned down, the
+person is offered a button to keep a fainter one, with the trade-off stated plainly rather than the bar being
+quietly lowered: a fainter print works, punches may need a second press. Accepting drops the bar to 45, not to
+nothing. Below 45 a print genuinely will not match, so those presses are still refused -- and because a button
+that refuses is worse than no button, the offer only appears when one of the turned-down presses was actually
+within reach. When nothing close has come off the finger, the advice changes to the one that helps: this
+finger is not reading, try another, and the clearest reading so far is quoted so the person can see for
+themselves. The registration itself ends by saying the print was fainter than we would like and is worth
+redoing on a day the finger is less dry.
+
+Checked at three strengths by standing in for the reader and driving the real screen. At 70 nothing changes
+and it saves as before; at 54 the offer appears and, once accepted, three presses are kept and saved with the
+warning shown; at 30 no offer appears, the try-another-finger advice does, and the presses are still refused.
+Two of the product's own guards were met along the way and behaved correctly: registration stopped for a
+staff member who had not yet agreed to having a fingerprint stored, and stopped again until a BIOMETRIC_KEY
+was present to seal it with.
+
+NOT VERIFIED ON HARDWARE. The reader was stood in for to exercise the screen, because no MFS100 is attached
+here. What a real finger reads on a real device, and whether a print kept at 45 to 59 is recognised reliably
+at the scanner day to day, still needs the device.

@@ -452,10 +452,18 @@ export interface EnrolRead {
   message: string;
 }
 
-/** The lowest reading we will keep. Below this a print matches badly for years, so it is worth asking again. */
+/** The reading we ask for. Below this a print matches badly for years, so it is worth asking again. */
 export const ENROL_MIN_QUALITY = 60;
+/*
+ * The lowest we will keep at all, once the person has tried for a while and asked us to take what they have.
+ * Plenty of real fingers -- dry, worn thin by work, or simply older -- never read 60 on any press, and a bar
+ * with nothing behind it meant those people could not be registered at all: the screen asked for the same
+ * finger again for as long as they were willing to keep pressing. A weaker print is worth having, so long as
+ * it is their choice and they are told it may take a second try at the scanner.
+ */
+export const ENROL_WEAK_QUALITY = 45;
 
-export async function enrolRead(timeoutSec = 12): Promise<EnrolRead> {
+export async function enrolRead(timeoutSec = 12, minQuality = ENROL_MIN_QUALITY): Promise<EnrolRead> {
   let r: { ErrorCode: string; ErrorDescription?: string; IsoTemplate?: string; Quality?: number; Nfiq?: number };
   try {
     // A low floor on the reader's side so a weak press still comes back and can be talked about, instead of
@@ -472,7 +480,7 @@ export async function enrolRead(timeoutSec = 12): Promise<EnrolRead> {
     return { ok: false, retry: true, message: r.ErrorDescription || 'That press didn’t read. Place the finger flat on the glass and hold still.' };
   }
   const q = r.Quality ?? 0;
-  if (q < ENROL_MIN_QUALITY) {
+  if (q < minQuality) {
     return {
       ok: false, retry: true, quality: q, nfiq: r.Nfiq,
       message: `That press read ${q} out of 100 — not clear enough to keep. Wipe the finger and the glass, press flat over the middle of the window, and hold still for a second.`,

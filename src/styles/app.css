@@ -152,6 +152,8 @@ html.native-ios input, html.native-ios textarea, html.native-ios select { font-s
 .fp-sub { margin: 0; max-width: 34em; }
 .fp-weak { margin: 0; color: var(--amber-700, #b45309); max-width: 34em; }
 .fp-finger { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+/* The offer to keep a fainter press, shown once a few have been turned down. */
+.fp-weak { margin-top: 12px; max-width: 34em; text-align: center; }
 .fp-finger .select { width: auto; }
 
 /* One line per person: name, what is registered, and the button that registers it. */
