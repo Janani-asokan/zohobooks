@@ -51,7 +51,17 @@ export function WhatsappTemplatesCard() {
   const [manual, setManual] = useState(false);
   const [otpTest, setOtpTest] = useState<Result>(null);
   const s = q.data;
-  useEffect(() => { if (s) setF({ integratedNumber: s.integratedNumber, pay: s.pay, otp: s.otp }); }, [s]);
+  // Fill in over the defaults rather than replacing them. A server that leaves a field out -- an older one
+  // during a deploy, say -- would otherwise hand an undefined straight to an input, which empties the box and
+  // can white-screen the page; this way the worst case is a field showing its default.
+  useEffect(() => {
+    if (!s) return;
+    setF((prev) => ({
+      integratedNumber: s.integratedNumber ?? '',
+      pay: { ...prev.pay, ...s.pay },
+      otp: { ...prev.otp, ...s.otp, template: { ...prev.otp.template, ...s.otp?.template } },
+    }));
+  }, [s]);
 
   const numbers = useQuery({
     queryKey: ['platform', 'whatsapp', 'numbers'],

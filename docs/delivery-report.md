@@ -2416,3 +2416,34 @@ fresh-database requirement, are now written at the top of the file.
 Eleven of eleven pass, and the run was repeated to be sure the intermittent one had really gone. Worth
 saying plainly: a smoke test that nobody runs rots, and this one had. It is worth running before each
 release rather than once a year.
+
+### A white screen on the Configuration page, and the sweep that found it
+
+With the smoke test working again, it was worth asking a cheaper question of every screen rather than a deep
+question of a few: does it load at all? A new check (`npm run test:sweep`) signs in as the owner and then as
+the super admin, visits all 58 screens, and fails on anything that throws, logs an error, returns a 5xx or
+comes up blank. It reads the list of screens out of the router as it runs, so one added later is swept
+without anyone remembering to add it.
+
+Fifty-seven screens were clean. The fifty-eighth, Super admin → Configuration, logged a React warning about
+an input losing its value. Followed up, it was not a warning:
+
+The save for the WhatsApp sign-in code accepts five things -- the widget ID, whether it is on, the retry
+channel, whether the code goes by MSG91's widget or by an approved template, and which template. All five
+are stored. The read-back returned two of them. So the retry channel always looked empty, a sign-in code
+configured to travel by template quietly read as the widget, and -- because the template object itself was
+absent -- choosing "an approved WhatsApp template" from the dropdown took the entire page down to a white
+screen. Measured: the page went from eleven thousand characters of content to nothing. The save answers with
+the same truncated shape, so this bit immediately, not only on reload.
+
+That page is where the real GSTIN, the registered address and the MSG91 template IDs have to be entered
+before launch, which is to say it is a page somebody is about to spend an hour in.
+
+Fixed in two places. The read now returns everything the save accepts. Separately, the form now fills in over
+its own defaults instead of trusting the payload wholesale, so a field missing from any future response can
+leave a box empty but can no longer white-screen the page. A test saves all five values and insists they come
+back, both in the save's own answer and on the next read; it was run against the unfixed code first and
+failed on the retry channel, as it should have.
+
+The sweep was also checked the other way round, by planting an error in a screen and confirming it was
+caught and attributed to the right one -- a clean sweep is only worth having if it can go dirty.

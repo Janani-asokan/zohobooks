@@ -324,7 +324,19 @@ const waView = async () => {
     ready,
     integratedNumber: s.integratedNumber ?? '',
     pay: { name: s.pay?.name ?? '', lang: s.pay?.lang ?? '', enabled: !!s.pay?.enabled, vars: s.pay?.vars ?? [] },
-    otp: { widgetId: s.otp?.widgetId ?? '', enabled: !!s.otp?.enabled },
+    /*
+     * Everything the save accepts has to come back. These three were stored and never read, so the form -- which
+     * fills itself from this -- showed an empty retry channel, quietly reported a saved template as the widget,
+     * and, because the template object itself was missing, took the whole Configuration page down the moment
+     * anyone chose "an approved WhatsApp template".
+     */
+    otp: {
+      widgetId: s.otp?.widgetId ?? '',
+      enabled: !!s.otp?.enabled,
+      retryChannel: s.otp?.retryChannel ?? '',
+      mode: s.otp?.mode === 'template' ? 'template' : 'widget',
+      template: { name: s.otp?.template?.name ?? '', lang: s.otp?.template?.lang ?? '' },
+    },
     values: PAY_VALUES,
   };
 };
