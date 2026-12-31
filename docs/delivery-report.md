@@ -2597,3 +2597,43 @@ why.
 The sweep covers the super admin console only when that account is past its first-password prompt; where it
 is not, the sweep says so and covers the shop screens alone, rather than appearing to pass on screens it
 never opened.
+
+### A name that a spreadsheet would run as a formula
+
+A spreadsheet treats a cell beginning =, + or @ as a formula. Nothing we export is ever meant as one, but a
+customer recorded as =HYPERLINK("http://example.invalid","Click") became a live link in the spreadsheet of
+whoever opened the export, and the shop had typed no formula. Checked before changing anything: a customer
+saved under exactly that name went into the CSV as a working formula.
+
+This had been left open because the obvious guard -- an apostrophe in front -- would break the "CSV for
+re-import" the Customers page offers, which is a fair objection to making exports safe and imports broken.
+Both halves are now handled: the value goes out behind an apostrophe, which spreadsheets read as "this is
+text" and do not display, and the importers take that apostrophe off again. Exported a guarded file from the
+running app and fed it straight back: 7 rows updated, none duplicated, no errors, and the name returned
+exactly as it was stored.
+
+One deliberate exception. Every money column in a report is already a string by the time it is written, so
+guarding "-1234.56" would make Excel treat the column as text -- no sorting, no totals, which is precisely
+what an accountant opens the file to do. "-1+1" is a formula and is guarded; "-1234.56" is an amount and is
+left alone. Phone numbers written "+91 98400 ..." are now guarded too, which is a small bonus: Excel used to
+show those as #NAME?.
+
+### Measured, and deliberately not changed: the invoice list
+
+Standing note said to stop the sales list sending every invoice's line items. Measured on real data first,
+and the note was wrong on both counts.
+
+The lines are used: "Repeat last bill", on the POS screen and the invoice form, finds a particular customer's
+most recent bill in that list and reads its items. Removing them would have broken a working feature quietly,
+which is what a plausible-sounding optimisation does when nobody measures it.
+
+And the saving would not have been the point. An invoice carries 50 fields and about 1,828 bytes, of which
+lines are 419 (24%) and the customer snapshot 247 (14%); the rest is a long tail of small fields. The real
+cost is that the list has no LIMIT at all -- five screens, the dashboard among them, fetch every invoice a
+shop has ever issued. At 5,000 invoices that is roughly 9 MB per screen, and trimming a quarter off it does
+not fix that.
+
+A cap cannot simply be added either: the Reports screen builds its financial-year selector from the full
+list, so capping would silently hide earlier years. Doing this properly means a paginated or summary endpoint
+and changes to all five callers, including the live billing path. That is a real piece of work with real
+regression risk on the screen a shop earns its money through, so it is written down rather than slipped in.

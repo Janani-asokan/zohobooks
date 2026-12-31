@@ -1,7 +1,24 @@
 /** RFC 4180-ish CSV helpers (quotes, embedded commas/newlines). Excel opens these directly. */
+
+/**
+ * A spreadsheet runs a cell that begins =, + or @ as a formula. Nothing here is ever meant as one: a customer
+ * called =HYPERLINK("http://example.invalid","Click") is a live link in whoever opens the export, and the shop
+ * typed no formula. Such a value goes out behind an apostrophe, which spreadsheets read as "this is text" and
+ * do not display, and which parseCsv takes off again so our own "CSV for re-import" round-trips.
+ *
+ * A plain negative number is deliberately left alone. Every money column in a report is a string by the time
+ * it reaches here, and guarding "-1234.56" would make Excel treat the whole column as text: no sorting, no
+ * totals. "-1+1" is a formula; "-1234.56" is an amount, and an accountant needs it to behave like one.
+ */
+const FORMULA_LEAD = /^[=+@\t\r]/;
+const PLAIN_NUMBER = /^-?\d+(?:\.\d+)?$/;
+const guard = (s: string) => (FORMULA_LEAD.test(s) || (s.startsWith('-') && !PLAIN_NUMBER.test(s)) ? `'${s}` : s);
+/** Takes off the apostrophe that guard() added, and only that one. */
+const unguard = (s: string) => (s.startsWith("'") && (FORMULA_LEAD.test(s.slice(1)) || s.slice(1).startsWith('-')) ? s.slice(1) : s);
+
 export function toCsv(rows: Array<Record<string, unknown>>, columns: Array<{ key: string; label: string }>): string {
   const esc = (v: unknown) => {
-    const s = v === null || v === undefined ? '' : String(v);
+    const s = guard(v === null || v === undefined ? '' : String(v));
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return [columns.map((c) => esc(c.label)).join(','), ...rows.map((r) => columns.map((c) => esc(r[c.key])).join(','))].join('\r\n');
@@ -29,7 +46,7 @@ export function parseCsvRaw(text: string): { headers: string[]; rows: Array<Reco
     seen.set(base, n);
     return n === 1 ? base : `${base} (${n})`;
   });
-  return { headers, rows: body.map((r) => Object.fromEntries(headers.map((h, i) => [h, (r[i] ?? '').trim()]))) };
+  return { headers, rows: body.map((r) => Object.fromEntries(headers.map((h, i) => [h, unguard((r[i] ?? '').trim())]))) };
 }
 
 function splitCsv(text: string, sep = ','): string[][] {
@@ -84,5 +101,5 @@ export function parseCsv(text: string): Array<Record<string, string>> {
   const [head, ...body] = rows;
   if (!head) return [];
   const keys = head.map((h) => h.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''));
-  return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] ?? '').trim()])));
+  return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, unguard((r[i] ?? '').trim())])));
 }
