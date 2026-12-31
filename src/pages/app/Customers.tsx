@@ -294,7 +294,7 @@ export default function Customers() {
         text={<>{del?.companyName || del?.name} ({del?.customId}) will be removed. Their ID won’t be reused.</>}
         onConfirm={() => remove.mutate(del!.id)}
       />
-      <CsvImport open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/customers/import" title="Import customers" template={CUSTOMER_TEMPLATE} invalidate={['customers', 'nextCustomerId']} />
+      <CsvImport kind="customers" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/customers/import" title="Import customers" template={CUSTOMER_TEMPLATE} invalidate={['customers', 'nextCustomerId']} />
     </div>
   );
 }

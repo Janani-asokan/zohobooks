@@ -348,7 +348,7 @@ export default function Items() {
       {openId && items.find((i) => i.id === openId) && <StockDrawer item={items.find((i) => i.id === openId)!} onClose={() => setOpenId(null)} canWrite={canWrite} showCost={me.can('items.cost')} onEdit={(it) => openEdit(it)} />}
 
       <PriceListImport open={pdfImportOpen} onClose={() => setPdfImportOpen(false)} />
-      <CsvImport open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/items/import" title="Import items" template={ITEM_TEMPLATE} invalidate={['items', 'stockAlerts']} />
+      <CsvImport kind="items" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/items/import" title="Import items" template={ITEM_TEMPLATE} invalidate={['items', 'stockAlerts']} />
 
       <ConfirmModal open={!!del} onClose={() => setDel(null)} title="Archive item?" confirmLabel="Archive"
         text={<>“{del?.name}” will be hidden from your catalogue and billing. Past invoices keep their details.</>} onConfirm={() => archive.mutate(del!.id)} />

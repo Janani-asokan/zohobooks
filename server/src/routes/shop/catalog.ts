@@ -9,6 +9,7 @@ import { badRequest, parse } from '../../http';
 import { branchByName, primaryBranchId, requireRow } from '../../services/common';
 import { moveStock } from '../../services/stock';
 import { parseCsv, toCsv } from '../../../../shared/csv';
+import { fillCanonical } from '../../../../shared/columnMap';
 import { DEFAULT_GENERATOR, barcodeKey, newShopBarcode, nextCode, type GeneratorSettings } from '../../../../shared/barcode';
 import { allowed, T } from './ctx';
 import { SerialImport, imei2Cell, looksLikeRowNumbers, serialCell, splitSerialCell } from '../../services/importSerials';
@@ -363,7 +364,8 @@ catalogRouter.post(
   perm('items.write'),
   T(async (db, req, c) => {
     const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
-    const rows = parseCsv(csv);
+    // Fill in our column names from whatever the shop's own software called them, before anything is read.
+    const { rows, columns } = fillCanonical(parseCsv(csv), 'items');
     if (!rows.length) throw badRequest('The file has no data rows');
     if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
     const slabs = await many(db, 'SELECT id, rate FROM tax_slabs WHERE active');
@@ -444,7 +446,7 @@ catalogRouter.post(
     if (stockFromSerials) serialImp.warnings.push('For items with IMEI / serial numbers, stock was counted from the numbers (one unit each), not the Stock column');
     if (where.unknown.size) serialImp.warnings.push(`No store or warehouse named ${[...where.unknown].slice(0, 5).map((n) => `“${n}”`).join(', ')}; that stock went to your main branch. Create the warehouse (Inventory → Warehouses) and import again, or move it with a transfer`);
     await audit(db, req, c.shopId, 'import', 'item', '', { created, updated, errors: errors.length, serials: serialImp.added });
-    return { created, updated, errors, serials: serialImp.added, warnings: serialImp.warnings.slice(0, 50) };
+    return { created, updated, errors, serials: serialImp.added, warnings: serialImp.warnings.slice(0, 50), columns };
   }),
 );
 

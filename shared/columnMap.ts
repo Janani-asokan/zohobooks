@@ -106,3 +106,33 @@ export const cleanNumber = (v: string | undefined) => {
   const m = (v ?? '').replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
   return m ? Number(m[0]) : NaN;
 };
+
+/** What a column was read as, for telling the person what we understood of their file. */
+export interface ColumnReport { mapped: Array<{ from: string; to: string }>; ignored: string[] }
+
+/**
+ * Fills our own field names into rows that came from somebody else's spreadsheet, and says what it understood.
+ *
+ * The Data Transfer screen has long mapped columns for a file of any shape. The Import button on the Customers
+ * and Items pages did not: it looked for the exact names our export writes, so a sheet headed "Customer Name"
+ * or "Item Name" -- which is to say almost every sheet a shop already owns -- imported as row after row of
+ * "Name is required". Both doors now use the one list of synonyms above, so neither can drift from the other.
+ *
+ * The file's own columns are left in place and only empty fields are filled, so a file our export wrote reads
+ * exactly as it always did, and the hand-written fallbacks in the importers keep working.
+ */
+export function fillCanonical(rows: Array<Record<string, string>>, kind: ImportKind): { rows: Array<Record<string, string>>; columns: ColumnReport } {
+  const report: ColumnReport = { mapped: [], ignored: [] };
+  if (!rows.length) return { rows, columns: report };
+  const headers = Object.keys(rows[0]!);
+  const mapping = guessMapping(kind, headers);
+  const claimed = new Set<string>();
+  for (const [field, header] of Object.entries(mapping)) {
+    if (!header) continue;
+    claimed.add(header);
+    if (norm(header) !== norm(field)) report.mapped.push({ from: header, to: field });
+    for (const row of rows) if (!row[field]) row[field] = (row[header] ?? '').trim();
+  }
+  report.ignored = headers.filter((h) => !claimed.has(h) && (rows[0]![h] ?? '') !== '');
+  return { rows, columns: report };
+}

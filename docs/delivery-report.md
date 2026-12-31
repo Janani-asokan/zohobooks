@@ -2540,3 +2540,42 @@ across all 58 screens.
 One practical note for whoever runs it: the console refuses to open while the super admin is still on the
 demo password, so the sweep says it skipped those seven screens rather than reporting them as broken. If the
 console needs sweeping, give that account its own password first.
+
+### Importing a spreadsheet somebody else's software wrote
+
+Asked whether Excel import is finished, and for columns to be matched to ours automatically so that a shop
+has nothing to sort out by hand. Most of it was already there, one well-used door was not, and that door was
+the one a shop would actually try.
+
+What already worked: Excel itself. The import dialog takes an .xlsx as it is -- it is read in the browser, so
+IMEIs and long codes keep every digit -- and an old .xls is turned away with the two clicks that convert it
+rather than a complaint. And the Data Transfer screen has long worked out, on its own, whether a file is a
+list of contacts, suppliers, items or sales, and which column is which, for all four.
+
+What did not: the Import button on the Customers page and the Items page. Those went by our own column names
+-- name, sku, hsn, sp1 -- so a sheet headed "Customer Name", "Item Name", "GST No", "Mobile Number", "HSN
+Code" or "Selling Price" matched nothing. Measured before changing anything: every row of a perfectly good
+Tally-style file was refused with "Required", which tells the shop nothing about what to do. That is the
+button most people will press, because it sits on the page they are already looking at.
+
+Both doors now read columns through the one list of synonyms that the Data Transfer screen was already using.
+Worth recording that the first attempt at this wrote a second list of synonyms beside the existing one; that
+was backed out before it went anywhere, because two lists of this kind drift apart and the next person has no
+way of telling which is in force.
+
+Matching is added to a row rather than substituted into it, so a file our own export wrote is read exactly as
+it was before -- there is a test for that specifically, alongside the two that would have failed yesterday.
+
+The other half is being told what was understood. Choosing a file now shows, before anything is imported,
+what we made of each column, in the shop's own words:
+
+    Customer Name → Name     Mobile Number → Phone
+    GST No → GSTIN           Billing Address → Address
+    Not used: Credit Days
+
+and, where a column we must have is missing, says which one and what to do about it. The guesswork is the
+same guesswork the server will do, so what is shown is what will happen.
+
+Checked by driving the real screens: a Tally-style CSV of contacts imported with every column matched, and a
+genuine .xlsx of items, headed the way another product heads them, imported with all eight columns matched
+and nothing left over.

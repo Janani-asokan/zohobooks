@@ -20,6 +20,7 @@ import { computeTotals } from '../../../../shared/calc';
 import { formatInvoiceNumber, fyLabel, invoiceCounterKey } from '../../../../shared/fy';
 import { canonicalState, EMAIL_RE, GSTIN_RE, gstinMatchesState, isInterState } from '../../../../shared/gst';
 import { parseCsv, toCsv } from '../../../../shared/csv';
+import { fillCanonical } from '../../../../shared/columnMap';
 import { afterCommit, T } from './ctx';
 import { notifyPaymentOnWhatsapp } from '../../services/msg91Whatsapp';
 import { MOBILE_RULE, isValidMobileOrEmpty, normalizeMobile } from '../../../../shared/phone';
@@ -264,7 +265,8 @@ salesRouter.post(
   perm('customers.write'),
   T(async (db, req, c) => {
     const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
-    const rows = parseCsv(csv);
+    // Fill in our column names from whatever the shop's own software called them, before anything is read.
+    const { rows, columns } = fillCanonical(parseCsv(csv), 'customers');
     if (!rows.length) throw badRequest('The file has no data rows');
     if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
     const org = await getOrg(db, c.shopId);
@@ -305,7 +307,7 @@ salesRouter.post(
       }
     }
     await audit(db, req, c.shopId, 'import', 'customer', '', { created, updated, errors: errors.length });
-    return { created, updated, errors, warnings };
+    return { created, updated, errors, warnings, columns };
   }),
 );
 
