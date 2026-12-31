@@ -56,6 +56,34 @@ const signIn = async (email, password) => {
   await welcome.waitFor({ state: 'visible', timeout: 3000 }).then(() => welcome.click(), () => undefined);
 };
 
+/*
+ * DEEP=1 also works the controls on each screen. Only the two kinds that cannot commit anything on their own
+ * are touched: a tab, and a dropdown moved through its options and put back. Buttons are deliberately left
+ * alone -- among them are Delete, Send and Pay, and a sweep that presses those is a sweep nobody dares run.
+ *
+ * This is worth the extra minutes because the one real fault the shallow pass turned up -- a page that went
+ * blank -- needed a dropdown changed before it showed itself. Loading a screen proves less than it looks.
+ */
+const poke = async () => {
+  const tabs = await page.locator('[role=tab], .tabs a, .tabs button').all();
+  for (const tab of tabs.slice(0, 8)) {
+    if (!(await tab.isVisible().catch(() => false))) continue;
+    await tab.click({ timeout: 4000 }).catch(() => undefined);
+    await page.waitForTimeout(220);
+  }
+  const selects = await page.locator('select:not([disabled])').all();
+  for (const sel of selects.slice(0, 10)) {
+    if (!(await sel.isVisible().catch(() => false))) continue;
+    const values = await sel.locator('option').evaluateAll((os) => os.map((o) => o.value)).catch(() => []);
+    const was = await sel.inputValue().catch(() => null);
+    for (const v of values.slice(0, 6)) {
+      await sel.selectOption(v, { timeout: 4000 }).catch(() => undefined);
+      await page.waitForTimeout(180);
+    }
+    if (was !== null) await sel.selectOption(was, { timeout: 4000 }).catch(() => undefined);
+  }
+};
+
 const sweep = async (list) => {
   recording = true;
   for (const route of list) {
@@ -65,6 +93,7 @@ const sweep = async (list) => {
       await page.waitForLoadState('networkidle', { timeout: 12_000 }).catch(() => undefined);
       await page.waitForTimeout(250);
       if (await page.evaluate(() => (document.body.innerText || '').trim().length < 40)) note('blank', 'the screen rendered almost no text');
+      if (process.env.DEEP) await poke();
     } catch (e) { note('nav', String(e).split('\n')[0].slice(0, 120)); }
   }
   recording = false;

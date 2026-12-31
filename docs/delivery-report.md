@@ -2512,3 +2512,31 @@ NOT VERIFIED ON HARDWARE, and this is the change most in need of it. Whether a p
 forties and fifties is recognised reliably at a real scanner, morning after morning, is exactly the question
 a stood-in reader cannot answer. If punches start being missed, the number to raise is ENROL_MIN_QUALITY in
 src/lib/thumbScanner.ts, and the reader floor beneath it.
+
+### Nothing else was blocking a faint finger, and the sweep now works the controls
+
+Two pieces of follow-up, one that found nothing and one that makes the finding easier next time.
+
+First, the question the last change raised: having lowered what the reader will hand back, is there anything
+further along that still turns a faint print away? Traced the whole path. The punch that a signed-in person
+makes sends the reading as proof of presence, not as a question of who they are, and does not judge it. The
+server records the reading in the audit trail and gates nothing on it. The kiosk asks the scanner's own
+software whether the print matches anyone enrolled, and that software answers yes or no on its own terms --
+there is no threshold of ours anywhere in between. So the chain holds together: ask for 50, keep down to 45
+if the person chooses, let the reader hand back 45, and let the matcher decide. Nothing to change.
+
+Second, the sweep. It loads every screen, which is what found the Configuration page -- but only because that
+page complained in the console as it loaded. The fault itself, a page going blank, needed a dropdown to be
+changed before it appeared. Loading a screen proves less than it looks.
+
+So DEEP=1 now works the controls too: every tab is clicked, and every dropdown is moved through its options
+and put back. Buttons are deliberately left alone. Among them are Delete, Send and Pay, and a sweep that
+presses those is a sweep nobody will dare run -- which makes it worthless, however much it might find.
+
+Checked that it bites by planting a crash behind the very dropdown that caused the original fault: six
+reports, on the right screen, and the file confirmed back to no change afterwards. The real run is clean
+across all 58 screens.
+
+One practical note for whoever runs it: the console refuses to open while the super admin is still on the
+demo password, so the sweep says it skipped those seven screens rather than reporting them as broken. If the
+console needs sweeping, give that account its own password first.
