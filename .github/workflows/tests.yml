@@ -59,3 +59,58 @@ jobs:
       - name: Fail when a test failed
         if: steps.run.outcome == 'failure'
         run: exit 1
+
+  # Nothing ran `tsc` until now: both projects type-check clean on every push, and a break fails the build
+  # rather than waiting to be noticed by hand.
+  typecheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Web and shared code
+        run: npx tsc -b
+      - name: Server
+        run: npx tsc -p server/tsconfig.json --noEmit
+
+  # The browser journeys. These existed but nothing ran them, and they had quietly rotted to three of eleven
+  # steps passing before anyone looked -- which is the whole argument for this job.
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: ledgerly, POSTGRES_PASSWORD: ledgerly, POSTGRES_DB: ledgerly }
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U ledgerly" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://ledgerly:ledgerly@localhost:5432/ledgerly
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Browser
+        run: npx playwright install --with-deps chromium
+      - name: Point the server at the same browser, so the PDF step has one to drive
+        run: echo "CHROMIUM_PATH=$(node -e "console.log(require('playwright').chromium.executablePath())")" >> "$GITHUB_ENV"
+      - name: Fresh database
+        run: npm run db:migrate && npm run db:seed
+      - name: Start the app
+        run: |
+          npm run dev > /tmp/dev.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf -o /dev/null http://localhost:5173/ && curl -sf -o /dev/null http://localhost:4000/api/public/pricing && break
+            sleep 2
+          done
+          curl -sf -o /dev/null http://localhost:5173/ || { echo "the app never came up:"; tail -40 /tmp/dev.log; exit 1; }
+      - name: Main journeys for each role
+        run: npm run test:e2e
+      - name: Every screen, with its tabs and dropdowns
+        run: DEEP=1 npm run test:sweep
+      - name: What the app logged
+        if: failure()
+        run: tail -60 /tmp/dev.log

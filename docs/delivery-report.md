@@ -2579,3 +2579,21 @@ same guesswork the server will do, so what is shown is what will happen.
 Checked by driving the real screens: a Tally-style CSV of contacts imported with every column matched, and a
 genuine .xlsx of items, headed the way another product heads them, imported with all eight columns matched
 and nothing left over.
+
+### The tests now actually run on every push
+
+Two jobs that should have existed all along.
+
+Nothing in the build ran `tsc`. The nightly job runs the unit tests and writes the Excel report, and that is
+all it has ever done -- a type error reached the repository and sat there until somebody happened to run a
+build by hand.
+
+Nothing ran the browser journeys either, and that is not a theoretical worry: they had rotted to three of
+eleven steps passing before anyone looked. A test nobody runs is a test that is quietly wrong. Both the
+eleven role journeys and the sweep of all 58 screens, with their tabs and dropdowns, now run on each push
+against a freshly seeded database, with the app's own log printed when something fails so a red build says
+why.
+
+The sweep covers the super admin console only when that account is past its first-password prompt; where it
+is not, the sweep says so and covers the shop screens alone, rather than appearing to pass on screens it
+never opened.
