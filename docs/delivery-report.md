@@ -2307,3 +2307,22 @@ further than they look: the year dropdown is built from the invoices already loa
 same array, and the list is one of the responses cached for working offline, where something may well want
 those lines. That is a change to make deliberately, with the screen in front of you, not quietly in the week
 of a launch. Worth putting on the list for the first quiet month after.
+
+### Two promises the label module makes, now held to
+
+The barcode and label module was the biggest block of routes with no test of their own -- though as noted
+earlier, the drawing, fitting, layout and barcode maths underneath them are all tested separately. What was
+untested was the HTTP layer, and two promises a shop leans on rather than reads about.
+
+The first is that a label design it has approved does not change underneath it. Publishing takes a copy of
+the draft as a numbered version, and the shop carries on editing afterwards; the test publishes a design,
+changes the draft, publishes again, and reads both stored versions back out of the database to check the
+first still says what it said. Broken on purpose -- by having an edit write over the published copies -- it
+fails, so it is testing something.
+
+The second is that pressing print twice does not print twice. A job carries a key, and a repeat returns the
+job already made rather than a second one. Taking that check out turned up something good: the repeat then
+comes back 409 rather than printing, because the database has a unique index on the shop and that key. The
+guard is in two places, which is the right number for a thing that costs a roll of labels when it fails.
+
+Nothing needed fixing here. Both tests were written to fail first and then watched to pass.
