@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ExportMenu } from '@/components/ExportMenu';
+import { CsvImport } from '@/components/CsvImport';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Truck, Phone, Mail, ClipboardList, FileText, X } from 'lucide-react';
+import { Plus, Truck, Phone, Mail, ClipboardList, FileText, X, Upload } from 'lucide-react';
 import { api, fieldErrors } from '@/api/client';
 import { useBills, useMut, usePurchaseOrders, useVendors } from '@/api/hooks';
 import { useShopUser } from '@/context/AuthContext';
@@ -18,6 +19,8 @@ import { useShopUser as useMe } from '@/context/AuthContext';
 import type { Bill, Vendor } from '@/api/types';
 import { EMAIL_RULE, VENDOR_PHONE_RULE, isValidEmailOrEmpty, isValidVendorPhoneOrEmpty } from '../../../shared/contact';
 import { EmailInput, VendorPhoneInput } from '@/components/QuickAdd';
+
+const VENDOR_TEMPLATE = 'Name,GSTIN,Phone,Email,State\r\nShankar Steels,33AABCS1234M1Z7,9840055555,shankar@example.com,Tamil Nadu\r\nNila Packaging,,044 2345 6789,nila@example.com,Tamil Nadu\r\n';
 
 function VendorFiles({ id }: { id: string }) {
   const me = useMe();
@@ -86,6 +89,8 @@ export default function Vendors() {
   const err = (k: keyof typeof errs) => (touched ? errs[k] : '') || serverErr[k] || '';
   const fyStart = (() => { const d = new Date(); const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-04-01`; })();
 
+  const [importOpen, setImportOpen] = useState(false);
+
   return (
     <div className="page">
       <PageHeader title="Vendors" subtitle="The suppliers you buy from — with what you owe each of them."
@@ -93,7 +98,7 @@ export default function Vendors() {
           title: 'Vendors', subtitle: `${rows.length} vendors`, filename: 'vendors',
           columns: [{ label: 'Vendor' }, { label: 'GSTIN' }, { label: 'State' }, { label: 'Phone' }, { label: 'Email' }, { label: 'Payable', money: true }],
           rows: rows.map((v) => ({ cells: [v.name, v.gstin, v.state, v.phone, v.email, v.payable] })),
-        })} />{canWrite && <button className="btn btn-primary" onClick={start}><Plus size={16} /> New Vendor</button>}</>} />
+        })} />{canWrite && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}{canWrite && <button className="btn btn-primary" onClick={start}><Plus size={16} /> New Vendor</button>}</>} />
       <Hint id="vendors" title="Why add vendors?">
         <p>Vendors are needed for purchase orders, bills and expenses. Add their <strong>GSTIN</strong> so the GST you pay them is counted as input tax credit in GSTR-3B.</p>
       </Hint>
@@ -155,6 +160,9 @@ export default function Vendors() {
           <Field label="Email" error={err('email')} hint="Optional"><EmailInput value={vendor.email} invalid={!!err('email')} onChange={(v) => setVendor({ ...vendor, email: v })} /></Field>
         </div>
       </Modal>
+
+      <CsvImport kind="vendors" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/vendors/import"
+        title="Import vendors" template={VENDOR_TEMPLATE} invalidate={['vendors']} />
     </div>
   );
 }

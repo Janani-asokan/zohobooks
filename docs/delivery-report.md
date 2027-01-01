@@ -2637,3 +2637,31 @@ A cap cannot simply be added either: the Reports screen builds its financial-yea
 list, so capping would silently hide earlier years. Doing this properly means a paginated or summary endpoint
 and changes to all five callers, including the live billing path. That is a real piece of work with real
 regression risk on the screen a shop earns its money through, so it is written down rather than slipped in.
+
+### Suppliers can be imported too
+
+The Customers page and the Items page each had an Import button. The Vendors page had an export and nothing
+to put anything back in with, so a shop arriving from other software could bring its customer list and its
+stock and then had to retype its suppliers by hand. The shared list of column synonyms already described
+vendors, and the Data Transfer screen already imported them -- only the door on the page itself was missing.
+
+It reads columns the way the other two do: a sheet headed "Supplier Name", "GST No" or "Contact No" is
+understood with nothing renamed, and the preview says so before anything is imported.
+
+A row matching a supplier already here -- by GSTIN, or failing that by name -- updates it instead of adding a
+second copy, so correcting a few phone numbers in a spreadsheet and sending the file back does what the shop
+means by it. The Data Transfer screen deliberately still skips such rows rather than updating: that one is a
+one-time migration, where leaving existing records alone is the safer reading, and this is the maintenance
+door. Checked by importing the same file twice through the real screen: the second pass reported two updated,
+none created, and the table stayed at five rows.
+
+A supplier is kept even when a phone number, email or GSTIN in the file is unusable: the row is saved without
+that one field and named in the warnings, rather than being refused entire.
+
+### Checked across the turn of the year
+
+The whole suite was run again on 1 January, since anything keyed to a calendar year would fail then and not
+in December: 1,184 tests, all passing. Leave allowances reset by calendar year, which is how they are meant
+to work, and a year with no holidays entered yet shows "No holidays yet" with a prompt to add them rather
+than quietly treating the days as ordinary working days. Nothing financial was at risk -- that all keys off
+the April year.

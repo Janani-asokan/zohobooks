@@ -6,11 +6,13 @@ import { perm, todayISO } from '../../auth';
 import { audit } from '../../audit';
 import { many, one, type Db } from '../../db';
 import { badRequest, conflict, notFound, parse } from '../../http';
-import { primaryBranchId, requireRow } from '../../services/common';
+import { getOrg, primaryBranchId, requireRow } from '../../services/common';
 import { seriesNumber } from '../../services/financialYear';
 import { checkSerialList, moveStock, receiveSerials } from '../../services/stock';
 import { buildPurchaseLines, purchaseLineInput, purchaseTotals } from './purchasing';
-import { GSTIN_RE } from '../../../../shared/gst';
+import { GSTIN_RE, INDIAN_STATES } from '../../../../shared/gst';
+import { parseCsv } from '../../../../shared/csv';
+import { fillCanonical } from '../../../../shared/columnMap';
 import { T } from './ctx';
 import { EMAIL_RULE, VENDOR_PHONE_RULE, isValidEmailOrEmpty, isValidVendorPhoneOrEmpty, normalizeEmail, normalizeVendorPhone } from '../../../../shared/contact';
 
@@ -43,6 +45,62 @@ moneyRouter.post(
     const v = await one(db, 'INSERT INTO vendors (id, shop_id, name, gstin, phone, email, state) VALUES (coalesce($7::uuid, gen_random_uuid()), $1,$2,$3,$4,$5,$6) RETURNING *', [c.shopId, b.name, b.gstin, b.phone, b.email, b.state, b.id ?? null]);
     await audit(db, req, c.shopId, 'create', 'vendor', v.id, { name: b.name });
     return serializeVendor(v);
+  }),
+);
+
+/**
+ * Suppliers from a spreadsheet, the same way customers and items arrive.
+ *
+ * The Vendors page had an export and no import, so a shop coming from other software could bring its customer
+ * list and its stock but had to retype its suppliers. Columns are read through the shared list of synonyms, so
+ * a sheet headed "Supplier Name", "GST No" or "Contact No" is understood without anyone renaming anything.
+ *
+ * A row that matches a supplier already here -- by GSTIN, or failing that by name -- updates it rather than
+ * adding a second copy, so correcting a few phone numbers in Excel and sending the file back does what the
+ * shop means by it. (The Data Transfer screen skips such rows instead: that one is a one-time migration, where
+ * leaving existing records untouched is the safer reading. This is the maintenance door.)
+ */
+moneyRouter.post(
+  '/vendors/import',
+  perm('purchases.write'),
+  T(async (db, req, c) => {
+    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
+    const { rows, columns } = fillCanonical(parseCsv(csv), 'vendors');
+    if (!rows.length) throw badRequest('The file has no data rows');
+    if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
+    const org = await getOrg(db, c.shopId);
+    const errors: Array<{ row: number; error: string }> = [];
+    const warnings: string[] = [];
+    let created = 0;
+    let updated = 0;
+    for (const [i, r] of rows.entries()) {
+      const name = (r.name ?? '').trim();
+      // A supplier is worth keeping even when a phone number or an email in the file is unusable: the row is
+      // saved without it and named here, rather than being refused outright.
+      let phone = (r.phone ?? '').trim();
+      if (phone && !isValidVendorPhoneOrEmpty(phone)) { warnings.push(`Row ${i + 2}${name ? ` (${name})` : ''}: “${phone.slice(0, 30)}” isn’t a valid mobile or landline number, saved without it`); phone = ''; }
+      let email = (r.email ?? '').trim();
+      if (email && !isValidEmailOrEmpty(email)) { warnings.push(`Row ${i + 2}${name ? ` (${name})` : ''}: “${email.slice(0, 60)}” isn’t a valid email address, saved without it`); email = ''; }
+      let gstin = (r.gstin ?? '').replace(/\s/g, '').toUpperCase();
+      if (gstin && !GSTIN_RE.test(gstin)) { warnings.push(`Row ${i + 2}${name ? ` (${name})` : ''}: “${gstin.slice(0, 20)}” isn’t a valid GSTIN, saved without it`); gstin = ''; }
+      const state = INDIAN_STATES.find((x) => x.toLowerCase() === (r.state ?? '').trim().toLowerCase()) ?? org.state;
+      const p = vendorBody.safeParse({ name, gstin, phone, email, state });
+      if (!p.success) { errors.push({ row: i + 2, error: p.error.issues[0]!.message }); continue; }
+      const match = await one(db,
+        'SELECT id FROM vendors WHERE shop_id = $1 AND (($2 <> \'\' AND gstin = $2) OR lower(name) = lower($3)) LIMIT 1',
+        [c.shopId, p.data.gstin, p.data.name]);
+      if (match) {
+        await db.query('UPDATE vendors SET name=$3, gstin=$4, phone=$5, email=$6, state=$7 WHERE shop_id=$1 AND id=$2',
+          [c.shopId, match.id, p.data.name, p.data.gstin, p.data.phone, p.data.email, p.data.state]);
+        updated++;
+      } else {
+        await db.query('INSERT INTO vendors (shop_id, name, gstin, phone, email, state) VALUES ($1,$2,$3,$4,$5,$6)',
+          [c.shopId, p.data.name, p.data.gstin, p.data.phone, p.data.email, p.data.state]);
+        created++;
+      }
+    }
+    await audit(db, req, c.shopId, 'import', 'vendor', '', { created, updated, errors: errors.length });
+    return { created, updated, errors, warnings, columns };
   }),
 );
 
