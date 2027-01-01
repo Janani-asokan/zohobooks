@@ -31,6 +31,7 @@ import { fyLabel } from '../../../shared/fy';
 import { GSTIN_RE, INDIAN_STATES, isInterState, stateFromCode } from '../../../shared/gst';
 import { cleanNumber } from '../../../shared/columnMap';
 import { insertCustomer } from '../routes/shop/sales';
+import { fromSerial } from '../../../shared/xlsxRead';
 
 export interface ImportRow { [k: string]: string }
 export interface InvoiceImportResult {
@@ -39,22 +40,57 @@ export interface InvoiceImportResult {
   errors: Array<{ row: number; error: string }>; warnings: string[];
 }
 
-/** 2026-04-01, 01/04/2026, 01-04-26, 1 Apr 2026 — the four ways Indian software writes a date. */
+/** A real day on the calendar, written the one way there is no arguing about. */
+function validIso(y: number, m: number, d: number): string | null {
+  if (!(y >= 1900 && y <= 2200) || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return null;
+  const at = new Date(Date.UTC(y, m - 1, d));
+  // Rolls over for a day the month does not have, such as 31 February.
+  if (at.getUTCMonth() !== m - 1 || at.getUTCDate() !== d) return null;
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/**
+ * 2026-04-01, 01/04/2026, 01-04-26, 1 Apr 2026 — the four ways Indian software writes a date. Also 20260401, and
+ * one that is not writing at all: a bare number like 45517, which is how Excel stores a date internally. A sheet
+ * exported by a tool that did not mark the column as a date arrives with the raw numbers in it, and a shop's whole
+ * year of invoices was being refused row by row over it.
+ *
+ * Anything else is refused rather than guessed at. A date is not a field to be creative with: an invoice filed in
+ * the wrong year is a GST return filed wrong, and the shop would have no way of knowing.
+ */
 export function importDate(raw: string): string | null {
   const s = (raw ?? '').trim();
   if (!s) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (iso) return validIso(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+
   const dmy = /^(\d{1,2})[/\-. ](\d{1,2})[/\-. ](\d{2}|\d{4})$/.exec(s);
   if (dmy) {
-    const [, d, m, y] = dmy as unknown as [string, string, string, string];
-    const year = y.length === 2 ? 2000 + Number(y) : Number(y);
-    const iso = `${year}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-    return Number.isNaN(Date.parse(iso)) ? null : iso;
+    const y = dmy[3]!.length === 2 ? 2000 + Number(dmy[3]) : Number(dmy[3]);
+    return validIso(y, Number(dmy[2]), Number(dmy[1]));
   }
+
+  // 20260401, which some accounting exports write.
+  const packed = /^(\d{4})(\d{2})(\d{2})$/.exec(s);
+  if (packed) return validIso(Number(packed[1]), Number(packed[2]), Number(packed[3]));
+
+  /*
+   * A bare number. Either Excel's day number, or a mistake. Day numbers are bounded to 1954-2064 on purpose: a
+   * lone "2024" in a date column is a mistake to report, not a date in 1905. Every other bare number is refused,
+   * because the alternative -- what Date.parse does with "12" -- is to call it December 2001 and say nothing.
+   */
+  if (/^\d+(\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    return n >= 20_000 && n <= 60_000 ? fromSerial(n) : null;
+  }
+
+  // Worded dates: 1 Apr 2026, April 1 2026. These must name a month, so they cannot be a number in disguise.
+  if (!/[a-z]/i.test(s)) return null;
   const t = Date.parse(s);
   if (Number.isNaN(t)) return null;
   const d = new Date(t);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return validIso(d.getFullYear(), d.getMonth() + 1, d.getDate());
 }
 
 /** Rows that belong to one bill, in the order the file has them. */

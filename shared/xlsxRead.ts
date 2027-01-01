@@ -54,11 +54,65 @@ const textOf = (x: string) => [...x.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').matchA
 const colIndex = (ref: string) => { let n = 0; for (const ch of ref.replace(/\d+$/, '')) n = n * 26 + (ch.toUpperCase().charCodeAt(0) - 64); return n - 1; };
 
 /** Rows of the first sheet as text (empty rows dropped). Numbers are kept exactly as stored, so IMEIs keep every digit. */
+/* ---------------- Dates ----------------
+ * Excel does not store a date. It stores a number -- 45517 means 13 August 2024 -- and keeps the fact that it is a
+ * date in the cell's *format*, in xl/styles.xml. A reader that ignores styles hands back "45517", which is how a
+ * perfectly good sheet of past invoices came to be refused row by row with "45517.0 is not a date we can read".
+ *
+ * So the styles are read, and a number in a date-formatted cell is written out as YYYY-MM-DD.
+ */
+
+/** Built-in formats that include a date. The time-only ones (18-21, 45-47) are deliberately not here. */
+const DATE_FMT_IDS = new Set([14, 15, 16, 17, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
+
+/** A custom format is a date format when, ignoring anything quoted, it mentions a year, month or day. */
+export function isDateFormatCode(code: string): boolean {
+  const bare = code
+    .replace(/\[[^\]]*\]/g, '') // [Red], [h], locale tags
+    .replace(/"[^"]*"/g, '') // quoted literal text
+    .replace(/\\./g, ''); // escaped single characters
+  return /[yd]/i.test(bare) || /m{3,}/i.test(bare);
+}
+
+/** The date a serial number means. Excel's epoch, including its belief that 1900 was a leap year. */
+export function fromSerial(n: number, date1904 = false): string | null {
+  if (!Number.isFinite(n) || n < 0 || n > 2_958_465) return null;
+  let days = Math.floor(n);
+  // Excel counts a 29 February 1900 that never happened, so everything before it is a day out.
+  if (!date1904 && days < 60) days += 1;
+  const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
+  const d = new Date(epoch + days * 86_400_000);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
+
+/** Which style indexes name a date format, read from xl/styles.xml. */
+function dateStyles(stylesXml: string): Set<number> {
+  const custom = new Map<number, string>();
+  for (const m of stylesXml.matchAll(/<numFmt\b[^>]*?numFmtId="(\d+)"[^>]*?formatCode="([^"]*)"/g)) {
+    custom.set(Number(m[1]), m[2]!);
+  }
+  // Some writers put formatCode before numFmtId.
+  for (const m of stylesXml.matchAll(/<numFmt\b[^>]*?formatCode="([^"]*)"[^>]*?numFmtId="(\d+)"/g)) {
+    if (!custom.has(Number(m[2]))) custom.set(Number(m[2]), m[1]!);
+  }
+  const block = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(stylesXml)?.[1] ?? '';
+  const out = new Set<number>();
+  let i = 0;
+  for (const xf of block.matchAll(/<xf\b([^>]*?)\/?>/g)) {
+    const id = Number(/\bnumFmtId="(\d+)"/.exec(xf[1]!)?.[1] ?? '0');
+    const code = custom.get(id);
+    if (DATE_FMT_IDS.has(id) || (code !== undefined && isDateFormatCode(code))) out.add(i);
+    i++;
+  }
+  return out;
+}
+
 export async function readXlsx(data: ArrayBuffer | Uint8Array): Promise<string[][]> {
   const buf = data instanceof Uint8Array ? data : new Uint8Array(data);
   if (buf[0] === 0xd0 && buf[1] === 0xcf) throw new Error('This is an old Excel 97–2003 (.xls) file. In Excel use File → Save As → Excel Workbook (.xlsx) or CSV, then upload that.');
   if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new Error('This file isn’t a valid .xlsx workbook. Open it in Excel and save it again, or save it as CSV.');
-  const meta = await unzip(buf, (n) => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml');
+  const meta = await unzip(buf, (n) => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml' || n === 'xl/styles.xml');
   const wb = meta.get('xl/workbook.xml') ?? '';
   const rels = meta.get('xl/_rels/workbook.xml.rels') ?? '';
   // The first sheet in the workbook's tab order, wherever its file is.
@@ -68,6 +122,9 @@ export async function readXlsx(data: ArrayBuffer | Uint8Array): Promise<string[]
   const sheet = (await unzip(buf, (n) => n === target)).get(target!) ?? (await unzip(buf, (n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))).values().next().value;
   if (!sheet) throw new Error('No sheet found in this workbook.');
   const shared = [...(meta.get('xl/sharedStrings.xml') ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => textOf(m[1]!));
+  const dated = dateStyles(meta.get('xl/styles.xml') ?? '');
+  // Workbooks saved on old Macs count from 1904 instead.
+  const date1904 = /\bdate1904="(?:1|true)"/.test(wb);
   const rows: string[][] = [];
   for (const rm of sheet.matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
     const row: string[] = [];
@@ -85,7 +142,14 @@ export async function readXlsx(data: ArrayBuffer | Uint8Array): Promise<string[]
       else if (t === 'inlineStr') text = textOf(body);
       else if (t === 'b') text = v === '1' ? 'TRUE' : 'FALSE';
       else if (t === 'e') text = '';
-      else text = unescape(v ?? '');
+      else {
+        text = unescape(v ?? '');
+        // A number in a date-formatted cell is a date: write it as one, or the importers cannot read it.
+        if (t === 'n' && text !== '') {
+          const style = Number(/\bs="(\d+)"/.exec(attrs)?.[1] ?? '-1');
+          if (dated.has(style)) text = fromSerial(Number(text), date1904) ?? text;
+        }
+      }
       while (row.length < at) row.push('');
       row[at] = text;
     }

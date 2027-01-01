@@ -3161,3 +3161,43 @@ record came down to 0.8 KB with the logo rendering at its true size in the heade
 tax invoice and the thermal receipt, and a canvas read of the receipt logo -- the Bluetooth printer's own
 operation -- succeeded untainted. Not verified on real Android or Windows builds, or on a real Bluetooth
 printer, neither of which has been rebuilt or is available here.
+
+## “45517.0 is not a date we can read”
+
+A shop uploaded a year of past invoices and got **0 created, 978 rows skipped**, every row refused for the same
+reason: the invoice date read `45517.0`.
+
+45517 is not nonsense. It is how Excel stores 13 August 2024. A spreadsheet does not hold a date at all — it
+holds a number counting days from the start of 1900, and keeps the fact that the number *is* a date in the
+cell's **format**, in `xl/styles.xml`. Our reader never opened that file, so every date-formatted cell came
+through as its raw number, and the importer quite correctly said it could not read it.
+
+Two fixes, because there are two ways the number reaches us:
+
+- **The reader now reads the styles.** A number in a date-formatted cell is written out as a proper date, so
+  the importer, and the preview the shop sees before importing, both show real dates. This covers the built-in
+  formats and a shop's own custom ones such as `dd/mm/yyyy`, and deliberately does not touch a time-only column
+  or an ordinary number. Excel's belief that 1900 was a leap year is allowed for, as is the 1904 epoch that old
+  Mac workbooks use.
+- **The importer now understands a bare day number.** The `.0` on the end is the giveaway that the shop's file
+  was not written by Excel but exported by another tool, and such a tool often does not mark the column as a
+  date at all — so the styles fix alone would not have saved this particular file. A number in the range a real
+  invoice date falls in (1954–2064) is read as one. A lone `2024` is still refused, because that is a mistake
+  worth reporting, not a date in 1905.
+
+Two silent faults in the same function were closed while there, both of which corrupted data rather than
+refusing it. `2024-13-45` — month thirteen, day forty-five — was passed straight through and stored. And a bare
+`12` in a date column became December 2001, `7` became July 2001, `0` became January 2000: a date in the wrong
+year is a GST return filed wrong, and the shop would have had no way of knowing. Every date is now checked to
+be a real day on the calendar, and anything that cannot be read is reported rather than guessed at. The packed
+`20260401` form some accounting exports write is now accepted too.
+
+All the importers — invoices, payments, credit notes, orders, journals, bills, expenses — share this one date
+reader, so all of them gain both fixes.
+
+Verified: 13 tests in `shared/xlsxDates.test.ts` and 4 more in `server/test/importInvoices.test.ts`; the full
+suite at 1395 across 155 files. The serial arithmetic is checked against nine dates anyone can confirm by
+typing them into Excel. Three breaks were tried and each watched to fail: ignoring the cell styles again,
+dropping the 1900 leap-year allowance, and treating a time column as a date. End to end, a workbook built to
+match the shop's own file — bare day numbers, no date formatting — imported **3 of 3** through the real upload
+dialog, dated 2024-08-13, 2025-03-12 and 2025-04-03, with GST correct on each.

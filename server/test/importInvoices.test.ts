@@ -29,6 +29,40 @@ describe('reading the dates Indian software writes', () => {
     expect(importDate('last Tuesday')).toBeNull();
     expect(importDate('')).toBeNull();
   });
+
+  it('reads the bare day number a sheet exported from Excel can carry', () => {
+    /*
+     * A shop's file of past invoices arrived with every date as a number -- "45517.0" -- and every row was
+     * refused. That is Excel's own way of storing 13 August 2024, and a tool that exports a sheet without
+     * marking the column as a date leaves the numbers bare.
+     */
+    expect(importDate('45517')).toBe('2024-08-13');
+    expect(importDate('45517.0')).toBe('2024-08-13');
+    expect(importDate('45728.0')).toBe('2025-03-12');
+    expect(importDate('45750.0')).toBe('2025-04-03');
+  });
+
+  it('still refuses a number that cannot be a date, rather than inventing one', () => {
+    // A lone year, a quantity or an amount in the date column is a mistake worth reporting.
+    expect(importDate('2024')).toBeNull();
+    expect(importDate('12')).toBeNull();
+    expect(importDate('999999')).toBeNull();
+    expect(importDate('-45517')).toBeNull();
+  });
+
+  it('refuses a date that is not a day on the calendar', () => {
+    // These used to be taken at face value, or quietly turned into a date in 1999-2001.
+    expect(importDate('2024-13-45')).toBeNull();
+    expect(importDate('31/02/2026')).toBeNull();
+    expect(importDate('2026-02-30')).toBeNull();
+    expect(importDate('0')).toBeNull();
+    expect(importDate('1.5')).toBeNull();
+  });
+
+  it('takes the packed form some accounting exports write', () => {
+    expect(importDate('20260401')).toBe('2026-04-01');
+    expect(importDate('20261301')).toBeNull();
+  });
 });
 
 describe('importing past sales invoices', () => {
