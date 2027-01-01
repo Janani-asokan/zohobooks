@@ -2792,3 +2792,40 @@ Not done, and worth saying: the template downloads as CSV, which Excel opens nat
 .xlsx workbook with a separate instructions sheet -- the guidance is on the screen instead. There is no
 upload progress bar, since the file is read in the browser and arrives in one piece. Mappings are not
 remembered between imports.
+
+## The invoice now asks where a delivery in another state puts the place of supply
+
+Raised in the GST audit and left for a decision, now settled by asking rather than by choosing for the shop.
+
+The place of supply was taken from the customer's billing state, and a delivery address in another state was
+recorded on the invoice and then ignored for tax. A Tamil Nadu shop billing a Tamil Nadu customer but
+delivering to Karnataka charged CGST + SGST.
+
+Which is right depends on who receives the goods, and no software can read that off an address. Goods moved
+to the buyer's own premises elsewhere end their journey there, so the place of supply is that state and the
+tax is IGST (IGST Act s.10(1)(a)). Goods handed to a third person on the buyer's instruction are deemed
+received by the buyer, so the place of supply stays with the buyer and the tax is CGST + SGST (s.10(1)(b)).
+
+So the invoice asks, in those words rather than those section numbers, and only when the delivery state
+actually differs from the billing state:
+
+> These goods are going to Karnataka, but the bill is to a customer in Tamil Nadu.
+> Who takes delivery there? This decides which tax goes on the invoice.
+> · My customer's own branch, godown or site in Karnataka. -- the sale ends there, so IGST.
+> · Somebody else, because my customer asked me to send it there. -- CGST + SGST.
+> Not sure? Leave the second one. It is how this bill would have been raised before, and it is the common case.
+
+The answer is stored on the invoice, so reopening or reprinting shows the same tax. Every invoice already
+issued, and every invoice where nothing is chosen, keeps exactly the treatment it had: the stored default is
+the old behaviour, which is what the migration gives the existing rows and what an invoice raised by any
+other route still gets. An answer with no delivery address behind it is ignored, since there is nowhere else
+for the supply to end.
+
+One thing worth recording, found while wiring the screen rather than by reading it: the form's own totals
+panel worked out inter-state from the customer's state alone. Left as it was, choosing "my customer's own
+branch" would have shown CGST + SGST on screen while the saved and printed invoice carried IGST. The panel
+now decides it the same way the server does; confirmed in a browser, where the banner flips from
+"Intra-state supply → CGST + SGST" to "Inter-state supply → IGST" as the answer is chosen.
+
+Reverse charge, the audit's other finding, is unchanged and still needs a decision: the flag is recorded and
+reported everywhere, but the tax is still added to the amount due.

@@ -10,7 +10,7 @@ import { many, one } from '../db';
 import { badRequest, conflict, HttpError } from '../http';
 import { applyBillAdjustments, computeTotals, lineAmount, r2 } from '../../../shared/calc';
 import { fyLabel, formatInvoiceNumber, invoiceCounterKey } from '../../../shared/fy';
-import { isInterState } from '../../../shared/gst';
+import { canonicalState, isInterState } from '../../../shared/gst';
 import { balanceDue, invoiceStatus } from '../../../shared/status';
 import { getOrg, nextSeq, planLimits, platformConfig, primaryBranchId } from './common';
 import { moveStock, releaseSerials, sellSerials } from './stock';
@@ -142,6 +142,14 @@ export const invoiceInput = z.object({
   salesOrderId: z.string().uuid().nullable().optional(),
   /** Omit to keep what is saved; null clears it (ships to the billing address). */
   shipTo: z.object({ name: z.string().trim().max(120), address: z.string().trim().max(500), state: z.string().max(60).default(''), gstin: z.string().trim().max(15).default('') }).nullable().optional(),
+  /**
+   * Who receives the goods at a delivery address in another state, which is what decides the place of
+   * supply: 'ship_to' when they go to the buyer's own premises there (the supply ends in that state, so
+   * IGST), 'bill_to' when a third person takes delivery on the buyer's instruction (the buyer is deemed to
+   * receive them, so the place of supply stays with the buyer). Omitted means 'bill_to', which is how every
+   * invoice raised before the question existed was billed.
+   */
+  posBasis: z.enum(['bill_to', 'ship_to']).optional(),
   terms: z.string().max(1500).optional(),
   /** Issue even though it takes the customer past their credit limit (the user confirmed). */
   overrideCreditLimit: z.boolean().optional(),
@@ -185,10 +193,19 @@ async function computeInvoiceFields(db: Db, shopId: string, input: InvoiceInput,
   const { withGst, docType } = taxTreatment(org, built, input.withGst);
   const promo = await applyOffersAndPoints(db, shopId, input, source, built, withGst, customerId, invoiceId);
   const lines = promo?.lines ?? adjustLines(built, input, withGst);
-  const pos = snap.state || org.state;
+  /*
+   * An edit that resends neither the delivery address nor the answer keeps what was saved, so re-saving an
+   * invoice for an unrelated reason cannot silently move its place of supply and change its tax.
+   */
+  const saved = invoiceId ? await one(db, 'SELECT ship_to, pos_basis FROM invoices WHERE shop_id = $1 AND id = $2', [shopId, invoiceId]) : null;
+  const shipTo = input.shipTo !== undefined ? input.shipTo : (saved?.ship_to ?? null);
+  const posBasis = input.posBasis ?? saved?.pos_basis ?? 'bill_to';
+  const shipState = canonicalState(shipTo?.state ?? '');
+  // Only a delivery address can move it: with nowhere else for the goods to end up, the answer means nothing.
+  const pos = posBasis === 'ship_to' && shipState ? shipState : (snap.state || org.state);
   const inter = isInterState(org.state, pos);
   const t = computeTotals(lines, withGst, inter, input.tcsRate);
-  return { org, lines, snap, customerId, withGst, docType, pos, inter, t, branchId, promo };
+  return { org, lines, snap, customerId, withGst, docType, pos, inter, t, branchId, promo, posBasis };
 }
 
 /**
@@ -368,7 +385,7 @@ export async function createInvoice(db: Db, req: Request | null, shopId: string,
       req?.ctx?.kind === 'user' ? req.ctx.id : null,
     ],
   );
-  await saveDeliveryFields(db, shopId, row.id, input);
+  await saveDeliveryFields(db, shopId, row.id, input, f.posBasis);
   await savePromo(db, shopId, row.id, input, f.promo);
   if (opts.issue && source === 'app') await checkCreditLimit(db, req, shopId, f.customerId, f.t.total, row.id, input.overrideCreditLimit);
   let number: string | null = null;
@@ -412,7 +429,7 @@ async function checkCreditLimit(db: Db, req: Request | null, shopId: string, cus
   throw new HttpError(409, `This takes the customer to ₹${(open + total).toFixed(2)}, over their credit limit of ₹${limit.toFixed(2)}.`, 'credit_limit', { limit, open, total });
 }
 
-async function saveDeliveryFields(db: Db, shopId: string, id: string, input: InvoiceInput) {
+async function saveDeliveryFields(db: Db, shopId: string, id: string, input: InvoiceInput, posBasis?: string) {
   if (input.extra !== undefined) {
     const org = await one(db, 'SELECT invoice_fields FROM organizations WHERE shop_id = $1', [shopId]);
     const { value, errors } = cleanExtra(Array.isArray(org?.invoice_fields) ? org.invoice_fields : [], input.extra);
@@ -420,6 +437,7 @@ async function saveDeliveryFields(db: Db, shopId: string, id: string, input: Inv
     await db.query('UPDATE invoices SET extra = $3 WHERE shop_id = $1 AND id = $2', [shopId, id, JSON.stringify(value)]);
   }
   if (input.shipTo !== undefined) await db.query('UPDATE invoices SET ship_to = $3 WHERE shop_id = $1 AND id = $2', [shopId, id, input.shipTo && (input.shipTo.name || input.shipTo.address) ? JSON.stringify(input.shipTo) : null]);
+  if (posBasis) await db.query('UPDATE invoices SET pos_basis = $3 WHERE shop_id = $1 AND id = $2', [shopId, id, posBasis]);
   if (input.terms !== undefined) await db.query('UPDATE invoices SET terms = $3 WHERE shop_id = $1 AND id = $2', [shopId, id, input.terms]);
   await db.query('UPDATE invoices SET bill_discount = $3, prices_include_tax = $4 WHERE shop_id = $1 AND id = $2',
     [shopId, id, input.billDiscount && input.billDiscount.value > 0 ? JSON.stringify(input.billDiscount) : null, !!input.pricesIncludeTax]);
@@ -460,7 +478,7 @@ export async function updateInvoice(db: Db, req: Request, shopId: string, id: st
       f.inter, input.reverseCharge, input.tcsRate, f.t.subTotal, f.t.discount, f.t.taxTotal, f.t.cgst, f.t.sgst, f.t.igst, f.t.tcs, f.t.roundOff, f.t.total, input.notes,
     ],
   );
-  await saveDeliveryFields(db, shopId, id, input);
+  await saveDeliveryFields(db, shopId, id, input, f.posBasis);
   await savePromo(db, shopId, id, input, f.promo);
   if (inv.status === 'Issued') await settleInvoicePoints(db, req, shopId, id);
   if ((inv.status === 'Draft' && issueNow) || inv.status === 'Issued') await checkCreditLimit(db, req, shopId, f.customerId, f.t.total, id, input.overrideCreditLimit);
@@ -514,6 +532,7 @@ export function serializeInvoice(r: any) {
     withGst: r.with_gst,
     docType: r.doc_type,
     placeOfSupply: r.place_of_supply,
+    posBasis: r.pos_basis ?? 'bill_to',
     interState: r.inter_state,
     reverseCharge: r.reverse_charge,
     tcsRate: Number(r.tcs_rate),

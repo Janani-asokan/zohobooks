@@ -29,7 +29,7 @@ import { uid } from '@/lib/format';
 import type { ExtractResult } from '../../../shared/extract';
 import { addDays, fmtDate, todayISO } from '@/lib/format';
 import { fyLabel } from '@/lib/fy';
-import { INDIAN_STATES, isInterState } from '../../../shared/gst';
+import { INDIAN_STATES, canonicalState, isInterState } from '../../../shared/gst';
 import { OffersSummary, PointsBox, usePromo } from '@/components/OffersLoyalty';
 import { payable, pointsEarned, priceBill } from '../../../shared/offers';
 import { computeTotals } from '../../../shared/calc';
@@ -83,6 +83,11 @@ function Form({ existing }: { existing?: Invoice }) {
   const invFields = org?.invoiceFields ?? [];
   const [invExtra, setInvExtra] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(existing?.extra ?? {}).map(([k, v]) => [k, String(v)])));
   const [shipTo, setShipTo] = useState(existing?.shipTo ?? null);
+  /*
+   * Who receives the goods when they are delivered to another state, which is what decides the place of
+   * supply. We cannot read it off an address, so the invoice asks, and only when the two states differ.
+   */
+  const [posBasis, setPosBasis] = useState<'bill_to' | 'ship_to'>(existing?.posBasis ?? 'bill_to');
   const [billOpts, setBillOpts] = useState<BillOptions>({ pricesIncludeTax: existing?.pricesIncludeTax ?? false, billDiscount: existing?.billDiscount ?? null });
   const [touched, setTouched] = useState(false);
   const [serverErr, setServerErr] = useState<Record<string, string>>({});
@@ -134,7 +139,14 @@ function Form({ existing }: { existing?: Invoice }) {
   const pointsHave = promo.balance + (existing?.status === 'Issued' ? (existing.loyalty?.pointsUsed ?? 0) - (existing.loyalty?.pointsEarned ?? 0) : 0);
   const redeem = promo.loyaltyOn && customerId && usePoints.on && usePoints.points > 0 ? { points: usePoints.points, pointValue: promo.settings.pointValue } : null;
   const priced = redeem ? priceBill({ lines: calc, withGst, pricesIncludeTax: withGst && billOpts.pricesIncludeTax, billDiscount: billOpts.billDiscount, offers: promo.offers, skip, redeem }) : pricedBase;
-  const interState = !!org && !!customer && isInterState(org.state, customer.state || org.state);
+  /*
+   * The place of supply this bill will actually be saved with -- the delivery state when the goods go to the
+   * buyer's own premises there, otherwise the buyer's own state. The server decides the same way; if this
+   * disagreed with it, the screen would show CGST + SGST while the printed invoice carried IGST.
+   */
+  const shipState = posBasis === 'ship_to' ? canonicalState(shipTo?.state ?? '') : '';
+  const posState = shipState || customer?.state || org?.state || '';
+  const interState = !!org && !!customer && isInterState(org.state, posState || org.state);
   const gstBlocked = org?.compositionScheme ? 'Composition dealers issue a Bill of Supply without GST' : org && !org.gstin ? 'Add your GSTIN in Organization profile to charge GST' : undefined;
 
   const selectCustomer = (cid: string, fresh?: Customer, focusItems = false) => {
@@ -225,7 +237,7 @@ function Form({ existing }: { existing?: Invoice }) {
     // A ₹0 line on an issued bill is almost always a missed price; ask once (free samples are fine).
     const free = lines.filter((l) => l.itemId && (l.rate ?? 0) === 0);
     if (mode !== 'draft' && !overrideCreditLimit && free.length && !window.confirm(`${free.length === 1 ? 'One item has' : `${free.length} items have`} a rate of ₹0. Issue the invoice with ${free.length === 1 ? 'it' : 'them'} free?`)) return;
-    const body = { customerId, date, dueDate, branchId: branchId || null, lines: toInput(lines), withGst, reverseCharge, tcsRate, notes, terms: docTerms, shipTo: shipTo && (shipTo.name || shipTo.address) ? shipTo : null, salesOrderId: fromSO?.id ?? existing?.salesOrderId ?? null, issue: mode !== 'draft', overrideCreditLimit, ...lic, pricesIncludeTax: withGst && billOpts.pricesIncludeTax, billDiscount: billOpts.billDiscount,
+    const body = { customerId, date, dueDate, branchId: branchId || null, lines: toInput(lines), withGst, reverseCharge, tcsRate, notes, terms: docTerms, shipTo: shipTo && (shipTo.name || shipTo.address) ? shipTo : null, posBasis, salesOrderId: fromSO?.id ?? existing?.salesOrderId ?? null, issue: mode !== 'draft', overrideCreditLimit, ...lic, pricesIncludeTax: withGst && billOpts.pricesIncludeTax, billDiscount: billOpts.billDiscount,
       ...(promo.on ? { skipOffers: skip, redeemPoints: redeem ? redeem.points : 0 } : {}),
       extra: Object.fromEntries(invFields.filter((x) => (invExtra[x.key] ?? '').trim()).map((x) => [x.key, invExtra[x.key]!.trim()])),
       // Shown in Offline changes if this is kept on the device (the server ignores it).
@@ -385,6 +397,28 @@ function Form({ existing }: { existing?: Invoice }) {
                           return { ...t, name: defaultName && (d.tradeName || d.legalName) ? d.tradeName || d.legalName : t.name, address: fillEmpty(t.address, d.address), state: d.state || t.state };
                         })} />
                     </div>
+                    {(() => {
+                      const from = canonicalState(customer?.state ?? '');
+                      const to = canonicalState(shipTo.state ?? '');
+                      if (!to || !from || to === from) return null;
+                      return (
+                        <div className="span-all pos-ask">
+                          <div style={{ fontWeight: 600, marginBottom: 2 }}>These goods are going to {to}, but the bill is to a customer in {from}.</div>
+                          <div className="small muted" style={{ marginBottom: 8 }}>Who takes delivery there? This decides which tax goes on the invoice.</div>
+                          <label className="pos-ask-opt">
+                            <input type="radio" name="posBasis" checked={posBasis === 'ship_to'} onChange={() => setPosBasis('ship_to')} />
+                            <span><strong>My customer’s own branch, godown or site in {to}.</strong><br />
+                              <span className="small muted">The sale ends in {to}, so this is an inter-state supply and carries IGST.</span></span>
+                          </label>
+                          <label className="pos-ask-opt">
+                            <input type="radio" name="posBasis" checked={posBasis === 'bill_to'} onChange={() => setPosBasis('bill_to')} />
+                            <span><strong>Somebody else, because my customer asked me to send it there.</strong><br />
+                              <span className="small muted">Your customer is treated as receiving it in {from}, so the tax stays CGST + SGST.</span></span>
+                          </label>
+                          <div className="small muted" style={{ marginTop: 6 }}>Not sure? Leave the second one. It is how this bill would have been raised before, and it is the common case.</div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>

@@ -118,6 +118,8 @@ export interface Invoice {
   notes: string; source: 'app' | 'pos' | 'recurring'; madeOfflineAt?: string | null; salesOrderId: string | null; recurringId: string | null; publicToken: string | null;
   lastReminderAt: string | null; cancelReason: string; cancelledAt: string | null; issuedAt: string | null; createdAt: string;
   shipTo?: ShipTo | null; terms?: string;
+  /** Who receives goods delivered to another state, which decides the place of supply. */
+  posBasis?: 'bill_to' | 'ship_to';
   /** Invoice-level trade details (patient and doctor, vehicle number …). */
   extra: Record<string, string | number>;
   /** Offers that changed this bill, with what each saved (shared/offers.ts). */

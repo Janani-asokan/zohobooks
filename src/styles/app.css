@@ -239,3 +239,8 @@ html.native-ios input, html.native-ios textarea, html.native-ios select { font-s
 .imp-problems { max-height: 200px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
 .imp-problems > div { padding: 6px 10px; border-bottom: 1px solid var(--ink-150); }
 @media (max-width: 560px) { .imp-map-row { grid-template-columns: 1fr; gap: 4px; } }
+
+/* Asking who receives goods delivered to another state (pages/app/InvoiceForm.tsx). */
+.pos-ask { border: 1px solid var(--amber-400, var(--border-strong)); background: var(--amber-50, var(--ink-50)); border-radius: 8px; padding: 12px; }
+.pos-ask-opt { display: flex; gap: 9px; align-items: flex-start; padding: 7px 0; cursor: pointer; }
+.pos-ask-opt input { margin-top: 3px; flex: none; }
