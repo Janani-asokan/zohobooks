@@ -11,6 +11,7 @@ import { invoicePrintBundle } from '../../services/printBundle';
 import { invoicePdf, type PdfPaper } from '../../services/pdf';
 import { getOrg, nextSeq, peekSeq, platformConfig, requireRow } from '../../services/common';
 import { seriesNumber } from '../../services/financialYear';
+import { CUSTOMER_OWN, CUSTOMER_REFS, deleteParties } from '../../services/partyDelete';
 import {
   buildLines, cancelInvoice, createCreditNote, createInvoice, creditNoteInput, deletePayment, getInvoice, invoiceInput, lineInput,
   lockInvoice, paymentInput, recordPayment, serializeCreditNote, serializeInvoice, taxTreatment, updateInvoice,
@@ -222,14 +223,46 @@ salesRouter.delete(
   }),
 );
 
+/**
+ * Removing customers for good: some chosen ones, or the whole list.
+ *
+ * Anyone still named on an invoice, order, challan, repeating invoice, licence or field visit is archived
+ * instead and named in the reply. Clearing the whole list is the owner\'s to do.
+ */
+salesRouter.post(
+  '/customers/delete',
+  perm('customers.write'),
+  T(async (db, req, c) => {
+    const b = parse(z.object({
+      ids: z.array(z.string().uuid()).max(5000).optional(),
+      all: z.boolean().optional(),
+      confirm: z.string(),
+    }), req.body);
+    if (b.confirm.trim().toUpperCase() !== 'DELETE') throw badRequest('Type DELETE to confirm', { confirm: 'Type DELETE to confirm' });
+    if (b.all && c.role !== 'Owner') throw new HttpError(403, 'Only the owner can empty the whole customer list.', 'forbidden');
+    const ids = b.all
+      ? (await many(db, 'SELECT id FROM customers WHERE shop_id = $1', [c.shopId])).map((r) => r.id as string)
+      : (b.ids ?? []);
+    if (!ids.length) throw badRequest('Nothing to delete');
+    const r = await deleteParties(db, c.shopId, { table: 'customers', ids, refs: CUSTOMER_REFS, own: CUSTOMER_OWN, canArchive: true });
+    await audit(db, req, c.shopId, b.all ? 'delete_all' : 'delete', 'customer', '', { deleted: r.deleted, archived: r.archived });
+    return r;
+  }),
+);
+
 salesRouter.delete(
   '/customers/:id',
   perm('customers.write'),
   T(async (db, req, c) => {
     const cur = await requireRow(db, 'customers', c.shopId, req.params.id!, 'Customer');
-    const used = await one(db, 'SELECT 1 FROM invoices WHERE shop_id = $1 AND customer_id = $2 UNION SELECT 1 FROM sales_orders WHERE shop_id = $1 AND customer_id = $2 LIMIT 1', [c.shopId, cur.id]);
-    if (used) throw conflict('This customer has invoices or orders, so it can’t be deleted. Archive it instead: it leaves your lists and pickers, and its history stays.');
-    await db.query('DELETE FROM customers WHERE shop_id = $1 AND id = $2', [c.shopId, cur.id]);
+    /*
+     * This used to ask about invoices and sales orders only. A customer with a delivery challan, a repeating
+     * invoice, a licence or a field visit got past it and then hit the foreign key, which reaches the shop as
+     * a server error rather than an explanation. Everything that refers to a customer is asked now.
+     */
+    const blocked = await deleteParties(db, c.shopId, { table: 'customers', ids: [cur.id], refs: CUSTOMER_REFS, own: CUSTOMER_OWN, canArchive: false });
+    if (blocked.kept.length) throw conflict(`This customer is on ${blocked.kept[0]!.reason}, so it can’t be deleted. Archive it instead: it leaves your lists and pickers, and its history stays.`);
+    // Nothing referred to them, so deleteParties has already removed them and their own notes.
     await audit(db, req, c.shopId, 'delete', 'customer', cur.id, { customId: cur.custom_id });
   }),
 );

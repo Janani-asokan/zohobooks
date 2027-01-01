@@ -5,9 +5,10 @@ import type { Request } from 'express';
 import { perm, todayISO } from '../../auth';
 import { audit } from '../../audit';
 import { many, one, type Db } from '../../db';
-import { badRequest, conflict, notFound, parse } from '../../http';
+import { HttpError, badRequest, conflict, notFound, parse } from '../../http';
 import { getOrg, primaryBranchId, requireRow } from '../../services/common';
 import { seriesNumber } from '../../services/financialYear';
+import { VENDOR_REFS, deleteParties } from '../../services/partyDelete';
 import { checkSerialList, moveStock, receiveSerials } from '../../services/stock';
 import { buildPurchaseLines, purchaseLineInput, purchaseTotals } from './purchasing';
 import { GSTIN_RE, INDIAN_STATES } from '../../../../shared/gst';
@@ -247,6 +248,31 @@ moneyRouter.delete(
     await db.query('DELETE FROM bill_payments WHERE shop_id = $1 AND id = $2', [c.shopId, p.id]);
     await db.query("UPDATE bills SET amount_paid = GREATEST(amount_paid - $3, 0), status = 'Open' WHERE shop_id = $1 AND id = $2", [c.shopId, p.bill_id, r2(Number(p.amount) + Number(p.tds_amount))]);
     await audit(db, req, c.shopId, 'delete_payment', 'bill', p.bill_id, { payment: p.number, amount: Number(p.amount) });
+  }),
+);
+
+/**
+ * Removing suppliers for good. Anyone still named on a bill, order, expense, payment or the serial number
+ * of a unit they supplied is kept and named in the reply; this table has no archive, so they simply stay.
+ */
+moneyRouter.post(
+  '/vendors/delete',
+  perm('purchases.write'),
+  T(async (db, req, c) => {
+    const b = parse(z.object({
+      ids: z.array(z.string().uuid()).max(5000).optional(),
+      all: z.boolean().optional(),
+      confirm: z.string(),
+    }), req.body);
+    if (b.confirm.trim().toUpperCase() !== 'DELETE') throw badRequest('Type DELETE to confirm', { confirm: 'Type DELETE to confirm' });
+    if (b.all && c.role !== 'Owner') throw new HttpError(403, 'Only the owner can empty the whole supplier list.', 'forbidden');
+    const ids = b.all
+      ? (await many(db, 'SELECT id FROM vendors WHERE shop_id = $1', [c.shopId])).map((r) => r.id as string)
+      : (b.ids ?? []);
+    if (!ids.length) throw badRequest('Nothing to delete');
+    const r = await deleteParties(db, c.shopId, { table: 'vendors', ids, refs: VENDOR_REFS, canArchive: false });
+    await audit(db, req, c.shopId, b.all ? 'delete_all' : 'delete', 'vendor', '', { deleted: r.deleted, kept: r.kept.length });
+    return r;
   }),
 );
 

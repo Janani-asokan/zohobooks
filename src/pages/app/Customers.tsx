@@ -41,6 +41,8 @@ export default function Customers() {
   const [touched, setTouched] = useState(false);
   const [serverErr, setServerErr] = useState<Record<string, string>>({});
   const [del, setDel] = useState<Customer | null>(null);
+  const [wipeAll, setWipeAll] = useState(false);
+  const [kept, setKept] = useState<{ deleted: number; archived: number; kept: Array<{ id: string; name: string; reason: string }> } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [custFile, setCustFile] = useState<PendingFile | null>(null);
   const nextId = useNextCustomerId(modal?.mode === 'new');
@@ -54,6 +56,11 @@ export default function Customers() {
   const create = useMut((b: Draft) => api.post<Customer>('/shop/customers', b), keys, { silentError: true });
   const update = useMut((v: { id: string; body: Draft }) => api.put<Customer>(`/shop/customers/${v.id}`, v.body), keys, { silentError: true });
   const remove = useMut((id: string) => api.del(`/shop/customers/${id}`), keys, { success: 'Customer deleted' });
+  const wipe = useMut(
+    (b: { ids?: string[]; all?: boolean }) => api.post<{ deleted: number; archived: number; kept: Array<{ id: string; name: string; reason: string }> }>('/shop/customers/delete', { ...b, confirm: 'DELETE' }),
+    keys,
+    { success: (r) => (r.archived ? `${r.deleted} deleted · ${r.archived} kept and archived` : `${r.deleted} customer${r.deleted === 1 ? '' : 's'} deleted`) },
+  );
   const archive = useMut((v: { id: string; archived: boolean }) => api.post<Customer>(`/shop/customers/${v.id}/archive`, { archived: v.archived }), keys, { success: (_r, v) => (v.archived ? 'Customer archived. Their invoices and history are kept.' : 'Customer restored') });
   const archivedCount = customers.filter((c) => c.archived).length;
 
@@ -118,6 +125,10 @@ export default function Customers() {
               rows: rows.map((c) => ({ cells: [c.customId, c.companyName || c.name, c.type, c.gstin || '', c.phone, c.email, c.state, c.billed, c.due] })),
             })} extra={[{ label: 'CSV for re-import', onClick: () => { download('/shop/customers/export.csv', 'customers.csv').catch((err) => toast('error', err.message)); } }]} />
             {canWrite && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}
+            {/* Emptying the list is the owner's: a salesperson has customers.write to keep it tidy, not to clear it. */}
+            {me.user.role === 'Owner' && customers.length > 0 && (
+              <button className="btn btn-secondary" style={{ color: 'var(--red-600)' }} onClick={() => setWipeAll(true)}><Trash2 size={15} /> Delete all</button>
+            )}
             {canWrite && <button className="btn btn-primary" onClick={openNew} title="Alt C"><Plus size={16} /> New Customer</button>}
           </>
         }
@@ -291,9 +302,25 @@ export default function Customers() {
         open={!!del}
         onClose={() => setDel(null)}
         title="Delete customer?"
-        text={<>{del?.companyName || del?.name} ({del?.customId}) will be removed. Their ID won’t be reused.</>}
-        onConfirm={() => remove.mutate(del!.id)}
+        typeToConfirm="DELETE"
+        busy={remove.isPending}
+        text={<>{del?.companyName || del?.name} ({del?.customId}) will be removed, along with any notes kept against them. Their ID won’t be reused. This cannot be undone.</>}
+        onConfirm={() => remove.mutate(del!.id, { onSuccess: () => setDel(null) })}
       />
+
+      <ConfirmModal open={wipeAll} onClose={() => setWipeAll(false)} title="Delete every customer?"
+        typeToConfirm="DELETE" busy={wipe.isPending} confirmLabel={wipe.isPending ? 'Deleting…' : 'Delete'}
+        text={<>All {customers.length} customers will be removed. Anyone still named on an invoice, order, challan, repeating invoice, licence or field visit is archived instead, so your records keep making sense — we’ll tell you which. This cannot be undone.</>}
+        onConfirm={() => wipe.mutate({ all: true }, { onSuccess: (r) => { setWipeAll(false); if (r.archived) setKept(r); } })} />
+
+      {/* Never let anyone quietly survive a delete without saying so. */}
+      <Modal open={!!kept} onClose={() => setKept(null)} title="Some customers were kept" subtitle={`${kept?.deleted ?? 0} deleted · ${kept?.archived ?? 0} archived instead`}
+        footer={<button className="btn btn-primary" onClick={() => setKept(null)}>Got it</button>}>
+        <p className="muted">These are named on records that have to go on making sense, so they were archived — hidden from your lists and pickers — rather than removed.</p>
+        <div className="imp-problems" style={{ marginTop: 10 }}>
+          {(kept?.kept ?? []).map((k) => <div key={k.id} className="small"><strong>{k.name}</strong> — on {k.reason}</div>)}
+        </div>
+      </Modal>
       <CsvImport kind="customers" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/customers/import" title="Import customers" template={CUSTOMER_TEMPLATE} invalidate={['customers', 'nextCustomerId']} />
     </div>
   );

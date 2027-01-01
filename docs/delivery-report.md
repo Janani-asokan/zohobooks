@@ -2894,3 +2894,28 @@ anything else dangerous can ask for it in one line.
 Verified in the browser both ways: deleting an item that had been invoiced reported "0 deleted · 1 kept and
 archived" and listed it as used on an invoice; a throwaway item with no history reported "1 item deleted"
 and was gone from the list and from the database.
+
+## Deleting customers and suppliers
+
+The Items page gained a real delete; Customers and Vendors now have the same.
+
+**Customers.** A customer nobody has billed could already be deleted, but the check behind it asked about
+invoices and sales orders only. A customer with a delivery challan, a repeating invoice, a warehouse licence
+or a field visit got past it and then hit the foreign key, which reaches the shop as a server error rather
+than an explanation. All six are asked now, and the answer names which one. The delete also asks for DELETE
+to be typed, and an owner can empty the whole list.
+
+**Suppliers.** These had no delete at all. There is one per row now, and a Delete all for the owner. Anyone
+named on a purchase bill, order, expense, payment, or the serial number of something they supplied is kept
+back and named in the reply. The vendors table has no archived column, so unlike customers a kept supplier is
+simply left where it is rather than archived — adding an archive there would mean teaching every list and
+picker about it, which is a change for its own day.
+
+Emptying a list is the owner's alone in both places: a salesperson holds `customers.write` to keep the list
+tidy, not to clear it, and a buyer holds `purchases.write` on the same terms.
+
+Verified: eight tests in `server/test/partyDelete.test.ts`, including four near-miss confirmations that must
+all be refused, and another shop's supplier, which is not reachable. The blocking check was then removed and
+three of those tests were watched to fail, and to pass again once it was back. In the browser, a throwaway
+customer was deleted (button dead until DELETE was typed; zero rows left in the table and in the database),
+and both Delete all dialogs were opened and cancelled.

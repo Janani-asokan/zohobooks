@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ExportMenu } from '@/components/ExportMenu';
 import { CsvImport } from '@/components/CsvImport';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Truck, Phone, Mail, ClipboardList, FileText, X, Upload } from 'lucide-react';
+import { Plus, Truck, Phone, Mail, ClipboardList, FileText, X, Upload, Trash2 } from 'lucide-react';
 import { api, fieldErrors } from '@/api/client';
 import { useBills, useMut, usePurchaseOrders, useVendors } from '@/api/hooks';
 import { useShopUser } from '@/context/AuthContext';
-import { EmptyState, Field, Modal, PageHeader, SearchInput, StatCard } from '@/components/ui';
+import { ConfirmModal, EmptyState, Field, Modal, PageHeader, SearchInput, StatCard } from '@/components/ui';
 import { GstinField, fillEmpty } from '@/components/GstinField';
 import { Hint, Thumb } from '@/components/kit';
 import { money, todayISO } from '@/lib/format';
@@ -71,11 +71,19 @@ export default function Vendors() {
   const [touched, setTouched] = useState(false);
   const [serverErr, setServerErr] = useState<Record<string, string>>({});
   const [vendFile, setVendFile] = useState<PendingFile | null>(null);
+  /** Removing a supplier for good. Anyone still on a bill, order, expense or payment is kept and named back. */
+  const [del, setDel] = useState<{ ids?: string[]; all?: boolean; what: string } | null>(null);
+  const [kept, setKept] = useState<{ deleted: number; kept: Array<{ id: string; name: string; reason: string }> } | null>(null);
   const selectedId = params.get('v');
   const selected = vendors.find((x) => x.id === selectedId) ?? null;
   const select = (id: string | null) => { if (id) params.set('v', id); else params.delete('v'); setParams(params, { replace: true }); };
   const closePanel = useCallback(() => select(null), [params]);
   const create = useMut((b: typeof blank) => api.post<Vendor>('/shop/vendors', b), [['vendors']], { success: 'Vendor added', silentError: true });
+  const wipe = useMut(
+    (b: { ids?: string[]; all?: boolean }) => api.post<{ deleted: number; kept: Array<{ id: string; name: string; reason: string }> }>('/shop/vendors/delete', { ...b, confirm: 'DELETE' }),
+    [['vendors']],
+    { success: (r) => (r.kept.length ? `${r.deleted} deleted · ${r.kept.length} kept` : `${r.deleted} vendor${r.deleted === 1 ? '' : 's'} deleted`) },
+  );
 
   const start = () => { setVendor(blank); setTouched(false); setServerErr({}); setVendFile(null); setOpen(true); };
   useEffect(() => { if (params.get('new') && canWrite) { start(); setParams({}, { replace: true }); } }, [params]);
@@ -98,7 +106,7 @@ export default function Vendors() {
           title: 'Vendors', subtitle: `${rows.length} vendors`, filename: 'vendors',
           columns: [{ label: 'Vendor' }, { label: 'GSTIN' }, { label: 'State' }, { label: 'Phone' }, { label: 'Email' }, { label: 'Payable', money: true }],
           rows: rows.map((v) => ({ cells: [v.name, v.gstin, v.state, v.phone, v.email, v.payable] })),
-        })} />{canWrite && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}{canWrite && <button className="btn btn-primary" onClick={start}><Plus size={16} /> New Vendor</button>}</>} />
+        })} />{canWrite && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}{me.user.role === 'Owner' && vendors.length > 0 && <button className="btn btn-secondary" style={{ color: 'var(--red-600)' }} onClick={() => setDel({ all: true, what: 'every vendor' })}><Trash2 size={15} /> Delete all</button>}{canWrite && <button className="btn btn-primary" onClick={start}><Plus size={16} /> New Vendor</button>}</>} />
       <Hint id="vendors" title="Why add vendors?">
         <p>Vendors are needed for purchase orders, bills and expenses. Add their <strong>GSTIN</strong> so the GST you pay them is counted as input tax credit in GSTR-3B.</p>
       </Hint>
@@ -127,7 +135,10 @@ export default function Vendors() {
                     <td className="hide-split">{v.phone && <div className="small row" style={{ gap: 4 }}><Phone size={12} /> {v.phone}</div>}{v.email && <div className="muted row" style={{ gap: 4 }}><Mail size={12} /> {v.email}</div>}</td>
                     <td className="num">{bills.filter((b) => b.vendorId === v.id).length}</td>
                     <td className="num strong" style={v.payable > 0 ? { color: 'var(--red-600)' } : undefined}>{money(v.payable)}</td>
-                    <td className="num hide-split" onClick={(e) => e.stopPropagation()}>{canWrite && <button className="btn btn-soft btn-sm" onClick={() => navigate('/app/purchases/orders?new=1')}>New PO</button>}</td>
+                    <td className="num hide-split" onClick={(e) => e.stopPropagation()}>
+                      {canWrite && <button className="btn btn-soft btn-sm" onClick={() => navigate('/app/purchases/orders?new=1')}>New PO</button>}
+                      {canWrite && <button className="icon-btn danger" title="Delete permanently" aria-label={`Delete ${v.name}`} style={{ marginLeft: 6 }} onClick={() => setDel({ ids: [v.id], what: `“${v.name}”` })}><Trash2 size={15} /></button>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -158,6 +169,23 @@ export default function Vendors() {
           <Field label="State"><select className="select" value={vendor.state} onChange={(e) => setVendor({ ...vendor, state: e.target.value })}>{INDIAN_STATES.map((s) => <option key={s}>{s}</option>)}</select></Field>
           <Field label="Phone" error={err('phone')} hint="Optional · mobile or landline with STD code"><VendorPhoneInput value={vendor.phone} invalid={!!err('phone')} onChange={(v) => setVendor({ ...vendor, phone: v })} /></Field>
           <Field label="Email" error={err('email')} hint="Optional"><EmailInput value={vendor.email} invalid={!!err('email')} onChange={(v) => setVendor({ ...vendor, email: v })} /></Field>
+        </div>
+      </Modal>
+
+      <ConfirmModal open={!!del} onClose={() => setDel(null)} title={del?.all ? 'Delete every vendor?' : 'Delete for good?'}
+        typeToConfirm="DELETE" busy={wipe.isPending} confirmLabel={wipe.isPending ? 'Deleting…' : 'Delete'}
+        text={<>
+          {del?.all ? <>Every one of your {vendors.length} vendors will be removed. </> : <>{del?.what} will be removed. </>}
+          Anyone still named on a purchase bill, order, expense, payment, or the serial number of something they supplied is kept — we’ll tell you which. This cannot be undone.
+        </>}
+        onConfirm={() => wipe.mutate({ ids: del?.ids, all: del?.all }, { onSuccess: (r) => { setDel(null); if (r.kept.length) setKept(r); } })} />
+
+      {/* Never let anyone quietly survive a delete without saying so. */}
+      <Modal open={!!kept} onClose={() => setKept(null)} title="Some vendors were kept" subtitle={`${kept?.deleted ?? 0} deleted · ${kept?.kept.length ?? 0} kept`}
+        footer={<button className="btn btn-primary" onClick={() => setKept(null)}>Got it</button>}>
+        <p className="muted">These are named on purchase records that have to go on making sense, so they were left as they are.</p>
+        <div className="imp-problems" style={{ marginTop: 10 }}>
+          {(kept?.kept ?? []).map((k) => <div key={k.id} className="small"><strong>{k.name}</strong> — on {k.reason}</div>)}
         </div>
       </Modal>
 
