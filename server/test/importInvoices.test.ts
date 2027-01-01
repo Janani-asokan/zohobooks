@@ -122,6 +122,45 @@ describe('importing past sales invoices', () => {
     expect(JSON.stringify(r.body.errors)).toMatch(/not a date|No customer/);
   });
 
+  it('bills the amount the sheet says, however the sheet writes it', async () => {
+    /*
+     * A rate of "1 250.00" was being read as 1 -- the bill entered at a thousandth of its value, with nothing
+     * to say so. These go through the importer itself, not just the number reader, so the amount is checked
+     * where it ends up: on the invoice.
+     */
+    const r = await post([
+      { number: 'SHAPE-1', date: '01/04/2026', customer: 'Spacing Traders', item: 'Widget A', qty: '1', rate: '1 250.00', tax_rate: '0' },
+      { number: 'SHAPE-2', date: '01/04/2026', customer: 'Spacing Traders', item: 'Widget A', qty: '1', rate: "1'250", tax_rate: '0' },
+      { number: 'SHAPE-3', date: '01/04/2026', customer: 'Spacing Traders', item: 'Widget A', qty: '1', rate: '1.25E3', tax_rate: '0' },
+      { number: 'SHAPE-4', date: '01/04/2026', customer: 'Spacing Traders', item: 'Widget A', qty: '1', rate: '1,250/-', tax_rate: '0' },
+    ]);
+    expect(r.status).toBe(200);
+    expect(r.body.created, JSON.stringify(r.body.errors)).toBe(4);
+    const got = await query(
+      "SELECT number, total FROM invoices WHERE shop_id = $1 AND number LIKE 'SHAPE-%' ORDER BY number",
+      [shopId],
+    );
+    expect(got.map((g: { total: string }) => Number(g.total)), 'a bill was entered at the wrong amount').toEqual([1250, 1250, 1250, 1250]);
+  });
+
+  it('reports a negative rate or quantity rather than billing it as a positive', async () => {
+    // "(500)" is how an accounting export writes minus five hundred. It used to be read as +500 and billed.
+    const r = await post([
+      { number: 'NEG-1', date: '01/04/2026', customer: 'Returns Ltd', item: 'Widget A', qty: '1', rate: '(500)' },
+      { number: 'NEG-2', date: '01/04/2026', customer: 'Returns Ltd', item: 'Widget A', qty: '(2)', rate: '500' },
+      { number: 'NEG-3', date: '01/04/2026', customer: 'Returns Ltd', item: 'Widget A', qty: '1', rate: '500-' },
+    ]);
+    expect(r.status).toBe(200);
+    expect(r.body.created).toBe(0);
+    // Each bad row is reported twice on purpose: what is wrong with the line, then that the bill has no lines left.
+    const said = (r.body.errors as Array<{ row: number; error: string }>).map((e) => `${e.row}:${e.error}`);
+    expect(said.filter((e) => /rate/i.test(e)).length, said.join(' | ')).toBe(2);
+    expect(said.filter((e) => /negative quantity/i.test(e)).length, said.join(' | ')).toBe(1);
+    expect(said.filter((e) => /no usable lines/i.test(e)).length).toBe(3);
+    expect(await query("SELECT count(*)::int AS n FROM invoices WHERE shop_id = $1 AND number LIKE 'NEG-%'", [shopId]))
+      .toEqual([{ n: 0 }]);
+  });
+
   it('is refused to a role that may not write sales', async () => {
     const wh = await login('warehouse@shop.com', 'warehouse123');
     const r = await wh.post('/api/shop/data-import').send({ kind: 'invoices', rows: [{ number: 'X', date: '01/04/2026', customer: 'A', item: 'B', rate: '1' }] });

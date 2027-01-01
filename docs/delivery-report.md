@@ -3201,3 +3201,37 @@ typing them into Excel. Three breaks were tried and each watched to fail: ignori
 dropping the 1900 leap-year allowance, and treating a time column as a date. End to end, a workbook built to
 match the shop's own file — bare day numbers, no date formatting — imported **3 of 3** through the real upload
 dialog, dated 2024-08-13, 2025-03-12 and 2025-04-03, with GST correct on each.
+
+## The amounts in the same spreadsheets
+
+Fixing the Excel dates raised an obvious question: the same files put amounts through the same reader. Testing
+it against the shapes a real accounting export writes found **four more faults, all silent, all in money
+columns**. A date that cannot be read is refused and the shop sees the row. An amount read wrongly is entered,
+balanced and filed.
+
+| The cell | Was read as | Means | Where it comes from |
+|---|---|---|---|
+| `1 250.00` | **1** | 1250 | a space for the thousands separator |
+| `(500)` | **+500** | −500 | how Tally and most packages write a negative |
+| `500-` | **+500** | −500 | a trailing minus, as some ERPs write one |
+| `1.2E3` | **1.2** | 1200 | scientific notation, which Excel falls back on |
+
+The first is the frightening one: a rate of ₹1,250 entered as ₹1, the bill short by 99.9%, nothing said. The
+second and third flip a sign, so a return or a credit becomes a charge.
+
+All four now read correctly. The care went into not creating a new fault while fixing these: `1250/-` must
+stay positive, because the dash there is part of the rupee mark and not a minus; `2 x 500` must stay 2 rather
+than becoming 2500, so a space only closes up when it sits between a digit and exactly three more; and a cell
+with no number in it must still answer NaN rather than 0, because that is how the importers tell an empty cell
+from a genuine zero. Each of those is its own test.
+
+Reading `(500)` correctly changes what the importers then do with it, which is the point. A negative rate and
+a non-positive payment were already refused and reported, so those rows are now shown to the shop instead of
+being billed as positives. A negative quantity was quietly becoming 1, and is now reported too — a return
+belongs on a credit note, not on a sales invoice.
+
+Verified: 11 tests in `shared/cleanNumber.test.ts` and 2 end-to-end through the importer itself, which check
+the amount where it actually lands — on the invoice — rather than only at the reader. The full suite at 1408
+across 156 files. Five breaks were tried and each watched to fail, including making the thousands rule greedy
+so that `2 x 500` joins up into 2500. A bill written `1 250.00`, `1'250`, `1.25E3` and `1,250/-` four ways now
+totals ₹1,250 every time; `(500)`, `(2)` and `500-` create nothing and are reported.

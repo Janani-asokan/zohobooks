@@ -160,6 +160,12 @@ export async function importInvoices(db: Db, req: Request | null, shopId: string
         const rate = cleanNumber(r.rate);
         if (!Number.isFinite(rate) || rate < 0) { out.errors.push({ row: line, error: 'No rate on this line' }); continue; }
         const qty = cleanNumber(r.qty);
+        /*
+         * A blank quantity means one, which is the usual shorthand. A negative one means something else: the
+         * sheet is writing a return or a credit, which does not belong on a sales invoice. Saying so beats
+         * quietly billing the customer for one of them.
+         */
+        if (Number.isFinite(qty) && qty < 0) { out.errors.push({ row: line, error: `“${(r.qty ?? '').slice(0, 20)}” is a negative quantity — a return belongs on a credit note` }); continue; }
         let known = items.get(item.toLowerCase());
         if (!known) {
           const gst = cleanNumber(r.tax_rate);

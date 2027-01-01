@@ -223,10 +223,46 @@ export function applyMapping(rows: Array<Record<string, string>>, mapping: Recor
   return rows.map((r) => Object.fromEntries(Object.entries(mapping).filter(([, h]) => h).map(([k, h]) => [k, (r[h!] ?? '').trim()])));
 }
 
-/** "₹1,250.00", "1250/-", "18%" → number. */
+/**
+ * The number inside a spreadsheet cell: "₹1,250.00", "1,25,000", "1250/-", "18%".
+ *
+ * Also the shapes that used to be read wrongly and silently, which in a money column is the worst kind of
+ * wrong there is -- the shop's books end up off and nothing says so:
+ *
+ *   (500)      accounting brackets, how Tally and most packages write a negative -- was read as +500
+ *   500-       a trailing minus, how some ERPs write one -- was read as +500
+ *   1 250.00   a space for the thousands separator -- was read as 1
+ *   1.2E3      scientific notation, which Excel falls back on -- was read as 1.2
+ *
+ * NaN, not 0, when there is no number in the cell: the callers tell an empty cell from a zero that way.
+ */
 export const cleanNumber = (v: string | undefined) => {
-  const m = (v ?? '').replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
-  return m ? Number(m[0]) : NaN;
+  let s = (v ?? '').trim();
+  if (!s) return NaN;
+
+  let negative = false;
+  // (500) is minus five hundred, the way every accounting package writes it.
+  const inBrackets = /^\((.*)\)$/.exec(s);
+  if (inBrackets) { negative = true; s = inBrackets[1]!.trim(); }
+  // A minus after the number, as some ERPs write it. Not "1250/-", where the dash is part of the rupee mark.
+  if (/\d\s*-\s*$/.test(s)) { negative = true; s = s.replace(/-\s*$/, '').trim(); }
+  // A minus parted from its number by a space.
+  if (/^-\s+\d/.test(s)) { negative = true; s = s.replace(/^-\s+/, ''); }
+
+  s = s.replace(/,/g, '');
+  // A space or an apostrophe standing in for a thousands separator, but only between a digit and three more,
+  // so "2 x 500" is not quietly turned into 2500.
+  let before: string;
+  do {
+    before = s;
+    s = s.replace(/(\d)[ '\u00a0\u202f](\d{3})(?!\d)/, '$1$2');
+  } while (s !== before);
+
+  const m = s.match(/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/);
+  if (!m) return NaN;
+  const n = Number(m[0]);
+  if (!Number.isFinite(n)) return NaN;
+  return negative ? -Math.abs(n) : n;
 };
 
 /** What a column was read as, for telling the person what we understood of their file. */
