@@ -7,7 +7,7 @@ import { useBranches, useItemFacets, useItems, useMovements, useMut, useStockAle
 import type { Item } from '@/api/types';
 import { useShopUser } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { Badge, ConfirmModal, EmptyState, Field, PageHeader, Pagination, SearchInput, Segmented, usePagination } from '@/components/ui';
+import { Badge, ConfirmModal, EmptyState, Field, Modal, PageHeader, Pagination, SearchInput, Segmented, usePagination } from '@/components/ui';
 import { CsvImport } from '@/components/CsvImport';
 import { PriceListImport } from '@/components/PriceListImport';
 import { FileUp } from 'lucide-react';
@@ -60,6 +60,20 @@ export default function Items() {
   // Goods that still need a barcode (loose toys, unbranded goods). Variant groups are never billed, so they are skipped.
   const noCode = items.filter((i) => i.type === 'Goods' && !i.isGroup && !i.barcode);
   const genCodes = useMut(() => api.post<{ generated: number; items: Array<{ id: string; barcode: string }> }>('/shop/items/generate-barcodes', {}), keys, { success: (r) => `${r.generated} barcode${r.generated === 1 ? '' : 's'} created` });
+  /*
+   * Removing items for good, as against archiving them. The server decides what may actually go: anything a
+   * document still names is archived instead and named in the reply, so nothing vanishes unannounced.
+   */
+  /** What a permanent delete is about to take: some chosen items, or the whole catalogue. */
+  const [wipeAsk, setWipeAsk] = useState<{ ids?: string[]; all?: boolean; what: string } | null>(null);
+  const [kept, setKept] = useState<{ deleted: number; archived: number; kept: Array<{ id: string; name: string; reason: string }> } | null>(null);
+  const wipe = useMut(
+    (b: { ids?: string[]; all?: boolean }) => api.post<{ deleted: number; archived: number; kept: Array<{ id: string; name: string; reason: string }> }>('/shop/items/delete', { ...b, confirm: 'DELETE' }),
+    keys,
+    { success: (r) => (r.archived ? `${r.deleted} deleted · ${r.archived} kept and archived` : `${r.deleted} item${r.deleted === 1 ? '' : 's'} deleted`) },
+  );
+  const runWipe = () => wipe.mutate({ ids: wipeAsk?.ids, all: wipeAsk?.all }, { onSuccess: (r) => { setSelected(new Set()); setWipeAsk(null); if (r.archived) setKept(r); } });
+
   const bulk = useMut((b: { ids: string[]; action: 'archive' | 'setTax'; taxSlabId?: string }) => api.post<{ updated: number }>('/shop/items/bulk', b), keys, { success: (r, v) => (v.action === 'archive' ? `${r.updated} items archived` : `Tax slab updated on ${r.updated} items`) });
 
   const openNew = (type: ItemType = tab === 'Services' ? 'Services' : 'Goods', barcode = '') =>
@@ -166,6 +180,10 @@ export default function Items() {
             }} extra={[{ label: 'CSV for re-import', onClick: () => { download('/shop/items/export.csv', 'items.csv').catch((err) => toast('error', err.message)); } }]} />
             {canWrite && <button className="btn btn-secondary" onClick={() => setPdfImportOpen(true)} title="Supplier price list or catalogue as PDF or photo"><FileUp size={15} /> From price list</button>}
             {canWrite && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}
+            {/* Emptying the catalogue is the owner's to do: a warehouse hand has items.write to correct stock, not to clear the shop. */}
+            {me.user.role === 'Owner' && items.length > 0 && (
+              <button className="btn btn-secondary" style={{ color: 'var(--red-600)' }} onClick={() => setWipeAsk({ all: true, what: `all ${items.length} items` })}><Trash2 size={15} /> Delete all</button>
+            )}
             {canWrite && <button className="btn btn-primary" onClick={() => openNew()} title="Alt I"><Plus size={16} /> New Item</button>}
           </>
         }
@@ -260,6 +278,7 @@ export default function Items() {
                     </select>
                     <button className="btn btn-secondary btn-sm" disabled={!bulkTax} onClick={() => bulk.mutate({ ids: [...selected], action: 'setTax', taxSlabId: bulkTax }, { onSuccess: () => { setSelected(new Set()); setBulkTax(''); } })}>Apply</button>
                     <button className="btn btn-secondary btn-sm" onClick={() => bulk.mutate({ ids: [...selected], action: 'archive' }, { onSuccess: () => setSelected(new Set()) })}><Archive size={14} /> Archive</button>
+                    <button className="btn btn-danger btn-sm" onClick={() => setWipeAsk({ ids: [...selected], what: `${selected.size} selected item${selected.size === 1 ? '' : 's'}` })}><Trash2 size={14} /> Delete</button>
                   </>
                 )}
                 <button className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set())}><X size={14} /> Clear</button>
@@ -331,7 +350,8 @@ export default function Items() {
                           <td className="num" style={{ whiteSpace: 'nowrap' }}>
                             {it.type === 'Goods' && <button className="icon-btn" title="Stock, batches & history" onClick={() => setStockItem(it)}><Boxes size={15} /></button>}
                             {canWrite && <button className="icon-btn" title="Edit" onClick={() => openEdit(it)}><Pencil size={15} /></button>}
-                            {canWrite && <button className="icon-btn danger" title="Archive" onClick={() => setDel(it)}><Trash2 size={15} /></button>}
+                            {canWrite && <button className="icon-btn" title="Archive (hide, keep history)" aria-label={`Archive ${it.name}`} onClick={() => setDel(it)}><Archive size={15} /></button>}
+                            {canWrite && <button className="icon-btn danger" title="Delete permanently" aria-label={`Delete ${it.name}`} onClick={() => setWipeAsk({ ids: [it.id], what: `“${it.name}”` })}><Trash2 size={15} /></button>}
                           </td>
                         </tr>
                       );
@@ -352,6 +372,23 @@ export default function Items() {
 
       <ConfirmModal open={!!del} onClose={() => setDel(null)} title="Archive item?" confirmLabel="Archive"
         text={<>“{del?.name}” will be hidden from your catalogue and billing. Past invoices keep their details.</>} onConfirm={() => archive.mutate(del!.id)} />
+
+      <ConfirmModal open={!!wipeAsk} onClose={() => setWipeAsk(null)} title={wipeAsk?.all ? 'Delete every item?' : 'Delete for good?'}
+        confirmLabel={wipe.isPending ? 'Deleting…' : 'Delete'} busy={wipe.isPending} typeToConfirm="DELETE" onConfirm={runWipe}
+        text={<>
+          {wipeAsk?.all ? <>Every item in your catalogue — <strong>{wipeAsk.what}</strong>, archived ones included — will be removed. </> : <>{wipeAsk?.what} will be removed. </>}
+          This cannot be undone.
+          {' '}Anything still named on an invoice, bill, order or transfer is archived instead of removed, so your records keep making sense; we’ll tell you which.
+        </>} />
+
+      {/* Never let items quietly survive a delete without saying so. */}
+      <Modal open={!!kept} onClose={() => setKept(null)} title="Some items were kept" subtitle={`${kept?.deleted ?? 0} deleted · ${kept?.archived ?? 0} archived instead`}
+        footer={<button className="btn btn-primary" onClick={() => setKept(null)}>Got it</button>}>
+        <p className="muted">These are named on documents that have to go on making sense, so they were archived — hidden from your catalogue and billing — rather than removed.</p>
+        <div className="imp-problems" style={{ marginTop: 10 }}>
+          {(kept?.kept ?? []).map((k) => <div key={k.id} className="small"><strong>{k.name}</strong> — used on {k.reason}</div>)}
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -313,6 +313,8 @@ export function ConfirmModal({
   onConfirm,
   onClose,
   tone = 'danger',
+  typeToConfirm,
+  busy,
 }: {
   open: boolean;
   title: string;
@@ -322,7 +324,17 @@ export function ConfirmModal({
   onClose: () => void;
   /** 'primary': a go-ahead (not a deletion); its button takes focus so Enter confirms. Danger buttons never do. */
   tone?: 'danger' | 'primary';
+  /**
+   * A word the person must type out before the button will work, for something that cannot be undone. Stops
+   * the muscle-memory click that empties a catalogue, and makes them read what they are about to do.
+   */
+  typeToConfirm?: string;
+  busy?: boolean;
 }) {
+  const [typed, setTyped] = useState('');
+  // Fresh every time it opens, so a word typed once cannot confirm a later, different question.
+  useEffect(() => { if (open) setTyped(''); }, [open]);
+  const ready = !typeToConfirm || typed.trim().toUpperCase() === typeToConfirm.toUpperCase();
   return (
     <Modal
       open={open}
@@ -336,9 +348,11 @@ export function ConfirmModal({
           <button
             className={tone === 'primary' ? 'btn btn-primary' : 'btn btn-danger'}
             autoFocus={tone === 'primary'}
+            disabled={!ready || busy}
             onClick={() => {
               onConfirm();
-              onClose();
+              // A typed confirmation usually starts work worth watching, so the caller closes it.
+              if (!typeToConfirm) onClose();
             }}
           >
             {confirmLabel}
@@ -347,6 +361,13 @@ export function ConfirmModal({
       }
     >
       <p className="muted">{text}</p>
+      {typeToConfirm && (
+        <label className="stack" style={{ gap: 6, marginTop: 12 }}>
+          <span className="small" style={{ fontWeight: 600 }}>Type <code>{typeToConfirm}</code> to confirm</span>
+          <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off"
+            spellCheck={false} aria-label={`Type ${typeToConfirm} to confirm`} placeholder={typeToConfirm} />
+        </label>
+      )}
     </Modal>
   );
 }

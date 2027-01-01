@@ -2859,3 +2859,38 @@ rows unchanged in both. Nothing else moves -- an invoice without the flag is bil
 is asserted as its own test.
 
 This closes every item raised in the GST input audit.
+
+## Deleting items, and the confirmation that stops an accident
+
+The trash button on the Items page archived; there was no way to actually remove anything. Asked for
+one-by-one deletion, deleting everything, and a typed confirmation so it cannot happen by accident.
+
+**What can and cannot go.** An item named on a document cannot be removed — the document has to go on
+meaning what it said, and an invoice that has been filed in a return has to go on saying it for years. The
+database would not have stopped this: the ten document tables keep their lines as JSON with no foreign key,
+so deleting an item would have left invoices pointing at nothing while still printing fine, and the damage
+would have surfaced months later in a report. So every document is checked first — invoices, credit notes,
+bills, purchase orders, sales orders, delivery challans, transfers, adjustments, repeating invoices,
+journals — along with stock transfers, serial numbers on record, warehouse licences, and items belonging to
+a group. Anything found is archived instead, and the reply names each one and where it is used. Nothing
+disappears without the shop being told.
+
+What is genuinely unused goes, and its own records go with it: stock rows, movements, barcodes, batches and
+branch pricing, so nothing is orphaned. Tested by asserting those tables are empty afterwards.
+
+**Three ways in.** Each row now has an archive button and a delete button, with distinct icons — the trash
+icon used to mean archive, which was its own small lie. The selection bar gained Delete beside Archive.
+The header gained Delete all, which is the owner's alone: a warehouse hand has `items.write` so they can
+correct stock, not empty the shop. Both are tested, including that the warehouse hand can still delete an
+item they added by mistake a moment ago.
+
+**The confirmation.** Every permanent delete needs the word DELETE typed out; the button stays dead until
+it is. Case and surrounding spaces are forgiven, anything else is not, and the server checks it again
+rather than trusting the screen — a test fires four near-misses ("", "delet", "yes", and the item's own
+name) at the API and asserts the catalogue is untouched. The box clears each time it opens, so a word typed
+for one question cannot confirm a different one. The typed guard lives on the shared confirm dialog, so
+anything else dangerous can ask for it in one line.
+
+Verified in the browser both ways: deleting an item that had been invoiced reported "0 deleted · 1 kept and
+archived" and listed it as used on an invoice; a throwaway item with no history reported "1 item deleted"
+and was gone from the list and from the database.

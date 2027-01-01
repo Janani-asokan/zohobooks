@@ -5,7 +5,7 @@ import { perm, todayISO } from '../../auth';
 import { initiate } from '../../services/transfers';
 import { audit } from '../../audit';
 import { many, one, type Db } from '../../db';
-import { badRequest, parse } from '../../http';
+import { HttpError, badRequest, parse } from '../../http';
 import { branchByName, primaryBranchId, requireRow } from '../../services/common';
 import { moveStock } from '../../services/stock';
 import { parseCsv, toCsv } from '../../../../shared/csv';
@@ -198,6 +198,88 @@ catalogRouter.delete(
     const cur = await requireRow(db, 'items', c.shopId, req.params.id!, 'Item');
     await db.query('UPDATE items SET archived = true WHERE shop_id = $1 AND id = $2', [c.shopId, cur.id]);
     await audit(db, req, c.shopId, 'archive', 'item', cur.id, { name: cur.name });
+  }),
+);
+
+/*
+ * Every place an item can still be spoken for. An item named on a document cannot be removed: the document
+ * has to go on meaning what it said, and for an invoice that has been filed in a return, it has to go on
+ * saying it for years. Those are archived instead, which is what the trash button always did.
+ *
+ * The document tables keep their lines as JSON with no foreign key, so the database would not stop the
+ * delete -- it would simply leave an invoice pointing at an item that no longer exists.
+ */
+const LINE_TABLES = ['invoices', 'credit_notes', 'bills', 'purchase_orders', 'sales_orders', 'delivery_challans',
+  'stock_transfers', 'stock_adjustments', 'recurring_profiles', 'journals'] as const;
+
+/** Of the ids given, those that something still refers to, each with the first reason found. */
+async function itemsInUse(db: Db, shopId: string, ids: string[]): Promise<Map<string, string>> {
+  const used = new Map<string, string>();
+  const note = (id: string, why: string) => { if (id && !used.has(id)) used.set(id, why); };
+  for (const t of LINE_TABLES) {
+    const rows = await many(db,
+      `SELECT DISTINCT l->>'itemId' AS id FROM ${t}, jsonb_array_elements(lines) l WHERE shop_id = $1 AND l->>'itemId' = ANY($2::text[])`,
+      [shopId, ids]);
+    for (const r of rows) note(r.id, PLACES[t]);
+  }
+  for (const r of await many(db, 'SELECT DISTINCT item_id AS id FROM stock_transfer_items WHERE shop_id = $1 AND item_id = ANY($2::uuid[])', [shopId, ids])) note(r.id, 'a stock transfer');
+  for (const r of await many(db, 'SELECT DISTINCT item_id AS id FROM item_serials WHERE item_id = ANY($1::uuid[])', [ids])) note(r.id, 'an IMEI or serial number on record');
+  for (const r of await many(db, 'SELECT DISTINCT renewal_item_id AS id FROM warehouse_licenses WHERE shop_id = $1 AND renewal_item_id = ANY($2::uuid[]) UNION SELECT DISTINCT usage_item_id FROM warehouse_licenses WHERE shop_id = $1 AND usage_item_id = ANY($2::uuid[])', [shopId, ids])) note(r.id, 'a warehouse licence');
+  for (const r of await many(db, 'SELECT DISTINCT parent_id AS id FROM items WHERE shop_id = $1 AND parent_id = ANY($2::uuid[])', [shopId, ids])) note(r.id, 'another item that belongs to it');
+  return used;
+}
+
+const PLACES: Record<string, string> = {
+  invoices: 'an invoice', credit_notes: 'a credit note', bills: 'a purchase bill', purchase_orders: 'a purchase order',
+  sales_orders: 'a sales order', delivery_challans: 'a delivery challan', stock_transfers: 'a stock transfer',
+  stock_adjustments: 'a stock adjustment', recurring_profiles: 'a repeating invoice', journals: 'a journal entry',
+};
+
+/**
+ * Removing items for good, which is not the same as the trash button: that archives, and always did.
+ *
+ * Anything a document still names is archived rather than removed, and the reply says which and why, so
+ * nothing disappears without the shop being told. Clearing the whole catalogue is the owner\'s to do: a
+ * warehouse hand has items.write so that they can correct stock, not empty the shop.
+ */
+catalogRouter.post(
+  '/items/delete',
+  perm('items.write'),
+  T(async (db, req, c) => {
+    const b = parse(z.object({
+      ids: z.array(z.string().uuid()).max(2000).optional(),
+      /** Every item in the catalogue, archived ones included. Owner only. */
+      all: z.boolean().optional(),
+      /** The word the person typed to confirm. Anything else and nothing happens. */
+      confirm: z.string(),
+    }), req.body);
+    if (b.confirm.trim().toUpperCase() !== 'DELETE') throw badRequest('Type DELETE to confirm', { confirm: 'Type DELETE to confirm' });
+    if (b.all && c.role !== 'Owner') throw new HttpError(403, 'Only the owner can empty the whole catalogue.', 'forbidden');
+    const ids = b.all
+      ? (await many(db, 'SELECT id FROM items WHERE shop_id = $1', [c.shopId])).map((r) => r.id as string)
+      : (await many(db, 'SELECT id FROM items WHERE shop_id = $1 AND id = ANY($2::uuid[])', [c.shopId, b.ids ?? []])).map((r) => r.id as string);
+    if (!ids.length) throw badRequest('Nothing to delete');
+
+    const used = await itemsInUse(db, c.shopId, ids);
+    const free = ids.filter((id) => !used.has(id));
+    if (free.length) {
+      // The item\'s own records go with it. Anything shared with a document would have put it in `used`.
+      for (const t of ['branch_pricing_rules', 'item_barcodes', 'item_batches', 'item_stock', 'stock_movements']) {
+        await db.query(`DELETE FROM ${t} WHERE item_id = ANY($1::uuid[])`, [free]);
+      }
+      await db.query('DELETE FROM items WHERE shop_id = $1 AND id = ANY($2::uuid[])', [c.shopId, free]);
+    }
+    const keptIds = [...used.keys()];
+    if (keptIds.length) await db.query('UPDATE items SET archived = true WHERE shop_id = $1 AND id = ANY($2::uuid[])', [c.shopId, keptIds]);
+    const named = keptIds.length
+      ? await many(db, 'SELECT id, name FROM items WHERE shop_id = $1 AND id = ANY($2::uuid[]) ORDER BY name', [c.shopId, keptIds])
+      : [];
+    await audit(db, req, c.shopId, b.all ? 'delete_all' : 'delete', 'item', '', { deleted: free.length, archived: keptIds.length });
+    return {
+      deleted: free.length,
+      archived: keptIds.length,
+      kept: named.map((r) => ({ id: r.id, name: r.name, reason: used.get(r.id) ?? 'in use' })).slice(0, 200),
+    };
   }),
 );
 
