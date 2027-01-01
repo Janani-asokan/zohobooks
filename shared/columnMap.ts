@@ -1,7 +1,7 @@
 /* Column mapping for imports from other software (Tally, Vyapar, Busy, Zoho, Marg, Excel sheets).
    The offline matcher handles common header names; AI handles the rest. Shared by the API and the UI. */
 
-export type ImportKind = 'customers' | 'vendors' | 'items' | 'invoices' | 'payments' | 'payments_made' | 'expenses';
+export type ImportKind = 'customers' | 'vendors' | 'items' | 'invoices' | 'payments' | 'payments_made' | 'expenses' | 'bills';
 export interface FieldDef { key: string; label: string; required?: boolean; synonyms: string[] }
 
 export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
@@ -87,6 +87,25 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
     { key: 'reference', label: 'Reference', synonyms: ['reference', 'ref', 'ref no', 'reference no', 'utr', 'utr no', 'cheque no', 'chq no', 'transaction id', 'txn id'] },
     { key: 'tds', label: 'TDS deducted', synonyms: ['tds', 'tds amount', 'tds deducted', 'tax deducted', 'withholding'] },
     { key: 'notes', label: 'Notes', synonyms: ['notes', 'note', 'remarks', 'remark', 'narration', 'particulars'] },
+  ],
+  /*
+   * Purchase bills already received, one row per line, grouped by the supplier's bill number the same way
+   * past sales are grouped. A row with no item column is taken as a lump-sum bill -- a phone bill, a freight
+   * charge -- which is how a good half of a shop's payables actually arrive.
+   */
+  bills: [
+    { key: 'number', label: 'Bill no.', synonyms: ['bill no', 'bill number', 'invoice no', 'invoice number', 'supplier invoice', 'supplier bill no', 'vendor bill no', 'voucher no', 'document no', 'purchase bill no'] },
+    { key: 'date', label: 'Bill date', required: true, synonyms: ['date', 'bill date', 'invoice date', 'voucher date', 'purchase date', 'transaction date'] },
+    { key: 'due_date', label: 'Due date', synonyms: ['due date', 'payment due', 'due on', 'credit due date'] },
+    { key: 'vendor', label: 'Supplier', required: true, synonyms: ['vendor', 'vendor name', 'supplier', 'supplier name', 'party', 'party name', 'ledger name', 'account name', 'seller', 'bill from'] },
+    { key: 'item', label: 'Item', synonyms: ['item', 'item name', 'product', 'product name', 'description', 'particulars', 'stock item', 'service'] },
+    { key: 'hsn', label: 'HSN/SAC', synonyms: ['hsn', 'hsn code', 'hsn/sac', 'sac', 'hsn sac'] },
+    { key: 'qty', label: 'Quantity', synonyms: ['qty', 'quantity', 'nos', 'units', 'received qty'] },
+    { key: 'rate', label: 'Rate', synonyms: ['rate', 'price', 'unit price', 'purchase rate', 'cost', 'rate per unit'] },
+    { key: 'tax_rate', label: 'GST %', synonyms: ['gst', 'gst %', 'gst rate', 'tax', 'tax %', 'tax rate', 'igst', 'gst percent'] },
+    { key: 'amount', label: 'Taxable amount', synonyms: ['taxable amount', 'taxable value', 'net amount', 'basic amount', 'amount before tax', 'assessable value'] },
+    { key: 'tax_amount', label: 'GST amount', synonyms: ['gst amount', 'tax amount', 'total gst', 'gst value'] },
+    { key: 'notes', label: 'Notes', synonyms: ['notes', 'note', 'remarks', 'narration', 'comment'] },
   ],
   /** Money spent that is not a supplier bill: rent, fuel, tea, repairs. */
   expenses: [

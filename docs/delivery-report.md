@@ -2965,5 +2965,15 @@ NaN fix likewise. In the browser, a receipts sheet headed the way a shop would h
 Received", "Paid By", "UTR No", "Remarks" — mapped all six columns, and importing it moved a ₹2,500 invoice
 to ₹1,500 paid with "GPay" read as UPI. Probe data removed afterwards.
 
-Still without an import, and not claimed to have one: credit notes, sales orders, purchase orders, purchase
-bills and journal entries.
+Purchase bills followed, on the Bills screen: `POST /api/shop/bills/import`. Rows sharing the supplier's bill
+number become one bill, missing suppliers and items are created, and a row with no item is taken as a
+lump-sum bill -- a phone bill, a freight charge -- which is how a good half of a shop's payables arrive.
+**Stock is deliberately left alone.** These are goods received months ago, already counted in whatever
+opening stock was entered; adding it again would say the shop holds twice what it does. The bills are
+recorded exactly as the Bills screen records one with "add to stock" turned off, and the reply says so.
+An imported bill can then be settled by the payments-made importer, matching on the supplier's own number.
+
+Still without an import, and not claimed to have one: credit notes, sales orders, purchase orders and journal
+entries. Credit notes and journals each need more than a column map -- a credit note has to be tied to the
+invoice it reverses and cannot exceed it, and a journal has to balance -- so they are worth doing properly
+rather than quickly.

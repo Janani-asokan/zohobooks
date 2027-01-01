@@ -14,7 +14,7 @@ import { buildPurchaseLines, purchaseLineInput, purchaseTotals } from './purchas
 import { GSTIN_RE, INDIAN_STATES } from '../../../../shared/gst';
 import { parseCsv } from '../../../../shared/csv';
 import { fillCanonical } from '../../../../shared/columnMap';
-import { importPaymentsMade } from '../../services/importMoney';
+import { importBills, importPaymentsMade } from '../../services/importMoney';
 import { T } from './ctx';
 import { EMAIL_RULE, VENDOR_PHONE_RULE, isValidEmailOrEmpty, isValidVendorPhoneOrEmpty, normalizeEmail, normalizeVendorPhone } from '../../../../shared/contact';
 
@@ -274,6 +274,21 @@ moneyRouter.post(
     const r = await deleteParties(db, c.shopId, { table: 'vendors', ids, refs: VENDOR_REFS, canArchive: false });
     await audit(db, req, c.shopId, b.all ? 'delete_all' : 'delete', 'vendor', '', { deleted: r.deleted, kept: r.kept.length });
     return r;
+  }),
+);
+
+/** A purchase register from the shop's old software, read into bills. Stock is left alone; see importBills. */
+moneyRouter.post(
+  '/bills/import',
+  perm('purchases.write'),
+  T(async (db, req, c) => {
+    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
+    const { rows } = fillCanonical(parseCsv(csv), 'bills');
+    if (!rows.length) throw badRequest('The file has no data rows');
+    if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
+    const r = await importBills(db, req, c.shopId, c.id, rows);
+    await audit(db, req, c.shopId, 'import', 'bill', '', { created: r.created, skipped: r.skipped, errors: r.errors.length });
+    return { ...r, updated: 0 };
   }),
 );
 

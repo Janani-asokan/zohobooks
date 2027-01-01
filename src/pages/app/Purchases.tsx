@@ -4,7 +4,7 @@ import { ExportMenu } from '@/components/ExportMenu';
 import { billTable } from '@/lib/docPdf';
 import { PdfButton } from '@/components/PdfButton';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, ShoppingBag, CheckCircle2, Loader2, Package, Receipt, AlertTriangle, X, Tag } from 'lucide-react';
+import { Plus, ShoppingBag, CheckCircle2, Loader2, Package, Receipt, AlertTriangle, X, Tag, Upload } from 'lucide-react';
 import { api, fieldErrors } from '@/api/client';
 import { useBankAccounts, useBills, useItems, useMut, useOrg, useTaxSlabs, useVendors, useBranches } from '@/api/hooks';
 import { QuickVendorModal, type VendorLite } from '@/components/QuickAdd';
@@ -24,12 +24,17 @@ import { PurchaseLinesEditor, emptyPLine, pLineFor, pTotals, serialProblem, toPu
 import { uid } from '@/lib/format';
 import { addDays, fmtDate, money, todayISO } from '@/lib/format';
 import { daysUntil } from '@/lib/fy';
+import { CsvImport } from '@/components/CsvImport';
+
+/* One row per line of a bill; rows sharing the supplier's bill number become one bill. */
+const BILL_TEMPLATE = 'Bill no.,Bill date,Due date,Supplier,Item,HSN/SAC,Quantity,Rate,GST %,Taxable amount,GST amount,Notes\r\nSLA-5512,02/04/2026,02/05/2026,Sri Lakshmi Agencies,Ceiling fan 1200mm,8414,10,1450,18,,,\r\nSLA-5512,02/04/2026,02/05/2026,Sri Lakshmi Agencies,Wall bracket,8302,10,120,18,,,\r\n';
 
 type Mode = 'items' | 'amount';
 const blankBill = () => ({ vendorId: '', branchId: '', vendorBillNo: '', date: todayISO(), dueDate: addDays(todayISO(), 30), taxableAmount: '', taxAmount: '', description: '', addStock: true, lines: [emptyPLine()] as PLine[] });
 
 /** Bills — what you owe vendors. Itemised bills can add stock directly; lump-sum bills cover services & utilities. */
 export default function Purchases() {
+  const [importOpen, setImportOpen] = useState(false);
   const me = useShopUser();
   const canWrite = me.can('purchases.write');
   const navigate = useNavigate();
@@ -205,7 +210,7 @@ export default function Purchases() {
   return (
     <div className="page">
       <PageHeader title="Bills" subtitle="Vendor bills you need to pay, and the GST input credit they carry."
-        actions={<><ExportMenu disabled={!rows.length} table={() => ({
+        actions={<>{me.can('purchases.write') && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}<ExportMenu disabled={!rows.length} table={() => ({
           title: 'Bills', subtitle: `${rows.length} bills`, filename: 'bills', landscape: true,
           columns: [{ label: 'Date' }, { label: 'Bill #' }, { label: 'Vendor' }, { label: 'Vendor bill no.' }, { label: 'Due' }, { label: 'Status' }, { label: 'Taxable', money: true }, { label: 'GST', money: true }, { label: 'Total', money: true }, { label: 'Balance', money: true }],
           rows: rows.map((b) => ({ cells: [fmtDate(b.date), b.number, b.vendorName, b.vendorBillNo, fmtDate(b.dueDate), statusOf(b), b.taxableAmount, b.taxAmount, b.amount, b.balance] })),
@@ -349,6 +354,7 @@ export default function Purchases() {
           </aside>
         </>
       )}
+      <CsvImport kind="bills" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/bills/import" title="Import purchase bills" template={BILL_TEMPLATE} invalidate={['bills', 'vendors', 'items']} />
     </div>
   );
 }

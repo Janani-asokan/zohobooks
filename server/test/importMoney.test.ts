@@ -194,3 +194,68 @@ describe('importing past invoices from the invoices screen', () => {
     expect((await owner.post('/api/shop/invoices/import').send(file)).body).toMatchObject({ created: 0, skipped: 1 });
   });
 });
+
+describe('importing purchase bills', () => {
+  const register = (num: string) => csv(
+    'Bill No,Bill Date,Due Date,Supplier Name,Item,HSN,Qty,Rate,GST %',
+    `${num},02/04/2026,02/05/2026,Annapoorna Traders,Steel Almirah,9403,2,7000,18`,
+    `${num},02/04/2026,02/05/2026,Annapoorna Traders,Almirah Handle,8302,2,150,18`,
+  );
+
+  it('makes one bill of the rows that share a number, and adds the supplier', async () => {
+    const r = await owner.post('/api/shop/bills/import').send({ csv: register('ANN-7781') });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body, JSON.stringify(r.body.errors)).toMatchObject({ created: 1, skipped: 0, vendorsAdded: 1, lines: 2 });
+    const bill = (await query("SELECT taxable_amount, tax_amount, amount, stock_added, jsonb_array_length(lines) AS n FROM bills WHERE shop_id = $1 AND vendor_bill_no = 'ANN-7781'", [shop]))[0];
+    expect(Number(bill.n), 'the two rows did not become one bill').toBe(2);
+    expect(Number(bill.taxable_amount)).toBe(14300);
+    expect(Number(bill.tax_amount)).toBe(2574);
+    expect(Number(bill.amount)).toBe(16874);
+  });
+
+  it('leaves stock alone, because these goods came in before the shop started here', async () => {
+    const before = (await query("SELECT coalesce(sum(qty), 0) AS q FROM item_stock s JOIN items i ON i.id = s.item_id WHERE i.shop_id = $1 AND lower(i.name) = 'steel almirah'", [shop]))[0];
+    const r = await owner.post('/api/shop/bills/import').send({ csv: register('ANN-7782') });
+    expect(r.body.created).toBe(1);
+    expect(r.body.warnings.join(' ')).toContain('without adding to stock');
+    const after = (await query("SELECT coalesce(sum(qty), 0) AS q FROM item_stock s JOIN items i ON i.id = s.item_id WHERE i.shop_id = $1 AND lower(i.name) = 'steel almirah'", [shop]))[0];
+    expect(Number(after.q), 'importing a bill moved stock').toBe(Number(before.q));
+    expect((await query("SELECT stock_added FROM bills WHERE shop_id = $1 AND vendor_bill_no = 'ANN-7782'", [shop]))[0].stock_added).toBe(false);
+  });
+
+  it('does not double the payables when the register is imported again', async () => {
+    const file = { csv: register('ANN-7783') };
+    expect((await owner.post('/api/shop/bills/import').send(file)).body).toMatchObject({ created: 1 });
+    const again = await owner.post('/api/shop/bills/import').send(file);
+    expect(again.body, 'the same bill was entered twice').toMatchObject({ created: 0, skipped: 1 });
+    expect(await query("SELECT id FROM bills WHERE shop_id = $1 AND vendor_bill_no = 'ANN-7783'", [shop])).toHaveLength(1);
+  });
+
+  it('takes a row with no item as a lump-sum bill', async () => {
+    const r = await owner.post('/api/shop/bills/import').send({
+      csv: csv('Bill No,Bill Date,Supplier Name,Taxable Amount,GST Amount,Notes', 'BSNL-4410,05/04/2026,Annapoorna Traders,2000,360,Broadband for April'),
+    });
+    expect(r.body, JSON.stringify(r.body.errors)).toMatchObject({ created: 1, lines: 0 });
+    const bill = (await query("SELECT taxable_amount, tax_amount, amount FROM bills WHERE shop_id = $1 AND vendor_bill_no = 'BSNL-4410'", [shop]))[0];
+    expect([Number(bill.taxable_amount), Number(bill.tax_amount), Number(bill.amount)]).toEqual([2000, 360, 2360]);
+  });
+
+  it('reports a bill with no amount at all rather than recording an empty one', async () => {
+    const r = await owner.post('/api/shop/bills/import').send({
+      csv: csv('Bill No,Bill Date,Supplier Name,Taxable Amount', 'EMPTY-1,06/04/2026,Annapoorna Traders,'),
+    });
+    expect(r.body.created).toBe(0);
+    expect(r.body.errors[0].error.toLowerCase()).toContain('no amount');
+    expect(await query("SELECT id FROM bills WHERE shop_id = $1 AND vendor_bill_no = 'EMPTY-1'", [shop])).toHaveLength(0);
+  });
+
+  it('can then be paid by the payments-made importer, matching on the supplier’s own number', async () => {
+    const r = await owner.post('/api/shop/bill-payments/import').send({
+      csv: csv('Supplier Invoice,Date Paid,Amount Paid,Mode,UTR', 'ANN-7781,10/04/2026,16874,NEFT,UTR-ANN-1'),
+    });
+    expect(r.body, JSON.stringify(r.body.errors)).toMatchObject({ created: 1 });
+    const bill = (await query("SELECT amount_paid, status FROM bills WHERE shop_id = $1 AND vendor_bill_no = 'ANN-7781'", [shop]))[0];
+    expect(Number(bill.amount_paid)).toBe(16874);
+    expect(bill.status).toBe('Paid');
+  });
+});

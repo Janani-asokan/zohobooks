@@ -236,3 +236,127 @@ export async function importExpenses(db: Db, req: Request | null, shopId: string
   void req;
   return out;
 }
+
+export interface BillImportResult extends MoneyImportResult { vendorsAdded: number; itemsAdded: number; lines: number }
+
+/**
+ * Purchase bills already received, from the shop's own purchase register.
+ *
+ * Rows sharing a supplier's bill number become one bill, the same way past sales are grouped. A bill number
+ * the shop already holds against that supplier is skipped, so importing the register twice does not double
+ * the payables.
+ *
+ * Stock is deliberately left alone. These are bills for goods received months ago, already counted in
+ * whatever opening stock the shop entered; adding it again would say the shop holds twice what it does. The
+ * bills are recorded with stock_added false, exactly as the Bills screen records one with "add to stock"
+ * turned off, and the reply says as much.
+ */
+export async function importBills(db: Db, req: Request | null, shopId: string, userId: string | null, rows: ImportRow[]): Promise<BillImportResult> {
+  const { buildPurchaseLines, purchaseTotals } = await import('../routes/shop/purchasing');
+  const { primaryBranchId } = await import('./common');
+  const { seriesNumber } = await import('./financialYear');
+  const out: BillImportResult = { created: 0, skipped: 0, vendorsAdded: 0, itemsAdded: 0, lines: 0, errors: [], warnings: [] };
+
+  const vendors = new Map<string, string>();
+  for (const v of await many(db, 'SELECT id, lower(name) AS n FROM vendors WHERE shop_id = $1', [shopId])) vendors.set(v.n as string, v.id as string);
+  const items = new Map<string, string>();
+  for (const i of await many(db, 'SELECT id, lower(name) AS n FROM items WHERE shop_id = $1 AND NOT archived AND NOT is_group', [shopId])) items.set(i.n as string, i.id as string);
+  const slabs = await many(db, 'SELECT id, rate FROM tax_slabs WHERE active ORDER BY rate');
+  const taken = new Set(
+    (await many(db, "SELECT lower(vendor_bill_no) AS n FROM bills WHERE shop_id = $1 AND coalesce(vendor_bill_no, '') <> ''", [shopId])).map((r) => r.n as string),
+  );
+  const branchId = await primaryBranchId(db, shopId);
+
+  /* Rows of one bill, kept in the order they appear, exactly as a purchase register lists them. */
+  const groups: Array<{ number: string; at: number; rows: ImportRow[] }> = [];
+  const byNumber = new Map<string, number>();
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!;
+    const num = (r.number ?? '').trim();
+    const key = num.toLowerCase();
+    // A bill with no number is taken as its own row, the only reading that cannot merge two suppliers' bills.
+    if (key && byNumber.has(key)) groups[byNumber.get(key)!]!.rows.push(r);
+    else {
+      if (key) byNumber.set(key, groups.length);
+      groups.push({ number: num, at: i + 2, rows: [r] });
+    }
+  }
+
+  for (const g of groups) {
+    const head = g.rows[0]!;
+    if (g.number && taken.has(g.number.toLowerCase())) { out.skipped++; continue; }
+
+    const date = importDate(head.date ?? '');
+    if (!date) { out.errors.push({ row: g.at, error: `“${(head.date ?? '').slice(0, 20)}” is not a date we can read` }); continue; }
+    const name = (head.vendor ?? '').trim().slice(0, 150);
+    if (!name) { out.errors.push({ row: g.at, error: 'No supplier name' }); continue; }
+
+    const made = await perRow(db, g.at, out, async () => {
+      let vendorId = vendors.get(name.toLowerCase()) ?? null;
+      if (!vendorId) {
+        const v = await one(db, 'INSERT INTO vendors (shop_id, name, gstin, phone, email, state) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [shopId, name, '', '', '', '']);
+        vendorId = v!.id as string;
+        vendors.set(name.toLowerCase(), vendorId);
+        out.vendorsAdded++;
+      }
+
+      const lineInput: Array<{ itemId: string; qty: number; rate: number; taxRate?: number }> = [];
+      let lump = 0;
+      let lumpTax = 0;
+      for (const r of g.rows) {
+        const itemName = (r.item ?? '').trim().slice(0, 150);
+        const gst = money(r.tax_rate);
+        if (!itemName) {
+          // No item on the row: a lump-sum bill. Take the taxable amount, or the rate as the whole of it.
+          const amt = money(r.amount) ?? money(r.rate) ?? 0;
+          lump += amt;
+          lumpTax += money(r.tax_amount) ?? (gst && gst > 0 ? r2((amt * gst) / 100) : 0);
+          continue;
+        }
+        let itemId = items.get(itemName.toLowerCase()) ?? null;
+        const rate = money(r.rate) ?? 0;
+        if (!itemId) {
+          const hsn = (r.hsn ?? '').replace(/\D/g, '').slice(0, 8);
+          const slab = gst !== null && slabs.length
+            ? slabs.reduce((a, b) => (Math.abs(Number(b.rate) - gst) < Math.abs(Number(a.rate) - gst) ? b : a))
+            : slabs.find((s) => Number(s.rate) === 18) ?? slabs.at(-1);
+          const row = await one(
+            db,
+            `INSERT INTO items (shop_id, type, name, hsn, cost, sp1, sp2, sp3, tax_slab_id, unit, reorder_level)
+             VALUES ($1,$2,$3,$4,$5,$5,$5,$5,$6,$7,0) RETURNING id`,
+            [shopId, hsn.startsWith('99') ? 'Services' : 'Goods', itemName, hsn, r2(rate), slab?.id ?? null, hsn.startsWith('99') ? 'job' : 'pcs'],
+          );
+          itemId = row!.id as string;
+          items.set(itemName.toLowerCase(), itemId);
+          out.itemsAdded++;
+        }
+        lineInput.push({ itemId, qty: money(r.qty) ?? 1, rate: r2(rate), ...(gst !== null ? { taxRate: gst } : {}) });
+      }
+
+      const lines = lineInput.length ? await buildPurchaseLines(db, shopId, lineInput) : [];
+      const t = lines.length ? purchaseTotals(lines) : { sub: r2(lump), tax: r2(lumpTax), total: r2(lump + lumpTax) };
+      if (!(t.sub > 0)) throw new Error('No amount on this bill, and no items to work one out from');
+      const due = head.due_date ? importDate(head.due_date) : null;
+      const ourNumber = await seriesNumber(db, shopId, 'bill', 'BILL', date);
+      const bill = await one(
+        db,
+        `INSERT INTO bills (shop_id, number, vendor_id, vendor_bill_no, date, due_date, taxable_amount, tax_amount, amount, status, description, lines, branch_id, stock_added)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Open',$10,$11,$12,false) RETURNING id`,
+        [
+          shopId, ourNumber, vendorId, g.number.slice(0, 60), date, due && due >= date ? due : date,
+          t.sub, t.tax, t.total,
+          (head.notes ?? '').trim().slice(0, 500) || lines.map((l) => l.name).slice(0, 3).join(', '),
+          JSON.stringify(lines.map((l) => ({ ...l, received: 0 }))), branchId,
+        ],
+      );
+      out.lines += lines.length;
+      if (g.number) taken.add(g.number.toLowerCase());
+      return bill;
+    });
+    if (made) out.created++;
+  }
+  if (out.created) out.warnings.push('These bills were recorded without adding to stock, since the goods were received before you started here. Your stock on hand is unchanged.');
+  void req;
+  void userId;
+  return out;
+}
