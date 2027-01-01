@@ -3058,8 +3058,14 @@ tried and watched to fail. In the browser, every figure was computed both ways a
 money figures, all six tab counts and the payment status of every row agreed exactly. Paging read
 "Showing 13–19 of 19", the Overdue tab returned the four its badge promised, a search for a customer
 returned their six invoices while the badges still read 19, and a CSV export of an unfiltered list contained
-all nineteen. Home and the invoice list together now transfer **11.8 KB** of invoice data where they used to
-transfer the whole book.
+all nineteen. Measured against the live shop's 56 invoices, **the screens now transfer 8.4 KB where they transferred
+95.6 KB**, on every visit.
+
+One caveat, stated plainly: a counter login still fetches up to 200 full invoices in the background, four
+seconds after the app settles, so that billing works when the line is down. On this shop, which has 56,
+that is all of them -- 87 KB, once a session, off the critical path. On a shop with five thousand it is 200
+of them, a little over 300 KB, where it used to be the lot. That is a bounded background cost in exchange
+for the till working offline, not a number the change was able to remove.
 
 ### Also: an item name with an inch mark
 
