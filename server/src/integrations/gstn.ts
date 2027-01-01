@@ -14,6 +14,15 @@ import { canonicalState, stateCode } from '../../../shared/gst';
  */
 const stCode = (v: string) => stateCode(canonicalState(v ?? ''));
 
+/*
+ * The document value both portals validate: taxable value plus every tax head plus the round-off. On a
+ * reverse-charge supply the customer is not asked for the GST, so the invoice total leaves it out -- but the
+ * document is still worth that much, and the IRP and the e-way bill portal both re-add the heads they were
+ * sent and reject a total that does not match. So the tax goes back on here, and only here.
+ */
+const docValue = (inv: { total: unknown; reverse_charge?: boolean; cgst: unknown; sgst: unknown; igst: unknown }) =>
+  Number(inv.total) + (inv.reverse_charge ? Number(inv.cgst) + Number(inv.sgst) + Number(inv.igst) : 0);
+
 const UNIT_CODES: Record<string, string> = { pcs: 'PCS', nos: 'NOS', box: 'BOX', kg: 'KGS', g: 'GMS', ltr: 'LTR', mtr: 'MTR', dozen: 'DOZ', ream: 'OTH' };
 const unitCode = (u: string) => UNIT_CODES[u?.toLowerCase()] ?? 'OTH';
 const pinOf = (addr: string) => Number(/\b(\d{6})\b/.exec(addr ?? '')?.[1] ?? 0);
@@ -53,7 +62,7 @@ export function buildEInvoice(org: any, inv: any) {
     SellerDtls: { Gstin: org.gstin, LglNm: org.legal_name || org.company_name, TrdNm: org.company_name, Addr1: (org.address || 'NA').slice(0, 100), Loc: placeOf(org.address), Pin: pinOf(org.address), Stcd: stCode(org.state), Ph: (org.phone || '').replace(/\D/g, '').slice(-10) || undefined, Em: org.email || undefined },
     BuyerDtls: { Gstin: c.gstin, LglNm: c.companyName || c.name, Pos: stCode(inv.place_of_supply), Addr1: (c.address || 'NA').slice(0, 100), Loc: placeOf(c.address), Pin: pinOf(c.address), Stcd: c.gstin.slice(0, 2) },
     ItemList: items,
-    ValDtls: { AssVal: Number(inv.sub_total), CgstVal: Number(inv.cgst), SgstVal: Number(inv.sgst), IgstVal: Number(inv.igst), RndOffAmt: Number(inv.round_off), TotInvVal: Number(inv.total) },
+    ValDtls: { AssVal: Number(inv.sub_total), CgstVal: Number(inv.cgst), SgstVal: Number(inv.sgst), IgstVal: Number(inv.igst), RndOffAmt: Number(inv.round_off), TotInvVal: docValue(inv) },
   };
 }
 
@@ -100,7 +109,7 @@ export function buildEwayBill(org: any, inv: any, t: Transport) {
         sgstValue: Number(inv.sgst),
         igstValue: Number(inv.igst),
         cessValue: 0,
-        totInvValue: Number(inv.total),
+        totInvValue: docValue(inv),
         transMode: t.mode,
         transDistance: t.distanceKm,
         transporterId: t.transporterId ?? '',

@@ -103,6 +103,12 @@ export async function buildGstr1(db: Db, shopId: string, period: string) {
    * at all and the return is rejected. Reading is where that is forgiven; the invoice itself stays as issued.
    */
   const pos = (i: any) => stateCode(canonicalState(i.place_of_supply));
+/*
+ * The invoice value a return carries is the value of the document, tax included. On a reverse-charge supply
+ * the customer is not asked for the GST, so the invoice total leaves it out; the return still has to state
+ * what the document is worth, beside the tax heads it already reports.
+ */
+const docVal = (i: any) => Number(i.total) + (i.reverse_charge ? Number(i.cgst) + Number(i.sgst) + Number(i.igst) : 0);
 
   const b2bMap = new Map<string, any[]>();
   const b2cl: any[] = [];
@@ -120,10 +126,10 @@ export async function buildGstr1(db: Db, shopId: string, period: string) {
     const itms = taxed.map((r, i) => ({ num: i + 1, itm_det: { txval: r.txval, rt: r.rt, iamt: r.iamt, camt: r.camt, samt: r.samt, csamt: 0 } }));
     if (gstin) {
       const list = b2bMap.get(gstin) ?? [];
-      list.push({ inum: inv.number, idt: dmy(inv.date), val: Number(inv.total), pos: pos(inv), rchrg: inv.reverse_charge ? 'Y' : 'N', inv_typ: 'R', itms });
+      list.push({ inum: inv.number, idt: dmy(inv.date), val: docVal(inv), pos: pos(inv), rchrg: inv.reverse_charge ? 'Y' : 'N', inv_typ: 'R', itms });
       b2bMap.set(gstin, list);
-    } else if (inv.inter_state && Number(inv.total) > B2CL_THRESHOLD) {
-      b2cl.push({ pos: pos(inv), inv: [{ inum: inv.number, idt: dmy(inv.date), val: Number(inv.total), itms: itms.map((x) => ({ num: x.num, itm_det: { txval: x.itm_det.txval, rt: x.itm_det.rt, iamt: x.itm_det.iamt, csamt: 0 } })) }] });
+    } else if (inv.inter_state && docVal(inv) > B2CL_THRESHOLD) {
+      b2cl.push({ pos: pos(inv), inv: [{ inum: inv.number, idt: dmy(inv.date), val: docVal(inv), itms: itms.map((x) => ({ num: x.num, itm_det: { txval: x.itm_det.txval, rt: x.itm_det.rt, iamt: x.itm_det.iamt, csamt: 0 } })) }] });
     } else {
       for (const r of taxed) {
         const k = `${pos(inv)}|${r.rt}`;

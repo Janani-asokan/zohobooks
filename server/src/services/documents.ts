@@ -204,7 +204,7 @@ async function computeInvoiceFields(db: Db, shopId: string, input: InvoiceInput,
   // Only a delivery address can move it: with nowhere else for the goods to end up, the answer means nothing.
   const pos = posBasis === 'ship_to' && shipState ? shipState : (snap.state || org.state);
   const inter = isInterState(org.state, pos);
-  const t = computeTotals(lines, withGst, inter, input.tcsRate);
+  const t = computeTotals(lines, withGst, inter, input.tcsRate, !!input.reverseCharge);
   return { org, lines, snap, customerId, withGst, docType, pos, inter, t, branchId, promo, posBasis };
 }
 
@@ -658,7 +658,8 @@ export async function createCreditNote(db: Db, req: Request, shopId: string, inp
     if (rate > src.rate) throw badRequest('Credit rate can’t exceed the invoiced rate');
     return { lineId: src.id, itemId: src.itemId, name: src.name, type: src.type, hsn: src.hsn, unit: src.unit, qty: l.qty, rate, taxRate: src.taxRate, discount: src.discount, amount: lineAmount({ ...src, qty: l.qty, rate }) };
   });
-  const t = computeTotals(lines, inv.with_gst, inv.inter_state);
+  // The invoice it credits left the tax off the amount due, so this must too, or the two cannot be compared.
+  const t = computeTotals(lines, inv.with_gst, inv.inter_state, 0, !!inv.reverse_charge);
   const alreadyCredited = Number(inv.amount_credited);
   if (t.total + alreadyCredited > Number(inv.total) + 0.009) throw badRequest('Credit notes can’t exceed the invoice total');
   const cfg = await platformConfig(db);

@@ -2829,3 +2829,33 @@ now decides it the same way the server does; confirmed in a browser, where the b
 
 Reverse charge, the audit's other finding, is unchanged and still needs a decision: the flag is recorded and
 reported everywhere, but the tax is still added to the amount due.
+
+## Reverse charge no longer bills tax the shop does not collect
+
+The last of the GST audit's findings. The flag was recorded, reported in GSTR-1 as `rchrg: Y`, sent to the
+e-invoice API as `RegRev: Y` and printed on the invoice -- but the GST was still added to the amount due, so
+a ₹1,000 reverse-charge sale asked the customer for ₹1,180. On these supplies the recipient pays the tax to
+the government directly; the supplier does not collect it.
+
+The tax is still worked out, still shown on the invoice and still reported. What changed is the amount the
+customer is asked for, and three things that follow from it:
+
+- **TCS** is taken on what is actually collected, so the GST is out of its base too.
+- **Credit notes** against such an invoice follow the same rule. They are checked against the invoice total,
+  and a credit note that included the tax could not be compared with an invoice that excluded it.
+- **The two portals and the return** are told what the document is worth, tax included. The IRP and the
+  e-way bill portal both re-add the tax heads they are sent and reject a total that does not match, and
+  GSTR-1's invoice value is the value of the document, not the amount outstanding. So the tax goes back on
+  in those three payloads, and only there. Tests assert the sums agree.
+
+On screen and on paper the figures would otherwise look like a mistake -- GST of ₹215.82 listed above a
+total that does not include it. The totals panel now says "Reverse charge: your customer pays this ₹215.82
+of GST to the government themselves, so it is not added to what they owe you", the printed invoice labels
+each tax head "(payable by recipient)" and carries a line showing the tax being taken back out, and the
+closing amount in the line table is the invoice value rather than value-plus-tax.
+
+Verified in a browser: the same bill reads ₹1,415.00 with the flag off and ₹1,199.00 with it on, the GST
+rows unchanged in both. Nothing else moves -- an invoice without the flag is billed exactly as before, which
+is asserted as its own test.
+
+This closes every item raised in the GST input audit.

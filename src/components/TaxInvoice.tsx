@@ -249,7 +249,7 @@ export function TaxInvoice({ inv, org, branch, s, paper, onReady, extras = {} }:
             {gst && <td className="r">{num2(inv.subTotal)}</td>}
             {gst && <td />}
             {gst && <td className="r">{num2(inv.taxTotal)}</td>}
-            {showAmount && <td className="r ti-strong">{num2(r2(inv.subTotal + (gst ? inv.taxTotal : 0)))}</td>}
+            {showAmount && <td className="r ti-strong">{num2(r2(inv.subTotal + (gst && !inv.reverseCharge ? inv.taxTotal : 0)))}</td>}
           </tr>
         </tfoot>
       </table>
@@ -289,8 +289,12 @@ export function TaxInvoice({ inv, org, branch, s, paper, onReady, extras = {} }:
         <dl className="ti-totals">
           <dt>Taxable amount</dt><dd>{money(inv.subTotal)}</dd>
           {gst && (inv.interState
-            ? <><dt>IGST</dt><dd>{money(inv.igst)}</dd></>
-            : <><dt>CGST</dt><dd>{money(inv.cgst)}</dd><dt>SGST</dt><dd>{money(inv.sgst)}</dd></>)}
+            ? <><dt>IGST{inv.reverseCharge ? ' (payable by recipient)' : ''}</dt><dd>{money(inv.igst)}</dd></>
+            : <><dt>CGST{inv.reverseCharge ? ' (payable by recipient)' : ''}</dt><dd>{money(inv.cgst)}</dd><dt>SGST{inv.reverseCharge ? ' (payable by recipient)' : ''}</dt><dd>{money(inv.sgst)}</dd></>)}
+          {/* Otherwise the tax above and the total below look like an arithmetic mistake. */}
+          {gst && inv.reverseCharge && inv.taxTotal > 0 && (
+            <><dt className="ti-muted">GST not collected — the recipient pays it to the government</dt><dd className="ti-muted">−{money(inv.taxTotal)}</dd></>
+          )}
           {inv.tcs > 0 && <><dt>TCS @ {inv.tcsRate}%</dt><dd>{money(inv.tcs)}</dd></>}
           {Math.abs(inv.roundOff) > 0.001 && <><dt>Round off</dt><dd>{inv.roundOff > 0 ? '+' : '−'}{money(Math.abs(inv.roundOff))}</dd></>}
           <dt className="ti-grand">Total</dt><dd className="ti-grand">{money(inv.total)}</dd>

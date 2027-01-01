@@ -34,8 +34,11 @@ export const lineAmount = (l: CalcLine) => r2(l.qty * l.rate * (1 - (l.discount 
  * withGst=false → "Net price" mode (or Bill of Supply): tax is ignored entirely.
  * interState=true → IGST, otherwise split equally into CGST + SGST.
  * tcsRate → Tax Collected at Source, applied on (taxable + GST).
+ * reverseCharge=true → the recipient pays the GST to the government, so the supplier does not collect it:
+ *   the tax is still worked out and reported, but it is left out of the amount due (and out of the base TCS
+ *   is taken on, since TCS follows what is actually collected from the buyer).
  */
-export function computeTotals(lines: CalcLine[], withGst: boolean, interState = false, tcsRate = 0): Totals {
+export function computeTotals(lines: CalcLine[], withGst: boolean, interState = false, tcsRate = 0, reverseCharge = false): Totals {
   let subTotal = 0;
   let discount = 0;
   const byRate = new Map<number, TaxBreakup>();
@@ -54,8 +57,10 @@ export function computeTotals(lines: CalcLine[], withGst: boolean, interState = 
   const breakup = [...byRate.values()].sort((a, b) => a.rate - b.rate).map((b) => ({ rate: b.rate, taxable: r2(b.taxable), tax: r2(b.tax) }));
   const taxTotal = r2(breakup.reduce((s, b) => s + b.tax, 0));
   const half = r2(taxTotal / 2);
-  const tcs = tcsRate > 0 ? r2(((subTotal + taxTotal) * tcsRate) / 100) : 0;
-  const raw = r2(subTotal + taxTotal + tcs);
+  // Under reverse charge the customer is never asked for the GST, so it is in neither the TCS base nor the bill.
+  const collected = reverseCharge ? 0 : taxTotal;
+  const tcs = tcsRate > 0 ? r2(((subTotal + collected) * tcsRate) / 100) : 0;
+  const raw = r2(subTotal + collected + tcs);
   const total = Math.round(raw);
   return {
     subTotal: r2(subTotal),

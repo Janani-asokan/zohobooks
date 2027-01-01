@@ -225,12 +225,14 @@ export function BillOptionsCard({ value, onChange, withGst }: { value: BillOptio
  */
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-export function TotalsPanel({ lines, withGst, interState, tcsRate = 0, options, priced }: {
+export function TotalsPanel({ lines, withGst, interState, tcsRate = 0, options, priced, reverseCharge = false }: {
   lines: Array<{ qty: number; rate: number; taxRate: number; discount?: number }>; withGst: boolean; interState: boolean; tcsRate?: number; options?: BillOptions;
+  /** The recipient pays the GST, so it is shown but not added to the amount due. */
+  reverseCharge?: boolean;
   priced?: { lines: Array<{ qty: number; rate: number; taxRate: number; discount?: number }>; summary: ReactNode; billOff?: number };
 }) {
   const adjusted = priced ? priced.lines : options ? applyBillAdjustments(lines, { ...options, withGst }) : lines;
-  const t = computeTotals(adjusted, withGst, interState, tcsRate);
+  const t = computeTotals(adjusted, withGst, interState, tcsRate, reverseCharge);
   const billOff = priced ? priced.billOff ?? 0 : options?.billDiscount?.value ? computeTotals(options.pricesIncludeTax ? applyBillAdjustments(lines, { pricesIncludeTax: true, withGst }) : lines, withGst, interState).subTotal - t.subTotal : 0;
   const Row = ({ l, v, strong }: { l: string; v: string; strong?: boolean }) => (
     <div className="row between" style={{ padding: '7px 0', fontWeight: strong ? 700 : 500, color: strong ? 'var(--ink-900)' : 'var(--ink-600)' }}>
@@ -259,6 +261,12 @@ export function TotalsPanel({ lines, withGst, interState, tcsRate = 0, options, 
         )
       ) : (
         <div className="small" style={{ padding: '8px 10px', margin: '6px 0', borderRadius: 8, background: 'var(--amber-50)', color: 'var(--amber-700)' }}>No tax is applied to this document.</div>
+      )}
+      {/* Otherwise the GST rows above and the total below look like they do not add up. */}
+      {reverseCharge && withGst && t.taxTotal > 0 && (
+        <div className="small" style={{ padding: '8px 10px', margin: '6px 0', borderRadius: 8, background: 'var(--amber-50)', color: 'var(--amber-700)' }}>
+          Reverse charge: your customer pays this {money(t.taxTotal)} of GST to the government themselves, so it is not added to what they owe you.
+        </div>
       )}
       {t.tcs > 0 && <Row l={`TCS ${tcsRate}%`} v={money(t.tcs)} />}
       {Math.abs(t.roundOff) > 0.001 && <Row l="Round off" v={money(t.roundOff)} />}

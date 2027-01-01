@@ -438,7 +438,7 @@ function Form({ existing }: { existing?: Invoice }) {
             </div>
             <div className="stack" style={{ gap: 14 }}>
               <BillOptionsCard value={billOpts} withGst={withGst} onChange={(v) => { if (v.pricesIncludeTax !== billOpts.pricesIncludeTax) setLines((ls) => convertRates(ls, items, v.pricesIncludeTax)); setBillOpts(v); }} />
-              <TotalsPanel lines={calc} withGst={withGst} interState={interState} tcsRate={withGst ? tcsRate : 0} options={billOpts}
+              <TotalsPanel lines={calc} withGst={withGst} interState={interState} tcsRate={withGst ? tcsRate : 0} options={billOpts} reverseCharge={withGst && reverseCharge}
                 priced={promo.on ? { lines: priced.lines, billOff: billOpts.billDiscount?.value
                   ? computeTotals(priceBill({ lines: calc, withGst, pricesIncludeTax: withGst && billOpts.pricesIncludeTax, billDiscount: null, offers: promo.offers, skip }).lines, withGst, interState).subTotal - computeTotals(pricedBase.lines, withGst, interState).subTotal
                   : 0, summary: (

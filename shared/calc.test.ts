@@ -129,3 +129,37 @@ describe('weighing scale readings', () => {
     expect(qtyFromReading(0.75, 'g')).toBe(750);
   });
 });
+
+/*
+ * Reverse charge. On these supplies the recipient pays the GST to the government directly, so the supplier
+ * does not collect it: the tax belongs on the invoice, because both sides have to report it, but not in the
+ * amount the customer is asked to pay.
+ */
+describe('a supply where the recipient pays the tax', () => {
+  const lines = [{ qty: 1, rate: 1000, discount: 0, taxRate: 5 }];
+
+  it('does not ask the customer for the tax', () => {
+    const t = computeTotals(lines, true, false, 0, true);
+    expect(t.total, 'the customer was billed tax the supplier does not collect').toBe(1000);
+  });
+
+  it('still works the tax out, because both sides must report it', () => {
+    const t = computeTotals(lines, true, false, 0, true);
+    expect(t.taxTotal).toBe(50);
+    expect(t.cgst).toBe(25);
+    expect(t.sgst).toBe(25);
+    expect(t.breakup).toEqual([{ rate: 5, taxable: 1000, tax: 50 }]);
+  });
+
+  it('charges it as usual on an ordinary supply', () => {
+    const t = computeTotals(lines, true, false, 0, false);
+    expect(t.total).toBe(1050);
+    expect(computeTotals(lines, true, false, 0).total, 'the old call shape must bill exactly as before').toBe(1050);
+  });
+
+  it('works TCS out on what is actually collected', () => {
+    const t = computeTotals(lines, true, false, 1, true);
+    expect(t.tcs, 'TCS was taken on tax the customer never pays').toBe(10);
+    expect(t.total).toBe(1010);
+  });
+});
