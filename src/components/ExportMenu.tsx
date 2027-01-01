@@ -9,18 +9,18 @@ import { useOrg } from '@/api/hooks';
 import { exportCsv, exportPdf, exportXlsx, type ReportTable } from '@/lib/report';
 
 /** Export any report as PDF, Excel or CSV, or print it. `table` is built on demand from what is on screen. */
-export function ExportMenu({ table, disabled, extra, size }: { table: () => ReportTable | null; disabled?: boolean; extra?: Array<{ label: string; onClick: () => void }>; size?: 'sm' }) {
+export function ExportMenu({ table, disabled, extra, size }: { table: () => ReportTable | null | Promise<ReportTable | null>; disabled?: boolean; extra?: Array<{ label: string; onClick: () => void }>; size?: 'sm' }) {
   const toast = useToast();
   const business = useOrg().data?.companyName ?? '';
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [send, setSend] = useState<{ via: 'email' | 'whatsapp'; table: ReportTable } | null>(null);
-  const openSend = (via: 'email' | 'whatsapp') => { close(); const t = table(); if (t) setSend({ via, table: t }); };
+  const openSend = async (via: 'email' | 'whatsapp') => { close(); const t = await table(); if (t) setSend({ via, table: t }); };
   const close = useCallback(() => setOpen(false), []);
   const ref = useClickOutside<HTMLDivElement>(close, open);
   const run = async (kind: 'pdf' | 'xlsx' | 'csv') => {
     close();
-    const t = table();
+    const t = await table();
     if (!t) return;
     if (kind === 'csv') { exportCsv(t); return toast('success', `${t.title} saved as CSV`); }
     if (kind === 'xlsx') { exportXlsx(t); return toast('success', `${t.title} saved as Excel`); }

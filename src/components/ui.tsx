@@ -263,6 +263,19 @@ export function usePagination<T>(rows: T[], pageSize = 8) {
   return { page, setPage, pages, slice, total: rows.length, pageSize };
 }
 
+/**
+ * The pager for a list the server pages: same shape as usePagination, but the rows arrive already cut and
+ * the count comes from the server, so there is nothing here to slice.
+ */
+export function useServerPagination(total: number, pageSize = 12) {
+  const [page, setPage] = useState(1);
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  useEffect(() => {
+    if (page > pages) setPage(pages);
+  }, [page, pages]);
+  return { page, setPage, pages, total, pageSize, offset: (page - 1) * pageSize };
+}
+
 export function Pagination({ page, pages, setPage, total, pageSize }: { page: number; pages: number; setPage: (p: number) => void; total: number; pageSize: number }) {
   if (total === 0) return null;
   const from = (page - 1) * pageSize + 1;

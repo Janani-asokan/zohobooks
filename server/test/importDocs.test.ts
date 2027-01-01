@@ -10,13 +10,33 @@ let itemId: string;
 let itemName: string;
 let customerName: string;
 const today = () => new Date().toISOString().slice(0, 10);
-const csv = (...lines: string[]) => lines.join('\r\n') + '\r\n';
+/**
+ * Rows built the way a spreadsheet writes them, each field quoted and inner quotes doubled.
+ *
+ * Item names here contain inches -- `Dell 24" FHD Monitor` -- so a row pasted together raw would have the
+ * quote swallow the next comma, which is precisely the bug this guards against.
+ */
+const cell = (v: string) => '"' + v.replace(/"/g, '""') + '"';
+const csv = (header: string, ...rows: string[][]) =>
+  [header, ...rows.map((r) => r.map(cell).join(','))].join('\r\n') + '\r\n';
 
 const issueInvoice = async (qty: number, rate: number) => {
   const customers = (await owner.get('/api/shop/customers')).body;
   const r = await owner.post('/api/shop/invoices').send({
     customerId: customers[0].id, date: today(), dueDate: today(), withGst: false, issue: true,
     lines: [{ itemId, qty, rate, tier: 'SP1' }],
+    stockOverride: { reason: 'Test fixture: these check documents, not stock.' },
+  });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return { number: r.body.number as string, id: r.body.id as string, total: Number(r.body.total) };
+};
+
+const issueInvoiceOf = async (name: string, qty: number, rate: number) => {
+  const item = ((await owner.get('/api/shop/items')).body as Array<{ id: string; name: string }>).find((i) => i.name === name)!;
+  const customers = (await owner.get('/api/shop/customers')).body;
+  const r = await owner.post('/api/shop/invoices').send({
+    customerId: customers[0].id, date: today(), dueDate: today(), withGst: false, issue: true,
+    lines: [{ itemId: item.id, qty, rate, tier: 'SP1' }],
     stockOverride: { reason: 'Test fixture: these check documents, not stock.' },
   });
   expect(r.status, JSON.stringify(r.body)).toBe(200);
@@ -48,7 +68,8 @@ describe('importing credit notes', () => {
   it('credits the named line of the invoice it points at', async () => {
     const inv = await issueInvoice(5, 200);
     const r = await owner.post('/api/shop/credit-notes/import').send({
-      csv: csv('Against Invoice,Date,Reason,Item,Returned Qty', `${inv.number},${today()},Goods returned,${itemName},2`),
+      csv: csv('Against Invoice,Date,Reason,Item,Returned Qty',
+      [`${inv.number}`, `${today()}`, `Goods returned`, `${itemName}`, `2`]),
     });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body, JSON.stringify(r.body.errors)).toMatchObject({ created: 1, skipped: 0 });
@@ -61,7 +82,8 @@ describe('importing credit notes', () => {
   it('reads a row with no item as the whole invoice coming back', async () => {
     const inv = await issueInvoice(3, 100);
     const r = await owner.post('/api/shop/credit-notes/import').send({
-      csv: csv('Against Invoice,Date,Reason', `${inv.number},${today()},Full return`),
+      csv: csv('Against Invoice,Date,Reason',
+      [`${inv.number}`, `${today()}`, `Full return`]),
     });
     expect(r.body, JSON.stringify(r.body.errors)).toMatchObject({ created: 1 });
     expect(Number((await query('SELECT amount_credited FROM invoices WHERE id = $1', [inv.id]))[0].amount_credited)).toBe(inv.total);
@@ -70,7 +92,8 @@ describe('importing credit notes', () => {
   it('refuses an item that is not on that invoice', async () => {
     const inv = await issueInvoice(2, 100);
     const r = await owner.post('/api/shop/credit-notes/import').send({
-      csv: csv('Against Invoice,Date,Item,Returned Qty', `${inv.number},${today()},Something Never Sold,1`),
+      csv: csv('Against Invoice,Date,Item,Returned Qty',
+      [`${inv.number}`, `${today()}`, `Something Never Sold`, `1`]),
     });
     expect(r.body.created).toBe(0);
     expect(r.body.errors[0].error).toContain('Something Never Sold');
@@ -80,7 +103,8 @@ describe('importing credit notes', () => {
   it('will not credit more than the invoice holds', async () => {
     const inv = await issueInvoice(2, 100);
     const r = await owner.post('/api/shop/credit-notes/import').send({
-      csv: csv('Against Invoice,Date,Item,Returned Qty', `${inv.number},${today()},${itemName},99`),
+      csv: csv('Against Invoice,Date,Item,Returned Qty',
+      [`${inv.number}`, `${today()}`, `${itemName}`, `99`]),
     });
     expect(r.body.created, JSON.stringify(r.body)).toBe(0);
     expect(r.body.errors).toHaveLength(1);
@@ -89,18 +113,38 @@ describe('importing credit notes', () => {
 
   it('reports an invoice it does not have', async () => {
     const r = await owner.post('/api/shop/credit-notes/import').send({
-      csv: csv('Against Invoice,Date,Returned Qty', `ZZ-NOT-REAL,${today()},1`),
+      csv: csv('Against Invoice,Date,Returned Qty',
+      [`ZZ-NOT-REAL`, `${today()}`, `1`]),
     });
     expect(r.body.created).toBe(0);
     expect(r.body.errors[0].error).toContain('ZZ-NOT-REAL');
   });
 });
 
+describe('item names with an inch mark', () => {
+  /*
+   * `Dell 24" FHD Monitor` is an ordinary name in this trade, and a spreadsheet writes it as
+   * "Dell 24"" FHD Monitor". If the reader mishandled the doubled quote the name would swallow the next
+   * comma and every following column would shift by one, silently.
+   */
+  it('reads a quoted name with a doubled quote in it', async () => {
+    const quoted = ((await owner.get('/api/shop/items')).body as Array<{ name: string; type: string }>)
+      .find((i) => i.type === 'Goods' && i.name.includes('"'));
+    expect(quoted, 'the fixtures no longer have an item with a quote in its name').toBeTruthy();
+    const inv = await issueInvoiceOf(quoted!.name, 3, 100);
+    const r = await owner.post('/api/shop/credit-notes/import').send({
+      csv: csv('Against Invoice,Date,Reason,Item,Returned Qty', [inv.number, today(), 'Goods returned', quoted!.name, '1']),
+    });
+    expect(r.body, JSON.stringify(r.body.errors)).toMatchObject({ created: 1 });
+    expect(Number((await query('SELECT amount_credited FROM invoices WHERE id = $1', [inv.id]))[0].amount_credited)).toBe(100);
+  });
+});
+
 describe('importing sales orders', () => {
   const sheet = (num: string) => csv(
     'Order No,Order Date,Valid Until,Party Name,Item,Qty,Rate,GST %',
-    `${num},01/04/2026,15/04/2026,${customerName},${itemName},4,250,18`,
-    `${num},01/04/2026,15/04/2026,${customerName},Fitting Charge,1,150,18`,
+    [num, '01/04/2026', '15/04/2026', customerName, itemName, '4', '250', '18'],
+    [num, '01/04/2026', '15/04/2026', customerName, 'Fitting Charge', '1', '150', '18'],
   );
 
   it('makes one order of the rows that share a number', async () => {
@@ -129,7 +173,8 @@ describe('importing sales orders', () => {
   it('asks for the customer rather than inventing one', async () => {
     const before = (await query('SELECT count(*)::int AS n FROM customers WHERE shop_id = $1', [shop]))[0].n;
     const r = await owner.post('/api/shop/sales-orders/import').send({
-      csv: csv('Order No,Order Date,Party Name,Item,Qty,Rate', `SO-IMP-9,01/04/2026,Nobody We Know,${itemName},1,100`),
+      csv: csv('Order No,Order Date,Party Name,Item,Qty,Rate',
+      [`SO-IMP-9`, `01/04/2026`, `Nobody We Know`, `${itemName}`, `1`, `100`]),
     });
     expect(r.body.created).toBe(0);
     expect(r.body.errors[0].error).toContain('Nobody We Know');
@@ -143,7 +188,7 @@ describe('importing purchase orders', () => {
     const before = await q();
     const r = await owner.post('/api/shop/purchase-orders/import').send({
       csv: csv('PO No,PO Date,Expected Date,Supplier Name,Item,Qty,Rate,GST %',
-        `PO-IMP-1,02/04/2026,20/04/2026,Brand New Supplier,${itemName},10,140,18`),
+      [`PO-IMP-1`, `02/04/2026`, `20/04/2026`, `Brand New Supplier`, `${itemName}`, `10`, `140`, `18`]),
     });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body, JSON.stringify(r.body.errors)).toMatchObject({ created: 1 });
@@ -155,7 +200,8 @@ describe('importing purchase orders', () => {
   });
 
   it('skips an order number it already holds', async () => {
-    const file = { csv: csv('PO No,PO Date,Supplier Name,Item,Qty,Rate', `PO-IMP-2,02/04/2026,Brand New Supplier,${itemName},1,100`) };
+    const file = { csv: csv('PO No,PO Date,Supplier Name,Item,Qty,Rate',
+      [`PO-IMP-2`, `02/04/2026`, `Brand New Supplier`, `${itemName}`, `1`, `100`]) };
     expect((await owner.post('/api/shop/purchase-orders/import').send(file)).body).toMatchObject({ created: 1 });
     expect((await owner.post('/api/shop/purchase-orders/import').send(file)).body).toMatchObject({ created: 0, skipped: 1 });
   });
@@ -170,8 +216,8 @@ describe('importing journal entries', () => {
     const b = all.find((x) => x.key !== a.key)!;
     const r = await owner.post('/api/shop/accounting/journals/import').send({
       csv: csv('Voucher No,Date,Ledger Name,Debit,Credit,Narration',
-        `JV-IMP-1,30/04/2026,${a.name},8500,,April rent`,
-        `JV-IMP-1,30/04/2026,${b.name},,8500,April rent`),
+      [`JV-IMP-1`, `30/04/2026`, `${a.name}`, `8500`, ``, `April rent`],
+      [`JV-IMP-1`, `30/04/2026`, `${b.name}`, ``, `8500`, `April rent`]),
     });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body, JSON.stringify(r.body.errors)).toMatchObject({ created: 1, skipped: 0 });
@@ -184,8 +230,8 @@ describe('importing journal entries', () => {
     const all = await accounts();
     const r = await owner.post('/api/shop/accounting/journals/import').send({
       csv: csv('Voucher No,Date,Ledger Name,Debit,Credit',
-        `JV-IMP-BAD,30/04/2026,${all[0]!.name},5000,`,
-        `JV-IMP-BAD,30/04/2026,${all[1]!.name},,4000`),
+      [`JV-IMP-BAD`, `30/04/2026`, `${all[0]!.name}`, `5000`, ``],
+      [`JV-IMP-BAD`, `30/04/2026`, `${all[1]!.name}`, ``, `4000`]),
     });
     expect(r.body.created).toBe(0);
     expect(r.body.errors[0].error).toContain('does not balance');
@@ -198,8 +244,8 @@ describe('importing journal entries', () => {
     const before = (await query('SELECT count(*)::int AS n FROM accounts WHERE shop_id = $1', [shop]))[0].n;
     const r = await owner.post('/api/shop/accounting/journals/import').send({
       csv: csv('Voucher No,Date,Ledger Name,Debit,Credit',
-        `JV-IMP-X,30/04/2026,Sundry Dabtors,1000,`,
-        `JV-IMP-X,30/04/2026,${all[0]!.name},,1000`),
+      [`JV-IMP-X`, `30/04/2026`, `Sundry Dabtors`, `1000`, ``],
+      [`JV-IMP-X`, `30/04/2026`, `${all[0]!.name}`, ``, `1000`]),
     });
     expect(r.body.created).toBe(0);
     expect(r.body.errors[0].error).toContain('Sundry Dabtors');
@@ -209,7 +255,8 @@ describe('importing journal entries', () => {
   it('refuses a line that is both a debit and a credit', async () => {
     const all = await accounts();
     const r = await owner.post('/api/shop/accounting/journals/import').send({
-      csv: csv('Voucher No,Date,Ledger Name,Debit,Credit', `JV-IMP-BOTH,30/04/2026,${all[0]!.name},100,100`),
+      csv: csv('Voucher No,Date,Ledger Name,Debit,Credit',
+      [`JV-IMP-BOTH`, `30/04/2026`, `${all[0]!.name}`, `100`, `100`]),
     });
     expect(r.body.created).toBe(0);
     expect(r.body.errors[0].error).toContain('both a debit and a credit');
@@ -218,8 +265,8 @@ describe('importing journal entries', () => {
   it('does not post the same voucher twice', async () => {
     const all = await accounts();
     const file = { csv: csv('Voucher No,Date,Ledger Name,Debit,Credit',
-      `JV-IMP-2,30/04/2026,${all[0]!.name},250,`,
-      `JV-IMP-2,30/04/2026,${all[1]!.name},,250`) };
+      [`JV-IMP-2`, `30/04/2026`, `${all[0]!.name}`, `250`, ``],
+      [`JV-IMP-2`, `30/04/2026`, `${all[1]!.name}`, ``, `250`]) };
     expect((await owner.post('/api/shop/accounting/journals/import').send(file)).body).toMatchObject({ created: 1 });
     expect((await owner.post('/api/shop/accounting/journals/import').send(file)).body).toMatchObject({ created: 0, skipped: 1 });
     expect(await query("SELECT id FROM journals WHERE shop_id = $1 AND reference = 'JV-IMP-2'", [shop])).toHaveLength(1);

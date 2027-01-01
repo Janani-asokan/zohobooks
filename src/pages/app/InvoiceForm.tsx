@@ -6,7 +6,7 @@ import { StockOverridePrompt, type StockBlock } from '@/components/StockOverride
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Building2, UserRound, Info, Save, Send, Plus, Wallet, Loader2, AlertTriangle, Wand2, Mic, FileUp, History } from 'lucide-react';
 import { api, ApiError, fieldErrors } from '@/api/client';
-import { SALES_KEYS, useBranchItems, useBranches, useCustomers, useInvoice, useInvoices, useItems, useMut, useNextInvoiceNumber, useOrg, useSalesOrders, pickable } from '@/api/hooks';
+import { SALES_KEYS, useBranchItems, useBranches, useCustomers, useInvoice, useLastBill, useItems, useMut, useNextInvoiceNumber, useOrg, useSalesOrders, pickable } from '@/api/hooks';
 import { type Customer, type Invoice } from '@/api/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { useShopUser } from '@/context/AuthContext';
@@ -94,9 +94,9 @@ function Form({ existing }: { existing?: Invoice }) {
   const nextNo = useNextInvoiceNumber(date);
   const [finishAsk, setFinishAsk] = useState(false);
   // "Repeat last bill": the customer's latest issued invoice, refilled at today's prices for this branch.
-  const allInvoices = useInvoices();
   const branchItems = useBranchItems(branchId).data ?? [];
-  const lastBill = !existing && customerId ? (allInvoices.data ?? []).find((i) => i.customerId === customerId && i.status === 'Issued') : undefined;
+  // Asked for by customer rather than found in a list of every invoice the shop has ever issued.
+  const lastBill = useLastBill(!existing && customerId ? customerId : undefined).data?.invoice ?? undefined;
   const noItemsYet = lines.every((l) => !l.itemId);
   const repeatLast = () => {
     if (!lastBill) return;

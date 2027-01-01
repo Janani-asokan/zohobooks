@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, CornerDownLeft, type LucideIcon } from 'lucide-react';
-import { useCustomers, useInvoices, useItems, useVendors } from '@/api/hooks';
+import { useCustomers, useInvoicePage, useItems, useVendors } from '@/api/hooks';
 import { useShopUser } from '@/context/AuthContext';
 import { Thumb } from '@/components/kit';
 import { money } from '@/lib/format';
@@ -18,7 +18,17 @@ export function CommandPalette({ open, onClose, actions }: { open: boolean; onCl
   const listRef = useRef<HTMLDivElement>(null);
   const items = useItems();
   const customers = useCustomers();
-  const invoices = useInvoices();
+  /*
+   * Five matching invoices from the server, rather than a copy of every invoice the shop has issued.
+   * Items, customers and vendors are small enough to hold and filter here; invoices are not, so the term
+   * is held back a moment and nothing is asked for until there is something to search for.
+   */
+  const [typed, setTyped] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setTyped(q.trim()), 180);
+    return () => clearTimeout(t);
+  }, [q]);
+  const invoices = useInvoicePage({ q: typed, limit: 5 }, typed.length > 0);
   const vendors = useVendors(me.can('purchases.read') && me.has('purchases'));
 
   useEffect(() => {
@@ -40,13 +50,13 @@ export function CommandPalette({ open, onClose, actions }: { open: boolean; onCl
         .map((i) => ({ key: 'i' + i.id, group: 'Items', label: i.name, meta: `${money(i.sp1)}${i.type === 'Goods' ? ` · ${i.stock} ${i.unit}` : ''}`, to: `/app/items?open=${i.id}`, thumb: { name: i.name, image: i.image } })),
       ...(customers.data ?? []).filter((c) => match(c.name, c.companyName, c.customId, c.phone, c.email, c.gstin)).slice(0, 5)
         .map((c) => ({ key: 'c' + c.id, group: 'Customers', label: c.companyName || c.name, meta: c.customId, to: `/app/sales/customers?q=${encodeURIComponent(c.customId)}`, thumb: { name: c.companyName || c.name } })),
-      ...(invoices.data ?? []).filter((i) => match(i.number ?? 'draft', i.customer.companyName, i.customer.name)).slice(0, 5)
+      ...(typed ? invoices.data?.rows ?? [] : [])
         .map((i) => ({ key: 'v' + i.id, group: 'Invoices', label: `${i.number ?? 'Draft'} · ${i.customer.companyName || i.customer.name}`, meta: money(i.total), to: `/app/sales/invoices/${i.id}` })),
       ...(vendors.data ?? []).filter((v) => match(v.name, v.gstin, v.phone)).slice(0, 4)
         .map((v) => ({ key: 'd' + v.id, group: 'Vendors', label: v.name, meta: v.payable ? `${money(v.payable)} due` : undefined, to: '/app/purchases/vendors', thumb: { name: v.name } })),
     ];
     return [...recs, ...acts];
-  }, [q, actions, items.data, customers.data, invoices.data, vendors.data]);
+  }, [q, typed, actions, items.data, customers.data, invoices.data, vendors.data]);
 
   useEffect(() => {
     listRef.current?.querySelector('.palette-item.hl')?.scrollIntoView({ block: 'nearest' });

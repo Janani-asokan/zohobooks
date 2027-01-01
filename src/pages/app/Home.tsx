@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { usePageOk } from '@/components/FeatureOff';
 import { useMemo, useState } from 'react';
 import { Check, X, IndianRupee, Clock4, FileText, PackageX, UserPlus, PackagePlus, ScanLine, ArrowRight, Wallet, AlertTriangle, Users, BarChart3, CalendarDays, Receipt, Landmark, Sparkles, Puzzle } from 'lucide-react';
-import { useCustomers, useDashboard, useInvoices, useItems, useOrg, useStaff, useVendors } from '@/api/hooks';
+import { useCustomers, useDashboard, useInvoicePage, useItems, useOrg, useStaff, useVendors } from '@/api/hooks';
 import { useLocalFlag } from '@/components/kit';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
@@ -29,14 +29,18 @@ function ShopHome() {
   const { t } = usePrefs();
   const navigate = useNavigate();
   const dash = useDashboard();
-  const invoices = useInvoices();
+  /*
+   * Five recent issued invoices, and the counts behind the donut, rather than every invoice the shop has
+   * ever raised. The revenue chart's daily figures now come from the dashboard, which sums them in SQL.
+   */
+  const invoices = useInvoicePage({ limit: 5, issued: true });
   const customers = useCustomers();
   const [range, setRange] = useState<'month' | 'six'>('six');
   const d = dash.data;
   const hour = new Date().getHours();
   const greet = t(hour < 12 ? 'home.goodMorning' : hour < 17 ? 'home.goodAfternoon' : 'home.goodEvening');
-  const issued = (invoices.data ?? []).filter((i) => i.status === 'Issued');
-  const recent = issued.slice(0, 5);
+  const recent = invoices.data?.rows ?? [];
+  const by = invoices.data?.byStatus;
   const canSell = me.can('sales.write');
   // Shop-wide money (revenue, dues, bank) is for roles that see reports; counter staff see their sales work; a
   // warehouse login sees stock. Nobody is shown figures their role has no use for.
@@ -57,14 +61,14 @@ function ShopHome() {
   // Revenue overview: daily for this month, or monthly for the last six.
   const chart = useMemo(() => {
     if (range === 'six') return { labels: monthly.map((m) => new Date(m.month + '-01').toLocaleString('en-IN', { month: 'short' })), values: monthly.map((m) => m.invoiced) };
-    const days = now.getDate();
-    const vals = Array.from({ length: days }, (_, i) => issued.filter((inv) => inv.date === `${thisM}-${String(i + 1).padStart(2, '0')}`).reduce((s, inv) => s + inv.total, 0));
-    return { labels: vals.map((_, i) => String(i + 1)), values: vals };
-  }, [range, monthly, issued.length]);
+    const vals = (d?.daily ?? []).map((x) => x.invoiced);
+    return { labels: (d?.daily ?? []).map((x) => String(Number(x.day.slice(8)))), values: vals };
+  }, [range, monthly, d?.daily]);
 
   const statusRows = (['Paid', 'Partially Paid', 'Sent', 'Overdue'] as const).map((st) => ({
     label: st,
-    value: issued.filter((i) => i.paymentStatus === st).reduce((s, i) => s + (st === 'Paid' ? i.total : i.balance), 0),
+    // Paid invoices show what came in; the rest show what is still owed -- as the donut always read.
+    value: st === 'Paid' ? (by?.Paid?.paid ?? 0) + (by?.Paid?.balance ?? 0) : by?.[st]?.balance ?? 0,
     color: STATUS_COLORS[st],
   }));
 
@@ -215,7 +219,7 @@ function ShopHome() {
             <div className="card-header"><div><h3>This FY</h3><p>FY {d?.fy}</p></div></div>
             <div className="card-body stack" style={{ gap: 12 }}>
               <div className="glance"><span className="stat-icon tone-green"><IndianRupee size={16} /></span><div><span>Sales</span><strong>{d ? money(d.fySales) : '—'}</strong></div></div>
-              <div className="glance"><span className="stat-icon tone-blue"><FileText size={16} /></span><div><span>Invoices issued</span><strong>{invoices.data ? issued.length : '—'}</strong></div></div>
+              <div className="glance"><span className="stat-icon tone-blue"><FileText size={16} /></span><div><span>Invoices issued</span><strong>{invoices.data ? (invoices.data.allCount - (by?.Draft?.count ?? 0) - (by?.Void?.count ?? 0)) : '—'}</strong></div></div>
             </div>
           </>)}
         </div>}
@@ -231,7 +235,8 @@ function GettingStarted() {
   const org = useOrg().data;
   const items = useItems().data;
   const customers = useCustomers().data;
-  const invoices = useInvoices().data;
+  // The checklist asks one question of the invoices -- has anything been issued -- so it asks only that.
+  const invoices = useInvoicePage({ limit: 1, issued: true }).data;
   const vendors = useVendors(me.can('purchases.read') && me.has('purchases')).data;
   const staff = useStaff(admin).data;
   const [hidden, setHidden] = useLocalFlag(`ledgerly.gs.${me.shop.id}`);
@@ -243,7 +248,7 @@ function GettingStarted() {
     { label: 'Set up UPI payments', sub: 'QR code on invoices', done: !!org.upiId, to: '/app/organization' },
     { label: 'Add your first item', sub: 'Products or services', done: items.length > 0, to: '/app/items/new' },
     { label: 'Add a customer', sub: 'With an auto customer ID', done: customers.length > 0, to: '/app/sales/customers?new=1' },
-    { label: 'Create an invoice', sub: 'GST-ready, printable A4', done: invoices.some((i) => i.status !== 'Draft'), to: '/app/sales/invoices/new' },
+    { label: 'Create an invoice', sub: 'GST-ready, printable A4', done: invoices.allCount - (invoices.byStatus.Draft?.count ?? 0) > 0, to: '/app/sales/invoices/new' },
     ...(vendors ? [{ label: 'Add a vendor', sub: 'For purchases & bills', done: vendors.length > 0, to: '/app/purchases/vendors?new=1' }] : []),
     ...(staff && !isWebOnly('/app/team') ? [{ label: 'Invite your team', sub: 'Role-based staff logins', done: staff.length > 1, to: '/app/team' }] : []),
   ];

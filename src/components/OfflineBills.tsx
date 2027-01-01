@@ -115,11 +115,17 @@ export function OfflineSync() {
         if (IS_DESKTOP) void import('vosk-browser').catch(() => undefined);
       }
       const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-      for (const u of ['/shop/items', '/shop/customers', '/shop/organization', '/shop/branches', '/shop/print-settings', '/shop/tax-slabs', '/shop/invoices', '/shop/bank-accounts',
+      for (const u of ['/shop/items', '/shop/customers', '/shop/organization', '/shop/branches', '/shop/print-settings', '/shop/tax-slabs', '/shop/bank-accounts',
         ...(me.has('offers_loyalty') ? [`/shop/offers/running?date=${date}`, '/shop/loyalty/settings'] : []),
         ...(IS_APP ? ['/shop/label/setup'] : []),
         ...(me.can('purchases.read') ? ['/shop/vendors', '/shop/bills', '/shop/purchase-orders'] : [])])
         void api.get(u).catch(() => undefined);
+      /*
+       * Recent sales, for the counter's "repeat last bill" while the line is down. A bounded window rather
+       * than every invoice the shop has issued: the till is usually the most storage-starved device there
+       * is, and a customer walking back in is nearly always a recent one.
+       */
+      if (pos) void api.get('/shop/invoices?limit=200').catch(() => undefined);
       // Phones and the Windows app: register for this device's own counter invoice series (and refresh the next number).
       if (pos && (IS_APP || IS_DESKTOP)) void registerDevice(me.shop.id);
     }, 4000);

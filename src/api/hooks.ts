@@ -8,6 +8,7 @@ import type {
   ItemFacets, ItemSerial, PaymentRow, StockAdjustment, StockTransfer, Plan, PurchaseOrder, Expense, PlatformConfig, Recurring, SalesOrder, Shop, StaffUser, TaxSlab, Vendor,
 } from './types';
 import type { PrintSettings } from '../../shared/printSettings';
+import type { InvoicePage } from './types';
 import type { DeliveryChallan, Journal, LedgerAccount, OrgSummary, RoleSetting } from './types';
 
 const S = '/shop';
@@ -44,7 +45,36 @@ export const usePrintSettings = () => useQuery({ ...q<PrintSettings>(['printSett
 export const useCustomers = () => useQuery({ queryKey: ['customers'], queryFn: async () => withPending(await api.get<Customer[]>(`${S}/customers`), 'customer') });
 /** Customers a picker should offer: not archived, plus the one already chosen (so an old draft still shows it). */
 export const pickable = <T extends { id: string; archived?: boolean }>(list: T[], selectedId?: string | null) => list.filter((c) => !c.archived || c.id === selectedId);
-export const useInvoices = () => useQuery(q<Invoice[]>(['invoices'], `${S}/invoices`));
+/**
+ * Every invoice in full, lines and all. Heavy by nature: use useInvoicePage for a list, and this only where
+ * the lines are actually needed -- pass a limit wherever a bound will do.
+ */
+export const useInvoices = (limit?: number, enabled = true) =>
+  useQuery(q<Invoice[]>(['invoices', limit ?? 'all'], `${S}/invoices${limit ? `?limit=${limit}` : ''}`, enabled));
+
+/**
+ * One page of the invoice list, filtered and counted on the server.
+ *
+ * Prefer this to useInvoices anywhere a screen shows a list: useInvoices fetches every invoice the shop has
+ * ever issued, lines and all.
+ */
+export const useInvoicePage = (f: {
+  tab?: string; q?: string; fy?: string; branch?: string; mode?: string;
+  limit?: number; offset?: number; issued?: boolean;
+}, enabled = true) => {
+  const p = new URLSearchParams();
+  const fields: Record<string, string | number | undefined> = { ...f, issued: f.issued ? '1' : undefined };
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== '') p.set(k, String(v));
+  const qs = p.toString();
+  return useQuery(q<InvoicePage>(['invoicePage', qs], `${S}/invoices/page?${qs}`, enabled));
+};
+
+/** The financial years this shop has invoices in. Cheaper than fetching the invoices to find out. */
+export const useInvoiceYears = () => useQuery(q<string[]>(['invoiceYears'], `${S}/invoices/years`));
+
+/** A customer's most recent issued invoice, with its lines, for "repeat last bill". */
+export const useLastBill = (customerId?: string) =>
+  useQuery(q<{ invoice: Invoice | null }>(['lastBill', customerId], `${S}/invoices/last?customerId=${customerId ?? ''}`, !!customerId));
 export const useInvoice = (id?: string) => useQuery(q<InvoiceDetail>(['invoice', id], `${S}/invoices/${id}`, !!id));
 export const usePayments = () => useQuery(q<PaymentRow[]>(['payments'], `${S}/payments`));
 export const useCreditNotes = () => useQuery(q<CreditNote[]>(['creditNotes'], `${S}/credit-notes`));

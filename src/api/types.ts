@@ -175,11 +175,35 @@ export interface Notification { kind: string; tone: 'red' | 'amber' | 'blue'; te
 export interface Dashboard {
   fy: string; receivable: number; overdue: number; overdueCount: number; openCount: number; fySales: number; todaySales: number; lowStock: number;
   monthly: Array<{ month: string; invoiced: number; collected: number }>; topItems: Array<{ name: string; amount: number }>;
+  /** One entry per day so far this month, for the revenue chart. */
+  daily: Array<{ day: string; invoiced: number }>;
   thisMonthSales: number; lastMonthSales: number; lastMonthToDate: number;
   payable: number | null; payableOverdue: number | null; payableOverdueCount: number | null;
   cash: Array<{ id: string; name: string; type: string; balance: number }> | null;
   overdueList: Array<{ id: string; number: string; customer: string; dueDate: string; balance: number; days: number }>;
   lowStockList: Array<{ id: string; name: string; unit: string; stock: number; reorderLevel: number }>;
+}
+
+/**
+ * One row of the invoice list. Deliberately thinner than `Invoice`: no lines, no terms, and only the parts
+ * of the customer a row shows -- a shop five years in should not download all of it to read one page.
+ */
+export interface InvoiceListRow {
+  id: string; number: string | null; fy: string; customerId: string; date: string; dueDate: string;
+  branchId: string | null; status: string; paymentStatus: InvoiceStatus; withGst: boolean; docType: string;
+  total: number; amountPaid: number; amountCredited: number; balance: number; subTotal: number; taxTotal: number;
+  publicToken: string | null; source: string | null;
+  customer: { name: string; companyName: string; customId: string; gstin: string; phone: string; email: string };
+}
+
+export interface InvoicePage {
+  rows: InvoiceListRow[];
+  /** Matching the current filters, which is what the pager counts. */
+  total: number;
+  /** Across every invoice the shop has, whatever the filters -- the tab badges and the figures above the list. */
+  byStatus: Record<string, { count: number; paid: number; balance: number }>;
+  allCount: number;
+  fys: string[];
 }
 
 /* ---- platform ---- */

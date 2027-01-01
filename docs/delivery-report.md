@@ -3015,3 +3015,57 @@ a journal sheet with one balanced and one unbalanced voucher was imported twice:
 and refused the other with *"This voucher does not balance: debits ₹900.00 against credits ₹700.00"*; the
 second reported *"1 row was already on your books, so it was left alone — nothing has been entered twice."*
 Probe data removed.
+
+## The invoice list stops downloading every invoice ever issued
+
+Five screens called one endpoint that returned every invoice the shop had, in full -- lines, customer
+snapshot, terms, e-invoice payload and all. Measured against the live shop's 56 invoices that is 95.6 KB,
+about **1.7 KB an invoice**, so a shop a few years in would have been pulling several megabytes to look at
+a page of twelve rows. The list screen was already showing twelve at a time; it simply fetched the lot to
+find them.
+
+Filtering, counting and paging now happen in SQL, behind `GET /api/shop/invoices/page`. Two smaller
+endpoints take the other two jobs the full list was being used for: `/invoices/years` for the financial-year
+selector, and `/invoices/last?customerId=` for "repeat last bill", which used to scan the whole list for one
+row. The old `/invoices` remains for the screens that genuinely need the lines, and now accepts a `limit`.
+
+Where each screen's data comes from now:
+
+| Screen | Before | Now |
+| --- | --- | --- |
+| Invoices | every invoice | one page of twelve, plus per-status tallies |
+| Home | every invoice | five recent sales; the revenue chart's daily figures summed in SQL |
+| Reports | every invoice, for the year dropdown | `/invoices/years` |
+| Billing screen, counter | every invoice, to find the last bill | `/invoices/last?customerId=` |
+| Ctrl+K search | every invoice | five matches, the term held back 180 ms |
+| Offline copy for the till | every invoice | the 200 most recent |
+
+Two things were deliberately **not** allowed to change. The tab badges and the three figures above the list
+still count every invoice the shop has rather than the filtered subset, because that is what they always
+showed -- the server sends those tallies alongside the page. And **Export still covers every invoice the
+filters match, not the twelve on screen**: the rows are fetched when the user actually exports. That needed
+`ExportMenu` to be able to await its table, which it now can, to every screen's benefit.
+
+The risk in this change is that the payment status -- Paid, Overdue, Partially Paid, Sent, Draft, Void -- is
+derived, not stored, so filtering in SQL means writing that rule twice. The test walks every branch of both
+the SQL and `invoiceStatus()` in shared/status.ts and compares them row by row, and asserts that all six
+statuses were actually produced, so a change to one without the other fails the suite rather than showing a
+shop an invoice filed two different ways.
+
+Verified: 17 tests in `server/test/invoiceList.test.ts`; the full suite at 1352 across 152 files. Dropping
+the Overdue rule from the SQL, ignoring the page limit, and making the tallies follow the filters were each
+tried and watched to fail. In the browser, every figure was computed both ways and compared -- the four
+money figures, all six tab counts and the payment status of every row agreed exactly. Paging read
+"Showing 13–19 of 19", the Overdue tab returned the four its badge promised, a search for a customer
+returned their six invoices while the badges still read 19, and a CSV export of an unfiltered list contained
+all nineteen. Home and the invoice list together now transfer **11.8 KB** of invoice data where they used to
+transfer the whole book.
+
+### Also: an item name with an inch mark
+
+Fixing the above surfaced a flaw in the credit-note and order import tests written the day before: they
+pasted CSV rows together without quoting, and the fixtures contain `Dell 24" FHD Monitor`. An unquoted
+quote swallows the following comma, so every column after the item name shifted by one -- which surfaced
+only because an unordered query happened to return that item first this time. The tests now quote their
+fields the way a spreadsheet does, and one of them checks that case deliberately, since inches in a product
+name are an everyday thing in this trade. The importer itself was right; the test was wrong.

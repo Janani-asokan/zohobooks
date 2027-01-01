@@ -25,6 +25,7 @@ import { fillCanonical } from '../../../../shared/columnMap';
 import { checkInvoiceRows, importInvoices } from '../../services/importInvoices';
 import { importPaymentsReceived } from '../../services/importMoney';
 import { importCreditNotes, importSalesOrders } from '../../services/importDocs';
+import { invoiceListPage, invoiceYears } from '../../services/invoiceList';
 import { afterCommit, T } from './ctx';
 import { notifyPaymentOnWhatsapp } from '../../services/msg91Whatsapp';
 import { MOBILE_RULE, isValidMobileOrEmpty, normalizeMobile } from '../../../../shared/phone';
@@ -527,7 +528,68 @@ salesRouter.delete(
 );
 
 /* ======================= Invoices ======================= */
-salesRouter.get('/invoices', T(async (db, _req, c) => (await many(db, 'SELECT * FROM invoices WHERE shop_id = $1 ORDER BY date DESC, created_at DESC', [c.shopId])).map(serializeInvoice)));
+/**
+ * Every invoice, in full. Prefer /invoices/page for a list: this one carries the lines and the customer
+ * snapshot, so it is for the screens that genuinely need them -- the till's offline copy, chiefly, which
+ * passes a limit so a shop years in does not cache all of it.
+ */
+salesRouter.get(
+  '/invoices',
+  T(async (db, req, c) => {
+    const n = Number(req.query.limit);
+    const limit = Number.isFinite(n) && n > 0 ? Math.min(Math.trunc(n), 5000) : null;
+    return (await many(
+      db,
+      `SELECT * FROM invoices WHERE shop_id = $1 ORDER BY date DESC, created_at DESC${limit ? ` LIMIT ${limit}` : ''}`,
+      [c.shopId],
+    )).map(serializeInvoice);
+  }),
+);
+
+/**
+ * One page of the invoice list, filtered, counted and paged in SQL.
+ *
+ * The screen shows twelve rows; it should not have to download five years of invoices, with their lines and
+ * customer snapshots, to find them.
+ */
+salesRouter.get(
+  '/invoices/page',
+  T(async (db, req, c) => {
+    const s = (k: string, dflt = '') => (typeof req.query[k] === 'string' ? (req.query[k] as string) : dflt);
+    const n = (k: string, dflt: number) => {
+      const v = Number(req.query[k]);
+      return Number.isFinite(v) ? Math.trunc(v) : dflt;
+    };
+    return invoiceListPage(db, c.shopId, todayISO(), {
+      tab: s('tab', 'All').slice(0, 30), q: s('q').slice(0, 120), fy: s('fy', 'all').slice(0, 20),
+      branch: s('branch', 'all').slice(0, 40), mode: s('mode', 'all').slice(0, 10),
+      limit: n('limit', 12), offset: n('offset', 0), issuedOnly: s('issued') === '1',
+    });
+  }),
+);
+
+/** The financial years this shop has invoices in. Reports needs the list of years, not the invoices. */
+salesRouter.get('/invoices/years', T(async (db, _req, c) => invoiceYears(db, c.shopId)));
+
+/**
+ * The customer's most recent issued invoice, lines and all, for "repeat last bill".
+ *
+ * The billing screen and the counter used to scan the whole invoice list for this one row.
+ */
+salesRouter.get(
+  '/invoices/last',
+  T(async (db, req, c) => {
+    const customerId = typeof req.query.customerId === 'string' ? req.query.customerId : '';
+    if (!/^[0-9a-f-]{36}$/i.test(customerId)) return { invoice: null };
+    const r = await many(
+      db,
+      `SELECT * FROM invoices WHERE shop_id = $1 AND customer_id = $2 AND status = 'Issued'
+        ORDER BY date DESC, created_at DESC LIMIT 1`,
+      [c.shopId, customerId],
+    );
+    return { invoice: r.length ? serializeInvoice(r[0]) : null };
+  }),
+);
 
 salesRouter.get(
   '/invoices/next-number',

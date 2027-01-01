@@ -4,8 +4,8 @@ import { Link } from 'react-router-dom';
 import { btPrinter, btSupported } from '@/lib/btPrinter';
 import { Gift, ScanBarcode, Search, Trash2, Banknote, Smartphone, CreditCard, Loader2, Printer, MessageCircle, Plus, CheckCircle2, Package, Wrench, UserRound, Split, Tag, Scale, AlertTriangle, CloudOff, Camera, Mic, History } from 'lucide-react';
 import { api, ApiError } from '@/api/client';
-import { SALES_KEYS, useBranches, useCustomers, useBranchItems, useInvoices, useMut, useOrg, usePrintSettings, pickable } from '@/api/hooks';
-import { latestFor, remembered } from '@/components/BillHelpers';
+import { SALES_KEYS, useBranches, useCustomers, useBranchItems, useInvoices, useLastBill, useMut, useOrg, usePrintSettings, pickable } from '@/api/hooks';
+import { remembered } from '@/components/BillHelpers';
 import { StockOverridePrompt, type StockBlock } from '@/components/StockOverridePrompt';
 import { ThermalReceipt, printReceipt, receiptFromInvoice, type ReceiptData } from '@/components/printing';
 import { isNetworkError, newClientRef, offlineRef, saveBill } from '@/lib/offlineQueue';
@@ -71,9 +71,17 @@ export default function Pos() {
   const [kind, setKind] = useState<'all' | 'Goods' | 'Services'>('all');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [stockBlock, setStockBlock] = useState<{ block: StockBlock; body: Record<string, unknown> } | null>(null);
-  const invoices = useInvoices().data ?? [];
   const [customerId, setCustomerId] = useState('');
   const [withGst, setWithGst] = useState(true);
+  /*
+   * The customer's previous bill, asked for by customer rather than filtered out of every invoice issued.
+   * Off the network that request cannot go out, so the counter falls back to the recent window the app
+   * keeps for exactly this, and says nothing if the customer is not in it.
+   */
+  const offline = useNet() !== 'online';
+  const lastBill = useLastBill(customerId || undefined).data?.invoice ?? undefined;
+  const recent = useInvoices(200, offline && !!customerId).data;
+  const lastSeen = lastBill ?? recent?.find((i) => i.customerId === customerId && i.status === 'Issued');
   const [mode, setMode] = useState<'Cash' | 'UPI' | 'Card' | 'Split'>('Cash');
   const [split, setSplit] = useState({ Cash: '', UPI: '', Card: '' });
   // MRP billing is a per-counter habit, so remember it on this device.
@@ -644,7 +652,7 @@ export default function Pos() {
           {(() => {
             // One click for the regular who just came back, and their usual items.
             const lastCust = !customerId && !cart.length && lastSaved?.customerId ? customers.find((c) => c.id === lastSaved.customerId) : undefined;
-            const prev = customerId && !cart.length ? latestFor(invoices, (i) => i.customerId === customerId && i.status === 'Issued') : undefined;
+            const prev = customerId && !cart.length ? lastSeen : undefined;
             if (lastCust) return (
               <div className="small muted">Last customer: <button type="button" className="link-btn" onClick={() => { setCustomerId(lastCust.id); focusScan(); }}>{lastCust.companyName || lastCust.name} · Use</button></div>
             );

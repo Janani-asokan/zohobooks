@@ -5,7 +5,7 @@ import { BarChart3, Percent, Printer, Download, FileJson, Info, Landmark } from 
 import { api, download } from '@/api/client';
 import { ExportMenu } from '@/components/ExportMenu';
 import type { ReportTable } from '@/lib/report';
-import { useInvoices } from '@/api/hooks';
+import { useInvoiceYears } from '@/api/hooks';
 import { useShopUser } from '@/context/AuthContext';
 import { usePrefs } from '@/context/PrefsContext';
 import { useToast } from '@/context/ToastContext';
@@ -47,9 +47,9 @@ export default function Reports() {
   const { t } = usePrefs();
   const toast = useToast();
   const [tab, setTab] = useState<Tab>('gst');
-  const invoices = useInvoices().data ?? [];
+  const years = useInvoiceYears().data ?? [];
   const currentFy = fyLabel(new Date(), me.platform.fyStartMonth);
-  const fys = [...new Set([currentFy, ...invoices.map((i) => i.fy)])].sort().reverse();
+  const fys = [...new Set([currentFy, ...years])].sort().reverse();
   const [fy, setFy] = useState(currentFy);
   const now = new Date();
   const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);

@@ -42,6 +42,17 @@ reportsRouter.get(
          FROM generate_series(date_trunc('month', current_date) - interval '5 months', date_trunc('month', current_date), interval '1 month') m ORDER BY m`,
       [c.shopId],
     );
+    /*
+     * Day-by-day sales for the current month. The dashboard's revenue chart used to build this in the
+     * browser from every invoice the shop had ever issued; one row per day of the month is enough.
+     */
+    const daily = await many(
+      db,
+      `SELECT to_char(d, 'YYYY-MM-DD') AS day,
+              coalesce((SELECT sum(total) FROM invoices i WHERE i.shop_id = $1 AND i.status = 'Issued' AND i.date = d::date), 0) AS invoiced
+         FROM generate_series(date_trunc('month', current_date), current_date, interval '1 day') d ORDER BY d`,
+      [c.shopId],
+    );
     const top = await many(
       db,
       `SELECT l->>'name' AS name, sum((l->>'amount')::numeric) AS amount FROM invoices i, jsonb_array_elements(i.lines) l
@@ -83,6 +94,7 @@ reportsRouter.get(
       fySales: Number(k.fy_sales),
       todaySales: Number(k.today_sales),
       lowStock: low.n,
+      daily: daily.map((r: any) => ({ day: r.day as string, invoiced: Number(r.invoiced) })),
       monthly: monthly.map((m) => ({ month: m.month, invoiced: Number(m.invoiced), collected: Number(m.collected) })),
       topItems: top.map((t) => ({ name: t.name, amount: Number(t.amount) })),
     };

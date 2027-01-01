@@ -1,16 +1,16 @@
 import { PUBLIC_ORIGIN } from '@/lib/platform';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, FileText, Printer, Send, X, MessageCircle, Upload } from 'lucide-react';
 import { api } from '@/api/client';
-import { useBranches, useInvoices, useOrg, usePrintSettings } from '@/api/hooks';
+import { useBranches, useInvoicePage, useOrg, usePrintSettings } from '@/api/hooks';
 import { billPrint, billPrintName, printBill } from '@/lib/printInvoice';
 import { withPrintDefaults } from '../../../shared/printSettings';
-import type { Invoice, InvoiceStatus } from '@/api/types';
+import type { InvoiceListRow, InvoiceStatus } from '@/api/types';
 import { useShopUser } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { usePrefs } from '@/context/PrefsContext';
-import { Badge, EmptyState, PageHeader, Pagination, SearchInput, usePagination } from '@/components/ui';
+import { Badge, EmptyState, PageHeader, Pagination, SearchInput, useServerPagination } from '@/components/ui';
 import { PendingStrip } from '@/components/PendingStrip';
 import { StatusBadge } from '@/components/StatusBadge';
 import { SavedViewsMenu, useSavedViews } from '@/components/SavedViews';
@@ -28,8 +28,8 @@ const INVOICE_TEMPLATE = 'Invoice no.,Invoice date,Customer,Customer GSTIN,Place
 
 const TABS: Array<'All' | InvoiceStatus> = ['All', 'Draft', 'Sent', 'Partially Paid', 'Overdue', 'Paid', 'Void'];
 
-function invoiceTable(rows: Invoice[], title = 'Invoices'): ReportTable {
-  const sum = (f: (i: Invoice) => number) => rows.reduce((s, i) => s + f(i), 0);
+function invoiceTable(rows: InvoiceListRow[], title = 'Invoices'): ReportTable {
+  const sum = (f: (i: InvoiceListRow) => number) => rows.reduce((s, i) => s + f(i), 0);
   return {
     title, subtitle: `${rows.length} invoice${rows.length === 1 ? '' : 's'}`, filename: `invoices-${todayISO()}`, landscape: true,
     columns: [{ label: 'Invoice #' }, { label: 'Date' }, { label: 'Due' }, { label: 'Customer' }, { label: 'GSTIN' }, { label: 'Status' }, { label: 'Taxable', money: true }, { label: 'GST', money: true }, { label: 'Total', money: true }, { label: 'Paid', money: true }, { label: 'Balance', money: true }],
@@ -48,7 +48,11 @@ export default function Invoices() {
   const shopPaper = withPrintDefaults(usePrintSettings().data).invoice.printAs;
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { data: invoices = [], isLoading } = useInvoices();
+  /*
+   * The list is paged, filtered and counted on the server. It used to fetch every invoice the shop had ever
+   * issued -- lines, customer snapshot and all -- to show twelve rows, which is fine for a new shop and
+   * several megabytes for one a few years in.
+   */
   const branches = useBranches().data ?? [];
   const org = useOrg().data;
   const sv = useSavedViews('invoices', { tab: 'All' as (typeof TABS)[number], q: '', fy: 'all', branch: 'all', mode: 'all' });
@@ -66,22 +70,39 @@ export default function Invoices() {
   const select = (id: string | null) => { if (id) params.set('i', id); else params.delete('i'); setParams(params, { replace: true }); };
   const closePanel = useCallback(() => select(null), [params]);
 
-  const fys = [...new Set(invoices.map((i) => i.fy))].sort().reverse();
-  const rows = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return invoices
-      .filter((r) => tab === 'All' || r.paymentStatus === tab)
-      .filter((r) => fy === 'all' || r.fy === fy)
-      .filter((r) => branch === 'all' || r.branchId === branch)
-      .filter((r) => mode === 'all' || (mode === 'gst' ? r.withGst : !r.withGst))
-      .filter((r) => !s || [r.number ?? 'draft', r.customer.name, r.customer.companyName, r.customer.customId, r.customer.gstin].some((v) => v.toLowerCase().includes(s)));
-  }, [invoices, tab, q, fy, branch, mode]);
-  const pg = usePagination(rows, 12);
+  // The search box is held back a moment so a query does not go out on every keystroke.
+  const [typed, setTyped] = useState(q);
+  useEffect(() => {
+    const t = setTimeout(() => setTyped(q), 200);
+    return () => clearTimeout(t);
+  }, [q]);
 
-  const sum = (st: InvoiceStatus[]) => invoices.filter((r) => st.includes(r.paymentStatus)).reduce((s, r) => s + Math.max(0, st.includes('Paid') ? r.amountPaid : r.balance), 0);
-  const count = (st: (typeof TABS)[number]) => (st === 'All' ? invoices.length : invoices.filter((r) => r.paymentStatus === st).length);
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [tab, typed, fy, branch, mode]);
+  const { data, isLoading } = useInvoicePage({ tab, q: typed, fy, branch, mode, limit: 12, offset: (page - 1) * 12 });
+  const rows = data?.rows ?? [];
+  const fys = data?.fys ?? [];
+  const pg = { ...useServerPagination(data?.total ?? 0, 12), page, setPage };
+
+  /*
+   * The figures above the list and the counts on the tabs cover every invoice the shop has, whatever is
+   * filtered -- as they always have -- so the server sends them alongside the page.
+   */
+  const by = data?.byStatus;
+  const sum = (st: InvoiceStatus[]) =>
+    st.reduce((s, k) => s + (st.includes('Paid') ? by?.[k]?.paid ?? 0 : by?.[k]?.balance ?? 0), 0);
+  const count = (st: (typeof TABS)[number]) => (st === 'All' ? data?.allCount ?? 0 : by?.[st]?.count ?? 0);
+  /*
+   * Exporting covers every invoice the filters match, not just the twelve on screen -- which is what it did
+   * when the screen held them all. The rows are fetched when the user actually exports, not before.
+   */
+  const exportAll = async () => {
+    const p = new URLSearchParams({ tab, q: typed, fy, branch, mode, limit: '5000' });
+    const all = await api.get<{ rows: InvoiceListRow[] }>(`/shop/invoices/page?${p}`);
+    return invoiceTable(all.rows);
+  };
   const sel = rows.filter((r) => selected.has(r.id));
-  const allOnPage = pg.slice.length > 0 && pg.slice.every((i) => selected.has(i.id));
+  const allOnPage = rows.length > 0 && rows.every((i) => selected.has(i.id));
 
   const emailReminders = async () => {
     const due = sel.filter((i) => i.status === 'Issued' && i.balance > 0);
@@ -120,7 +141,7 @@ export default function Invoices() {
             ['Outstanding receivables', sum(['Sent', 'Partially Paid', 'Overdue']), 'var(--ink-900)', 'Sent'],
             ['Overdue', sum(['Overdue']), 'var(--red-600)', 'Overdue'],
             ['Collected (fully paid)', sum(['Paid']), 'var(--green-700)', 'Paid'],
-            ['Drafts', invoices.filter((i) => i.status === 'Draft').reduce((s, i) => s + i.total, 0), 'var(--ink-500)', 'Draft'],
+            ['Drafts', by?.Draft?.balance ?? 0, 'var(--ink-500)', 'Draft'],
           ] as const).map(([l, v, c, tabKey], i) => (
             <button key={l} onClick={() => sv.setFilters({ tab: tabKey })} style={{ padding: '16px 20px', textAlign: 'left', background: 'none', border: 'none', borderLeft: i ? '1px solid var(--border)' : 'none', cursor: 'pointer', fontFamily: 'inherit' }}>
               <div className="small muted" style={{ fontWeight: 600 }}>{l}</div>
@@ -146,7 +167,7 @@ export default function Invoices() {
           </div>
           <div className="toolbar-right">
             <SavedViewsMenu sv={sv} isActive={(f) => JSON.stringify(f) === JSON.stringify(sv.filters)} />
-            <ExportMenu size="sm" disabled={!rows.length} table={() => invoiceTable(rows)} />
+            <ExportMenu size="sm" disabled={!rows.length} table={exportAll} />
           </div>
         </div>
         {selected.size > 0 && (
@@ -164,12 +185,12 @@ export default function Invoices() {
             <table className="table">
               <thead>
                 <tr>
-                  <th style={{ width: 36 }}><input type="checkbox" className="checkbox" checked={allOnPage} onChange={() => setSelected((s) => { const n = new Set(s); pg.slice.forEach((i) => (allOnPage ? n.delete(i.id) : n.add(i.id))); return n; })} aria-label="Select all on page" /></th>
+                  <th style={{ width: 36 }}><input type="checkbox" className="checkbox" checked={allOnPage} onChange={() => setSelected((s) => { const n = new Set(s); rows.forEach((i) => (allOnPage ? n.delete(i.id) : n.add(i.id))); return n; })} aria-label="Select all on page" /></th>
                   <th className="hide-split">{t('common.date')}</th><th>Invoice #</th><th>{t('common.customer')}</th><th className="hide-split">Type</th><th>{t('common.status')}</th><th className="hide-split">Due</th><th className="num">{t('common.amount')}</th><th className="num hide-split">Balance</th><th className="hide-split" />
                 </tr>
               </thead>
               <tbody>
-                {pg.slice.map((inv) => {
+                {rows.map((inv) => {
                   const d = daysUntil(inv.dueDate);
                   return (
                     <tr key={inv.id} className={`clickable ${inv.id === openId ? 'row-selected' : ''}`} onClick={() => select(inv.id === openId ? null : inv.id)} onDoubleClick={() => navigate(`/app/sales/invoices/${inv.id}`)} aria-selected={inv.id === openId}>
