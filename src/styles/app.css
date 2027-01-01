@@ -221,3 +221,21 @@ html.native-ios input, html.native-ios textarea, html.native-ios select { font-s
 
 /* "No file yet?" — the example files under the import drop zone. */
 .dt-samples { border-top: 1px dashed var(--border); margin-top: 14px; padding-top: 12px; }
+
+/* Importing a stock list from a shop's own spreadsheet (components/StockImport.tsx). */
+.imp-steps { display: flex; gap: 6px; list-style: none; margin: 0 0 2px; padding: 0; flex-wrap: wrap; }
+.imp-steps li { font-size: 12px; color: var(--ink-500); padding: 3px 10px; border-radius: 999px; background: var(--ink-50); white-space: nowrap; }
+.imp-steps li.on { background: var(--brand-600); color: #fff; font-weight: 600; }
+.imp-steps li.past { background: var(--green-100, var(--ink-100)); color: var(--green-700); }
+.imp-drop { border: 2px dashed var(--border-strong); border-radius: 8px; padding: 28px; background: var(--ink-50); cursor: pointer; color: var(--ink-700); width: 100%; }
+.imp-file { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; gap: 10px; flex-wrap: wrap; }
+.imp-map { display: grid; gap: 8px; max-height: 320px; overflow-y: auto; padding-right: 4px; }
+.imp-map-row { display: grid; grid-template-columns: minmax(8em, 11em) 1fr; align-items: center; gap: 10px; }
+.imp-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5em, 1fr)); gap: 8px; }
+.imp-counts > div { border: 1px solid var(--border); border-radius: 8px; padding: 10px; text-align: center; }
+.imp-counts > div.bad { border-color: var(--amber-400, var(--border-strong)); background: var(--amber-50, var(--ink-50)); }
+.imp-counts strong { display: block; font-size: 20px; line-height: 1.2; }
+.imp-counts span { font-size: 11px; color: var(--ink-500); }
+.imp-problems { max-height: 200px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+.imp-problems > div { padding: 6px 10px; border-bottom: 1px solid var(--ink-150); }
+@media (max-width: 560px) { .imp-map-row { grid-template-columns: 1fr; gap: 4px; } }

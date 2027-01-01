@@ -2748,3 +2748,47 @@ HSN appear as "NA" rows in the HSN summary rather than vanishing.
 One incidental find worth passing on: the demo data's own GSTIN, 33AABCA1234F1Z5, fails its check digit --
 the last character should be G. Harmless in a demo, and it is why a hard block on check digits would be
 disruptive, but it would not survive a real filing.
+
+## Importing a stock list into a warehouse
+
+The Warehouses screen could only be filled in by hand, one item at a time. It now has an **Import stock**
+button beside New warehouse, leading to a five-step flow: choose the file, choose which warehouse the stock
+goes into, check what we made of the column headings, see what the import will do, import.
+
+Most of the machinery for this already existed and was reused rather than rebuilt -- the item importer
+already created and updated items, moved opening stock through the normal inventory path so balances and
+history stay right, read a warehouse column, handled IMEI and serial numbers, and wrote an audit record.
+What it lacked was a way in from this screen, somewhere to say which warehouse, and any chance to look
+before committing. Those are what was added.
+
+**The check step is the real import.** It runs the whole thing inside a savepoint and rolls it back, so the
+counts shown -- rows read, new items, items already here, rows we cannot use -- are produced by the same code
+against the same constraints as the import itself, not by a second and simpler reading of the file that
+could quietly disagree with it. A test asserts that the check writes nothing at all.
+
+**Column headings.** Every heading named in the request was checked one at a time, and five did not map:
+"Item Number" and "Item Code / SKU" went to the item name, "Product Category" also went to the item name,
+"Minimum Stock Level" went to opening stock, and "Tax / GST" matched nothing. Three shared one cause -- a
+loose substring match let "Product Category" be claimed by the "product" synonym for the name before
+anything else could look at it. Exact names, punctuation ignored, are now settled for every field before any
+looser guess is allowed to run. Thirty-seven headings are held in place by tests. Looser guessing is kept on
+purpose, because it is what finds "Godown Name" and its many variants, and every guess is now shown for
+correction before a single row is written.
+
+**A duplicate path, found by testing rather than by reading.** A shop imports the list it has, which carries
+no code column, and later a fuller one that does. Matching on the code alone finds nothing for those rows,
+so every item arrives a second time -- six rows in the database where there should have been three, seen
+happening before it was fixed. An item that carries no code of its own is now matched on its name and given
+the code from the file; an item that already carries a different code is never touched that way, so two real
+products that happen to share a name stay two products. Both halves of that are tested.
+
+Verified by driving the screen in a browser with a spreadsheet written in another product's column names:
+three good rows and one with no item name. The check step reported 4 rows read, 3 new, 1 unusable with
+"Row 5: Item name is required"; importing put exactly those three in Velachery Branch, not the main one,
+with the right quantities, HSN codes and categories, and the unusable row was not invented. Re-running the
+same file reported 0 created and 2 updated and left the stock where it was rather than doubling it.
+
+Not done, and worth saying: the template downloads as CSV, which Excel opens natively, rather than as an
+.xlsx workbook with a separate instructions sheet -- the guidance is on the screen instead. There is no
+upload progress bar, since the file is read in the browser and arrives in one piece. Mappings are not
+remembered between imports.

@@ -23,21 +23,21 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
   ],
   items: [
     { key: 'name', label: 'Item name', required: true, synonyms: ['name', 'item name', 'item', 'product name', 'product', 'stock item', 'description', 'particulars', 'item description'] },
-    { key: 'sku', label: 'SKU / code', synonyms: ['sku', 'item code', 'code', 'product code', 'part no', 'model no', 'alias'] },
+    { key: 'sku', label: 'SKU / code', synonyms: ['sku', 'item code', 'code', 'product code', 'part no', 'model no', 'alias', 'item number', 'item no', 'product number', 'item code sku', 'sku code', 'article code', 'article no'] },
     { key: 'barcode', label: 'Barcode', synonyms: ['barcode', 'ean', 'upc', 'bar code'] },
     { key: 'unit', label: 'Unit', synonyms: ['unit', 'uom', 'units', 'base unit', 'unit of measure'] },
     { key: 'hsn', label: 'HSN/SAC', synonyms: ['hsn', 'hsn code', 'hsn/sac', 'sac', 'hsn sac'] },
     { key: 'cost', label: 'Cost price', synonyms: ['cost', 'cost price', 'purchase price', 'purchase rate', 'buying price', 'landing cost', 'standard cost'] },
     { key: 'sp1', label: 'Selling price', synonyms: ['price', 'selling price', 'sale price', 'sales price', 'rate', 'sp', 'standard price', 'retail price', 'our price'] },
     { key: 'mrp', label: 'MRP', synonyms: ['mrp', 'm r p', 'max retail price', 'maximum retail price', 'mrp rs', 'mrp inr'] },
-    { key: 'category', label: 'Category', synonyms: ['category', 'group', 'item group', 'stock group', 'department', 'section', 'type'] },
+    { key: 'category', label: 'Category', synonyms: ['category', 'product category', 'item category', 'group', 'item group', 'stock group', 'department', 'section', 'type'] },
     { key: 'brand', label: 'Brand', synonyms: ['brand', 'make', 'manufacturer', 'company', 'brand name'] },
-    { key: 'tax_rate', label: 'GST %', synonyms: ['gst', 'gst %', 'gst rate', 'tax', 'tax %', 'tax rate', 'igst', 'igst %', 'gst percent'] },
-    { key: 'stock', label: 'Opening stock', synonyms: ['stock', 'opening stock', 'quantity', 'qty', 'opening qty', 'closing stock', 'current stock', 'balance qty', 'in stock'] },
+    { key: 'tax_rate', label: 'GST %', synonyms: ['gst', 'gst %', 'gst rate', 'tax', 'tax %', 'tax rate', 'igst', 'igst %', 'gst percent', 'tax gst', 'gst tax', 'tax slab', 'gst slab'] },
+    { key: 'stock', label: 'Opening stock', synonyms: ['stock', 'opening stock', 'quantity', 'qty', 'opening qty', 'closing stock', 'current stock', 'stock quantity', 'stock qty', 'qty in hand', 'quantity in hand', 'balance qty', 'in stock'] },
     // Which store or warehouse the opening stock sits in. Blank, or a name that isn't one of the shop's branches,
     // falls back to the main branch, so a sheet without the column imports exactly as it always did.
     { key: 'branch', label: 'Store / warehouse', synonyms: ['warehouse', 'warehouse name', 'godown', 'godown name', 'branch', 'branch name', 'store', 'store name', 'location', 'stock location', 'site'] },
-    { key: 'reorder_level', label: 'Reorder level', synonyms: ['reorder level', 'min stock', 'minimum stock', 'reorder', 'min qty'] },
+    { key: 'reorder_level', label: 'Reorder level', synonyms: ['reorder level', 'min stock', 'minimum stock', 'minimum stock level', 'min stock level', 'minimum stock qty', 'reorder', 'reorder point', 'reorder qty', 'min qty', 'minimum qty', 'safety stock'] },
     // Not "S.No" / "Sl No": in most sheets those count rows. ("Serial No" is checked on import: 1, 2, 3… is ignored.)
     { key: 'serials', label: 'IMEI / serial no.', synonyms: ['imei', 'imei no', 'imei number', 'imei numbers', 'imei 1', 'imei1', 'imei no 1', 'imei/serial', 'imei / serial', 'imei/serial no', 'imei serial no', 'serial no', 'serial number', 'serial numbers', 'serial nos', 'device serial', 'serial no imei'] },
     { key: 'imei2', label: 'IMEI 2 (dual SIM)', synonyms: ['imei 2', 'imei2', 'imei no 2', 'second imei'] },
@@ -75,6 +75,18 @@ export function guessMapping(kind: ImportKind, headers: string[]): Record<string
   // Exact header names first for every field, so "HSN Code" goes to HSN before "code" can claim it for SKU.
   for (const f of IMPORT_FIELDS[kind]) {
     const hit = headers.find((h) => !used.has(h) && f.synonyms.includes(norm(h)));
+    if (hit) { out[f.key] = hit; used.add(hit); }
+  }
+  /*
+   * The same again ignoring punctuation and spacing, before any looser guess is allowed to run. A heading
+   * written "Item Code / SKU" or "Tax / GST" is an exact name for one field; left to the substring pass below
+   * it would be claimed by whichever field happens to list a word inside it -- "Product Category" went to the
+   * item name, because "product" names that field.
+   */
+  const squash = (v: string) => norm(v).replace(/[^a-z0-9%]/g, '');
+  for (const f of IMPORT_FIELDS[kind]) {
+    if (out[f.key]) continue;
+    const hit = headers.find((h) => !used.has(h) && f.synonyms.some((s) => squash(s) === squash(h)));
     if (hit) { out[f.key] = hit; used.add(hit); }
   }
   for (const f of IMPORT_FIELDS[kind]) {
@@ -121,11 +133,27 @@ export interface ColumnReport { mapped: Array<{ from: string; to: string }>; ign
  * The file's own columns are left in place and only empty fields are filled, so a file our export wrote reads
  * exactly as it always did, and the hand-written fallbacks in the importers keep working.
  */
-export function fillCanonical(rows: Array<Record<string, string>>, kind: ImportKind): { rows: Array<Record<string, string>>; columns: ColumnReport } {
+export function fillCanonical(
+  rows: Array<Record<string, string>>,
+  kind: ImportKind,
+  /** What the person chose by hand on the mapping step: our field name -> their heading. Overrides the guess. */
+  override?: Record<string, string>,
+): { rows: Array<Record<string, string>>; columns: ColumnReport } {
   const report: ColumnReport = { mapped: [], ignored: [] };
   if (!rows.length) return { rows, columns: report };
   const headers = Object.keys(rows[0]!);
   const mapping = guessMapping(kind, headers);
+  /*
+   * A correction the person made by hand wins over our guess, and naming no column clears the guess rather
+   * than falling back to it -- otherwise saying "this column is not the SKU" would quietly have no effect.
+   */
+  const sameHeader = (a: string, b: string) => norm(a).replace(/[^a-z0-9%/]/g, '') === norm(b).replace(/[^a-z0-9%/]/g, '');
+  for (const [field, header] of Object.entries(override ?? {})) {
+    if (!(field in mapping)) continue;
+    // The person picked from the headings as their file writes them ("GST %"); by the time a row reaches the
+    // server those have been tidied ("gst"). Match them the same way everything else here is matched.
+    mapping[field] = header ? headers.find((h) => sameHeader(h, header)) ?? null : null;
+  }
   const claimed = new Set<string>();
   for (const [field, header] of Object.entries(mapping)) {
     if (!header) continue;

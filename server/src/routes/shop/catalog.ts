@@ -363,13 +363,33 @@ catalogRouter.post(
   '/items/import',
   perm('items.write'),
   T(async (db, req, c) => {
-    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
+    const body = parse(z.object({
+      csv: z.string().min(1).max(2_000_000),
+      /** Where the stock lands for rows that do not name a warehouse themselves. Defaults to the main branch. */
+      branchId: z.string().uuid().nullable().optional(),
+      /**
+       * Run the whole import for real and then undo it, so the figures shown before importing are the figures
+       * the import will produce -- not a second, simpler reading of the file that could disagree with it.
+       */
+      dryRun: z.boolean().optional(),
+      /** Column choices the person corrected by hand on the mapping step: our field name -> their heading. */
+      mapping: z.record(z.string().max(120)).optional(),
+    }), req.body);
+    const { csv, dryRun } = body;
     // Fill in our column names from whatever the shop's own software called them, before anything is read.
-    const { rows, columns } = fillCanonical(parseCsv(csv), 'items');
+    const { rows, columns } = fillCanonical(parseCsv(csv), 'items', body.mapping);
     if (!rows.length) throw badRequest('The file has no data rows');
     if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
     const slabs = await many(db, 'SELECT id, rate FROM tax_slabs WHERE active');
-    const branchId = await primaryBranchId(db, c.shopId);
+    // A warehouse chosen on screen must belong to this shop; anything else falls back to the main branch.
+    const chosen = body.branchId
+      ? (await one(db, 'SELECT id FROM branches WHERE shop_id = $1 AND id = $2', [c.shopId, body.branchId]))?.id
+      : null;
+    if (body.branchId && !chosen) throw badRequest('That warehouse is not one of yours');
+    const branchId = chosen ?? (await primaryBranchId(db, c.shopId));
+    // Everything below runs for real even on a dry run, and is undone at the end, so the preview cannot drift
+    // from the import: it is the same code, against the same data, with the same constraints.
+    if (dryRun) await db.query('SAVEPOINT dry_run');
     // A "Store / warehouse" column puts each row's opening stock in that branch; without it everything goes to the main one.
     const where = await branchByName(db, c.shopId, branchId);
     // Rows without a GST rate get the shop's usual rate for its trade (5% for most toys); 18% when none is set.
@@ -406,7 +426,14 @@ catalogRouter.post(
       await db.query('SAVEPOINT row');
       try {
         const existing = b.sku
-          ? await one(db, 'SELECT id FROM items WHERE shop_id = $1 AND lower(sku) = lower($2) AND NOT archived', [c.shopId, b.sku])
+          /*
+           * By code first. Failing that, by name, but only against an item that carries no code of its own:
+           * a shop imports the list it has, which has no code column, and later a fuller one that does, and
+           * matching on the code alone gives it every item twice. An item that already carries a different
+           * code is never touched here, so two real products that share a name stay two products.
+           */
+          ? (await one(db, 'SELECT id, sku FROM items WHERE shop_id = $1 AND lower(sku) = lower($2) AND NOT archived', [c.shopId, b.sku]))
+            ?? await one(db, "SELECT id, sku FROM items WHERE shop_id = $1 AND sku = '' AND lower(name) = lower($2) AND NOT archived AND NOT is_group ORDER BY created_at LIMIT 1", [c.shopId, b.name])
           // The same box can be listed as a 12-digit UPC or a 13-digit EAN with a leading 0.
           : b.barcode ? await one(db, "SELECT id FROM items WHERE shop_id = $1 AND barcode <> '' AND ltrim(barcode, '0') = ltrim($2, '0') AND NOT archived", [c.shopId, b.barcode])
           /*
@@ -421,6 +448,8 @@ catalogRouter.post(
               mrp=coalesce($14, mrp), category=coalesce(nullif($15, ''), category), brand=coalesce(nullif($16, ''), brand) WHERE shop_id=$1 AND id=$2`, [
             c.shopId, existing.id, b.type, b.name, b.barcode, b.unit, b.hsn, b.cost, b.sp1, b.sp2, b.sp3, b.taxSlabId, b.reorderLevel, b.mrp ?? null, b.category, b.brand,
           ]);
+          // It was matched by name because it had no code; give it the one the file supplies.
+          if (b.sku && !existing.sku) await db.query("UPDATE items SET sku = upper($3) WHERE shop_id = $1 AND id = $2 AND sku = ''", [c.shopId, existing.id, b.sku]);
           if (!madeHere.has(existing.id)) updated++;
           if (serials.length) await serialImp.add({ id: existing.id, name: b.name }, serials, imei2, rowNo);
         } else {
@@ -445,8 +474,9 @@ catalogRouter.post(
     }
     if (stockFromSerials) serialImp.warnings.push('For items with IMEI / serial numbers, stock was counted from the numbers (one unit each), not the Stock column');
     if (where.unknown.size) serialImp.warnings.push(`No store or warehouse named ${[...where.unknown].slice(0, 5).map((n) => `“${n}”`).join(', ')}; that stock went to your main branch. Create the warehouse (Inventory → Warehouses) and import again, or move it with a transfer`);
-    await audit(db, req, c.shopId, 'import', 'item', '', { created, updated, errors: errors.length, serials: serialImp.added });
-    return { created, updated, errors, serials: serialImp.added, warnings: serialImp.warnings.slice(0, 50), columns };
+    if (!dryRun) await audit(db, req, c.shopId, 'import', 'item', '', { created, updated, errors: errors.length, serials: serialImp.added });
+    if (dryRun) await db.query('ROLLBACK TO SAVEPOINT dry_run');
+    return { created, updated, errors, serials: serialImp.added, warnings: serialImp.warnings.slice(0, 50), columns, dryRun: !!dryRun, rows: rows.length };
   }),
 );
 

@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { GstinField, fillEmpty } from '@/components/GstinField';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, Warehouse, Pencil, Loader2, Star, ArrowLeftRight, SlidersHorizontal } from 'lucide-react';
+import { Plus, Warehouse, Pencil, Loader2, Star, ArrowLeftRight, SlidersHorizontal, Upload } from 'lucide-react';
 import { api, fieldErrors } from '@/api/client';
 import { useBranches, useMut, useStaff } from '@/api/hooks';
 import type { Branch, StockSummary } from '@/api/types';
 import { useShopUser } from '@/context/AuthContext';
 import { Badge, EmptyState, Field, Modal, PageHeader, Toggle } from '@/components/ui';
+import { StockImport } from '@/components/StockImport';
 import { money } from '@/lib/format';
 import { VENDOR_PHONE_RULE, isValidVendorPhoneOrEmpty } from '../../../shared/contact';
 import { INDIAN_STATES, stateFromCode } from '../../../shared/gst';
@@ -20,6 +21,7 @@ export default function Warehouses() {
   const me = useShopUser();
   const canEdit = me.can('admin');
   const { data: branches = [], isLoading } = useBranches();
+  const [importOpen, setImportOpen] = useState(false);
   const staff = (useStaff(canEdit).data ?? []).filter((u) => u.active && !('linked' in u && u.linked));
   const summary = useQuery({ queryKey: ['stockSummary', 'warehouses'], queryFn: () => api.get<StockSummary>('/shop/stock/summary') });
   const [params, setParams] = useSearchParams();
@@ -32,7 +34,12 @@ export default function Warehouses() {
   return (
     <div className="page">
       <PageHeader title="Warehouses" crumbs={<>Inventory <span>/</span> Warehouses</>} subtitle="Every shop, godown or branch that holds stock. Invoices take stock from the branch they are raised at."
-        actions={canEdit && <button className="btn btn-primary" onClick={() => { setErr({}); setForm({ ...blank }); }}><Plus size={16} /> New warehouse</button>} />
+        actions={canEdit && (
+          <>
+            <button className="btn btn-secondary" disabled={!branches.length} onClick={() => setImportOpen(true)}><Upload size={15} /> Import stock</button>
+            <button className="btn btn-primary" onClick={() => { setErr({}); setForm({ ...blank }); }}><Plus size={16} /> New warehouse</button>
+          </>
+        )} />
       {isLoading ? <div className="skeleton" style={{ height: 200 }} /> : branches.length === 0 ? (
         <div className="card"><EmptyState icon={Warehouse} title="No warehouses yet" text="Add the places you keep stock." /></div>
       ) : (
@@ -97,6 +104,8 @@ export default function Warehouses() {
           </div>
         )}
       </Modal>
+
+      <StockImport open={importOpen} onClose={() => setImportOpen(false)} branches={branches.map((b) => ({ id: b.id, name: b.name }))} />
     </div>
   );
 }
