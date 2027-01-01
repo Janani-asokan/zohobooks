@@ -31,11 +31,14 @@ import { ReceiptCheck } from '@/components/PrintCheck';
 import { initials } from '@/lib/format';
 import { AssistantButton, useAiEnabled } from '@/components/Assistant';
 import { useFieldTracker } from '@/lib/geo';
+import { useLogo } from '@/lib/useLogo';
 
 export function OrgLogo({ logo, name, size = 36 }: { logo?: string; name: string; size?: number }) {
+  // The organization record carries the logo's address, not the picture; this fetches it where it is shown.
+  const src = useLogo(logo);
   return (
     <span className="org-logo" style={{ width: size, height: size }}>
-      {logo ? <img src={logo} alt={`${name} logo`} /> : initials(name)}
+      {src ? <img src={src} alt={`${name} logo`} /> : initials(name)}
     </span>
   );
 }

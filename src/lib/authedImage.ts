@@ -21,6 +21,28 @@ const ours = (src: string) => src.startsWith('/api/');
 const cache = new Map<string, string>();
 const inFlight = new Map<string, Promise<string>>();
 
+/*
+ * Why the logo is fetched as a data URL and not a blob in the apps: the receipt going to a Bluetooth printer is drawn
+ * to a canvas and read back with getImageData, and a picture from another origin taints the canvas, so that read
+ * throws. A data URL is inert, belongs to no origin, and prints from any path.
+ */
+async function loadAsDataUrl(src: string): Promise<string> {
+  const res = await fetch(API_BASE + src, {
+    headers: { 'X-Requested-With': 'ledgerly', 'X-Client': 'corpuslite', ...(appToken() ? { Authorization: `Bearer ${appToken()}` } : {}) },
+    credentials: 'include',
+  });
+  if (!res.ok) throw new Error(String(res.status));
+  const blob = await res.blob();
+  const url = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(new Error('unreadable'));
+    r.readAsDataURL(blob);
+  });
+  cache.set(src, url);
+  return url;
+}
+
 async function load(src: string): Promise<string> {
   const res = await fetch(API_BASE + src, {
     headers: { 'X-Requested-With': 'ledgerly', 'X-Client': 'corpuslite', ...(appToken() ? { Authorization: `Bearer ${appToken()}` } : {}) },
@@ -55,4 +77,22 @@ export function imageSrc(src: string | undefined, onReady: (url: string) => void
 export function forgetImages() {
   for (const url of cache.values()) URL.revokeObjectURL(url);
   cache.clear();
+}
+
+/**
+ * The address to put in an `<img>` for a picture that may be printed, such as the shop's logo.
+ *
+ * On the website this is the address itself: it is same-origin, so the browser sends the session cookie and a canvas
+ * drawn from it is not tainted. In the apps it resolves to a data URL, for the reason above.
+ */
+export function printableSrc(src: string | undefined, onReady: (url: string) => void): string | undefined {
+  if (!src) return undefined;
+  if (!IS_APP || !ours(src)) return src;
+  const have = cache.get(src);
+  if (have) return have;
+  if (!inFlight.has(src)) inFlight.set(src, loadAsDataUrl(src).finally(() => inFlight.delete(src)));
+  void inFlight.get(src)!.then(onReady).catch(() => {
+    // The bill prints without the logo rather than not at all.
+  });
+  return undefined;
 }

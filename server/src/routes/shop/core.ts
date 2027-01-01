@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import crypto, { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { BUSINESS_TEMPLATES } from '../../../../shared/templates';
 import { applyTemplate } from '../../services/templates';
@@ -33,9 +33,23 @@ import { VENDOR_PHONE_RULE, isValidVendorPhoneOrEmpty, normalizeVendorPhone } fr
 export const coreRouter = Router();
 
 /* ---------- Organization ---------- */
+
+/*
+ * The shop's logo is kept in the organizations row as a base64 data URL, and was being sent inside the organization
+ * record -- 73 KB of the 74 on a real shop, on a record nearly every screen fetches for the shop name, GSTIN and
+ * address. It is served from its own address instead, with a hash of the picture in it so a year's cache is safe.
+ *
+ * What still carries the bytes, deliberately: the print snapshot, which is the copy of the bill taken when it was
+ * issued. A reprint has to match the original, and the customer's own copy of the bill and the PDF renderer open it
+ * with no session at all, so neither can be asked to fetch a picture from behind the login.
+ */
+const logoVersion = (dataUrl: string) => crypto.createHash('sha1').update(dataUrl).digest('hex').slice(0, 12);
+const logoLink = (dataUrl: string) => (dataUrl ? `/api/shop/organization/logo?v=${logoVersion(dataUrl)}` : '');
+export const isLogoLink = (v: string) => /^\/api\/shop\/organization\/logo\?v=[0-9a-f]{12}$/i.test(v);
+
 const serializeOrg = (o: any) => ({
   companyName: o.company_name, legalName: o.legal_name, gstin: o.gstin, email: o.email, phone: o.phone, address: o.address, state: o.state,
-  logo: o.logo, invoiceFooter: o.invoice_footer, upiId: o.upi_id, bankDetails: o.bank_details, invoiceTemplate: o.invoice_template,
+  logo: logoLink(o.logo as string), invoiceFooter: o.invoice_footer, upiId: o.upi_id, bankDetails: o.bank_details, invoiceTemplate: o.invoice_template,
   compositionScheme: o.composition_scheme, autoReminders: o.auto_reminders, reminderDays: o.reminder_days, lendingEnabled: !!o.lending_enabled,
   businessType: o.business_type ?? '', itemFields: o.item_fields ?? [], invoiceFields: o.invoice_fields ?? [], units: o.units ?? [], tradeDetails: o.trade_details ?? {},
   ...bankOf(o),
@@ -47,6 +61,34 @@ function bankOf(o: any): BankFields {
 }
 
 coreRouter.get('/organization', T(async (db, _req, c) => serializeOrg(await getOrg(db, c.shopId))));
+
+/**
+ * The shop's logo, served on its own so the organization record stays small.
+ *
+ * Registered before any `/organization/...` route that takes a parameter, so "logo" is never read as one. The address
+ * carries a hash of the picture, so it may be cached for a year: changing the logo changes the address.
+ */
+coreRouter.get(
+  '/organization/logo',
+  T(async (db, req, c, res) => {
+    const row = await one(db, 'SELECT logo FROM organizations WHERE shop_id = $1', [c.shopId]);
+    const data = (row?.logo as string) ?? '';
+    const m = /^data:([\w/+.-]+);base64,(.+)$/s.exec(data);
+    if (!m) throw new HttpError(404, 'This shop has not added a logo');
+    const body = Buffer.from(m[2]!, 'base64');
+    const etag = '"' + crypto.createHash('sha1').update(data).digest('hex').slice(0, 20) + '"';
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    res.setHeader('Content-Type', m[1]!);
+    res.setHeader('Content-Length', String(body.length));
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304).end();
+      return undefined;
+    }
+    res.end(body);
+    return undefined;
+  }),
+);
 
 coreRouter.put(
   '/organization',
@@ -65,7 +107,7 @@ coreRouter.put(
           // One form, so the tax on the shop's own bills and on its subscription invoice agree.
           state: z.string().trim().min(1).transform(canonicalState),
           // ~300 KB cap on the data-URL logo
-          logo: z.string().max(400_000).refine((v) => !v || v.startsWith('data:image/'), 'Logo must be an image').default(''),
+          logo: z.string().max(400_000).refine((v) => !v || v.startsWith('data:image/') || isLogoLink(v), 'Logo must be an image').default(''),
           invoiceFooter: z.string().max(300).default(''),
           upiId: z.string().trim().refine((v) => !v || /^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(v), 'Enter a valid UPI ID (e.g. shop@okhdfcbank)').default(''),
           bankDetails: z.string().max(500).optional(), // the old single box; only used when no bank fields are sent
@@ -91,6 +133,13 @@ coreRouter.put(
       req.body,
     );
     const cur = await getOrg(db, c.shopId);
+    /*
+     * The profile screen reads the organization, changes a field and sends the whole thing back -- which now means
+     * sending the logo's address where the picture used to be. An address of our own issuing means "the logo is
+     * unchanged"; without this, saving a phone number would replace the shop's logo with a string. Clearing it is
+     * still an empty string, which is how the Remove button works.
+     */
+    if (isLogoLink(b.logo)) b.logo = (cur.logo as string) ?? '';
     if (b.phone !== (cur.phone ?? '')) {
       // A 10-digit mobile or a landline with STD code (shared/contact.ts), saved tidied; nothing longer or shorter.
       const ph = normalizeVendorPhone(b.phone);

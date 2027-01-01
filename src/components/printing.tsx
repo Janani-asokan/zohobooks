@@ -10,6 +10,7 @@ import { moduleMm, resolveLayout, symbologyFor } from '../../shared/labelLayout'
 import { announceReceipt, receiptWidth } from '@/lib/printerMemory';
 import { isNativeApp } from '@/lib/native';
 import { btPrinter, btPrintReceipt } from '@/lib/btPrinter';
+import { useLogo } from '@/lib/useLogo';
 
 /** Print just the `.print-area`, with a page size that matches the paper (receipt roll or label stock). */
 export function printWithPage(pageCss: string, bodyClass: string) {
@@ -123,12 +124,14 @@ export function ThermalReceipt({ data, org, s }: { data: ReceiptData; org: Recei
     }, {}),
   ).filter((x) => x.rate > 0);
   const t = s.theme;
+  // Resolved here rather than taken from the record, so the logo is in hand when the bill prints.
+  const logoSrc = useLogo(org.logo);
   const footer = s.footer || org.invoiceFooter;
   const firstAddr = org.address.split('\n').filter(Boolean);
 
   const header = (
     <div className={`rc-head ${t}`}>
-      {s.showLogo && org.logo && <img className="rc-logo" src={org.logo} alt="" />}
+      {s.showLogo && logoSrc && <img className="rc-logo" src={logoSrc} alt="" />}
       <div className="rc-shop">{org.companyName}</div>
       {(t === 'simple' ? firstAddr.slice(0, 1) : firstAddr).map((a) => <div key={a} className="c">{a}</div>)}
       {org.phone && t !== 'simple' && <div className="c">Ph: {org.phone}</div>}

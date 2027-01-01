@@ -3,10 +3,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CloudOff, CloudUpload, AlertTriangle, CheckCircle2, Loader2, RotateCcw, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { SALES_KEYS } from '@/api/hooks';
-import { api } from '@/api/client';
+import { api, apiHeaders } from '@/api/client';
 import { useShopUser } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { IS_APP, IS_DESKTOP } from '@/lib/platform';
+import { API_BASE, IS_APP, IS_DESKTOP } from '@/lib/platform';
 import { useNet } from '@/lib/net';
 import { registerDevice } from '@/lib/deviceSeries';
 import { ConfirmModal, Modal } from '@/components/ui';
@@ -120,6 +120,13 @@ export function OfflineSync() {
         ...(IS_APP ? ['/shop/label/setup'] : []),
         ...(me.can('purchases.read') ? ['/shop/vendors', '/shop/bills', '/shop/purchase-orders'] : [])])
         void api.get(u).catch(() => undefined);
+      /*
+       * The shop's logo is no longer carried inside the organization record, so it is fetched once here too: a bill
+       * printed at the counter with the line down still has to come out with the shop's logo on it.
+       */
+      void api.get<{ logo?: string }>('/shop/organization')
+        .then((o) => (o.logo ? fetch(API_BASE + o.logo, { headers: apiHeaders(false), credentials: 'include' }) : undefined))
+        .catch(() => undefined);
       /*
        * Recent sales, for the counter's "repeat last bill" while the line is down. A bounded window rather
        * than every invoice the shop has issued: the till is usually the most storage-starved device there

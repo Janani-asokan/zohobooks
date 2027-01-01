@@ -3117,3 +3117,47 @@ link over the photograph, dropping the cache headers, making the address ignore 
 removing the shop filter were each tried and watched to fail. In the browser the items list went from
 76 KB to 9.5 KB, and a photographed item rendered its actual pixels from a 200 carrying `image/png` and 73
 bytes, marked lazy. Not verified on real Android or Windows builds, which have not been rebuilt.
+
+## The shop's logo leaves the organization record
+
+Measuring what the till warms up for offline billing turned up a third case of the same disease, and the worst
+placed of the three. The organization record -- the shop's name, GSTIN, address and invoice footer -- was
+**73.7 KB on the live shop, of which the logo was 72.9 KB: 99% of it**. Nearly every screen fetches that
+record, because nearly every screen needs the shop's name.
+
+The record now carries the logo's address, served from its own endpoint with an ETag and a year's cache, the
+address holding a hash of the picture so changing the logo changes the address. The record went from
+**73.7 KB to 0.8 KB**.
+
+What deliberately still carries the picture itself is the print snapshot -- the copy of a bill taken when it
+was issued. Three reasons, each of which is a test: a reprint has to match the original, so an old bill keeps
+the logo the shop had then rather than today's; the customer opens their own copy of the bill with no login;
+and the PDF renderer is a headless browser with no session either. Neither of those two can be asked to fetch
+a picture from behind the login, so the snapshot keeps its own copy and the customer-facing bill is untouched
+by this change.
+
+Two things this had to get right beyond the obvious:
+
+- **Saving the profile must not destroy the logo.** The profile screen reads the record, changes a field and
+  sends the whole thing back, which now means sending the address where the picture used to be. The server
+  reads an address of its own issuing as "the logo is unchanged". Without it, editing a phone number would
+  replace the shop's logo with a string -- and, worse, the next bill issued would snapshot that string, so
+  the damage would reach printed bills. The break test showed exactly that chain: removing the guard failed
+  three tests, one of them the customer's copy of the bill.
+- **The Android Bluetooth printer would have broken.** A receipt going to a Bluetooth printer is drawn to a
+  canvas and read back with `getImageData`, and a picture from another origin taints the canvas so that read
+  throws. The apps are a separate origin, so in them the logo resolves to a data URL, which belongs to no
+  origin and prints from any path; on the website the address is same-origin and needs nothing. The invoice's
+  own "ready to print" signal now waits for the logo to load or to fail, so a bill is never printed early and
+  never held back for a logo that is not coming.
+
+The till fetches the logo once during its offline warm-up, so a bill printed with the line down still comes
+out with the shop's logo on it.
+
+Verified: 12 tests in `server/test/orgLogo.test.ts`; the full suite at 1378 across 154 files. Four breaks were
+tried and each watched to fail -- saving the address over the logo, dropping the cache headers, making the
+address ignore which picture it is, and letting the print snapshot store an address. In the browser the
+record came down to 0.8 KB with the logo rendering at its true size in the header, both settings screens, the
+tax invoice and the thermal receipt, and a canvas read of the receipt logo -- the Bluetooth printer's own
+operation -- succeeded untainted. Not verified on real Android or Windows builds, or on a real Bluetooth
+printer, neither of which has been rebuilt or is available here.

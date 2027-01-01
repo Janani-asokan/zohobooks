@@ -15,6 +15,7 @@ import { GSTIN_RE, INDIAN_STATES, gstinMatchesState, stateFromCode } from '../..
 import { bankErrors, bankFromIfsc, cleanAccountNo, composeBankDetails } from '../../../shared/bank';
 import { VENDOR_PHONE_RULE, isValidVendorPhoneOrEmpty } from '../../../shared/contact';
 import { VendorPhoneInput } from '@/components/QuickAdd';
+import { useLogo } from '@/lib/useLogo';
 
 
 export default function Organization() {
@@ -27,6 +28,8 @@ function OrgForm({ initial }: { initial: Org }) {
   const toast = useToast();
   const [org, setOrg] = useState<Org>(initial);
   useEffect(() => setOrg(initial), [initial]);
+  // The record holds the logo's address; the picture is fetched for the previews on this screen.
+  const logoSrc = useLogo(org.logo);
   const [touched, setTouched] = useState(false);
   // The account number is typed twice when it changes, so a typo never reaches customers' payments.
   const [confirmNo, setConfirmNo] = useState('');
@@ -81,7 +84,7 @@ function OrgForm({ initial }: { initial: Org }) {
               <div className="row" style={{ gap: 18 }}>
                 <div role="button" tabIndex={0} aria-label="Upload logo" className="logo-drop"
                   onClick={() => fileRef.current?.click()} onKeyDown={(ev) => ev.key === 'Enter' && fileRef.current?.click()} onDragOver={(ev) => ev.preventDefault()} onDrop={(ev) => { ev.preventDefault(); onFile(ev.dataTransfer.files[0]); }}>
-                  {org.logo ? <img src={org.logo} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : <span className="img-empty"><span className="img-empty-icon"><Camera size={24} /></span><strong>Add logo</strong><span>Click to upload</span></span>}
+                  {org.logo ? <img src={logoSrc} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : <span className="img-empty"><span className="img-empty-icon"><Camera size={24} /></span><strong>Add logo</strong><span>Click to upload</span></span>}
                 </div>
                 <div>
                   <div className="row">
@@ -202,7 +205,7 @@ function OrgForm({ initial }: { initial: Org }) {
           <div className="card-body light-scope" style={{ background: '#fff', borderRadius: '0 0 12px 12px' }}>
             <div style={{ borderBottom: '3px solid var(--brand-600)', paddingBottom: 14, display: 'flex', gap: 12 }}>
               <div style={{ width: 54, height: 54, borderRadius: 8, background: 'var(--brand-50)', display: 'grid', placeItems: 'center', fontWeight: 600, color: 'var(--brand-700)', overflow: 'hidden', flexShrink: 0 }}>
-                {org.logo ? <img src={org.logo} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : initials(org.companyName || '?')}
+                {org.logo ? <img src={logoSrc} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : initials(org.companyName || '?')}
               </div>
               <div className="small" style={{ minWidth: 0, color: 'var(--ink-700)' }}>
                 <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--ink-900)' }}>{org.companyName || 'Company name'}</div>

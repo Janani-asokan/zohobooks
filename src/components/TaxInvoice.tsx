@@ -1,10 +1,11 @@
-import { Fragment, useEffect, type CSSProperties } from 'react';
+import { Fragment, useEffect, type CSSProperties, useState} from 'react';
 import { amountInWords, fmtDate, initials, money, num2 } from '@/lib/format';
 import type { Invoice, Organization } from '@/api/types';
 import { COLUMN_LABEL_DEFAULT, type ColumnLabelKey, type InvoicePaper, type InvoicePrintSettings } from '../../shared/printSettings';
 import { templateByKey, type ItemField } from '../../shared/templates';
 import { stateCode } from '../../shared/gst';
 import { upiLink, useQrState } from './qr';
+import { useLogo } from '@/lib/useLogo';
 
 export type PrintOrg = Pick<Organization, 'companyName' | 'legalName' | 'gstin' | 'email' | 'phone' | 'address' | 'state' | 'logo' | 'invoiceFooter' | 'upiId' | 'bankDetails' | 'compositionScheme'> & {
   /** Trade registrations printed under the GSTIN (drug licence, BIS registration …), already labelled. */
@@ -107,7 +108,17 @@ export function TaxInvoice({ inv, org, branch, s, paper, onReady, extras = {} }:
   const upi = useQrState(f.upiQr && org.upiId && inv.status !== 'Cancelled' && due > 0 ? upiLink(org, due, inv.number ?? '') : null);
   const irn = f.eInvoice && inv.einvoice?.irn ? inv.einvoice : null;
   const irnQr = useQrState(irn ? irn.signedQr || irn.irn : null);
-  const ready = upi.ready && irnQr.ready;
+  /*
+   * The logo. A bill printed from its snapshot -- a reprint, the customer's own copy, the PDF -- carries the picture
+   * itself and is ready at once. On screen the organization record gives its address instead, so printing waits for
+   * it to load, or to fail: a bill is never held back for a logo that is not coming.
+   */
+  const logoSrc = useLogo(org.logo);
+  const logoInline = !logoSrc || logoSrc.startsWith('data:');
+  const [logoDone, setLogoDone] = useState(false);
+  const logoReady = logoInline || logoDone;
+  useEffect(() => { setLogoDone(false); }, [logoSrc]);
+  const ready = upi.ready && irnQr.ready && logoReady;
   useEffect(() => { if (ready) onReady?.(); }, [ready, onReady]);
 
   const terms = (inv.terms || s.terms).trim();
@@ -136,7 +147,7 @@ export function TaxInvoice({ inv, org, branch, s, paper, onReady, extras = {} }:
 
       <header className="ti-head">
         <div className="ti-from">
-          {f.logo && (org.logo ? <img className={`ti-logo ti-logo-${s.logoShape ?? 'original'} ti-logo-${s.logoSize ?? 'm'}`} src={org.logo} alt="" /> : <div className={`ti-logo ti-logo-text ti-logo-${s.logoShape ?? 'original'} ti-logo-${s.logoSize ?? 'm'}`} aria-hidden>{initials(org.companyName)}</div>)}
+          {f.logo && (logoSrc ? <img className={`ti-logo ti-logo-${s.logoShape ?? 'original'} ti-logo-${s.logoSize ?? 'm'}`} src={logoSrc} alt="" onLoad={() => setLogoDone(true)} onError={() => setLogoDone(true)} /> : <div className={`ti-logo ti-logo-text ti-logo-${s.logoShape ?? 'original'} ti-logo-${s.logoSize ?? 'm'}`} aria-hidden>{initials(org.companyName)}</div>)}
           <div>
             <div className="ti-company">{org.companyName}</div>
             {s.headerText && <div className="ti-tagline">{s.headerText}</div>}

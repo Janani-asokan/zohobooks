@@ -24,6 +24,7 @@ import {
 } from '../../../shared/printSettings';
 import { resolveLayout, rowWidth, type Turn } from '../../../shared/labelLayout';
 import { Segmented } from '@/components/ui';
+import { useLogo } from '@/lib/useLogo';
 
 /** A long item name, to check the label still fits. */
 const LONG_NAME = 'Hard Disk Western Digital 8TB My Book Desktop External USB 3.0 Drive';
@@ -63,6 +64,7 @@ export default function PrintSettings() {
   const me = useShopUser();
   const toast = useToast();
   const org = useOrg().data;
+  const logoSrc = useLogo(org?.logo);
   const items = useItems().data ?? [];
   const q = usePrintSettings();
   const [params] = useSearchParams();
@@ -197,7 +199,7 @@ export default function PrintSettings() {
               <div className="ps-sec">
                 <h3>Logo and colour</h3>
                 <div className="row" style={{ gap: 12 }}>
-                  <div className="thumb" style={{ width: 56, height: 56 }}>{org.logo ? <img src={org.logo} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : <span className="small muted">None</span>}</div>
+                  <div className="thumb" style={{ width: 56, height: 56 }}>{org.logo ? <img src={logoSrc} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : <span className="small muted">None</span>}</div>
                   <input ref={logoRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { saveLogo.mutate(await readLogo(f)); } catch { toast('error', 'Could not read that image'); } }} />
                   <button className="btn btn-secondary btn-sm" disabled={!canEdit || saveLogo.isPending} onClick={() => logoRef.current?.click()}><Upload size={14} /> {org.logo ? 'Change logo' : 'Upload logo'}</button>
                   {org.logo && <button className="btn btn-ghost btn-sm" disabled={!canEdit} onClick={() => saveLogo.mutate('')}><Trash2 size={14} /> Remove</button>}
@@ -207,7 +209,7 @@ export default function PrintSettings() {
                   <div className="ps-radios ps-shapes">
                     {LOGO_SHAPES.map((sh) => (
                       <label key={sh} className={`ps-radio ${(iv.logoShape ?? 'original') === sh ? 'active' : ''}`}>
-                        <span className={`ps-shape ps-shape-${sh}`} aria-hidden>{org.logo && <img src={org.logo} alt="" />}</span>{LOGO_SHAPE_LABEL[sh]}
+                        <span className={`ps-shape ps-shape-${sh}`} aria-hidden>{org.logo && <img src={logoSrc} alt="" />}</span>{LOGO_SHAPE_LABEL[sh]}
                         <input type="radio" name="logoShape" checked={(iv.logoShape ?? 'original') === sh} onChange={() => setI({ logoShape: sh })} />
                       </label>
                     ))}
@@ -337,7 +339,7 @@ export default function PrintSettings() {
                   <div style={{ marginTop: 12 }}>
                     <Check checked={th.showLogo} onChange={(v) => setT({ showLogo: v })}>Show business logo on receipts</Check>
                     <div className="row" style={{ gap: 12, marginTop: 6 }}>
-                      {org.logo ? <img src={org.logo} alt="Logo" style={{ width: 56, height: 56, objectFit: 'contain', border: '1px solid var(--border)', borderRadius: 8 }} /> : <span className="small muted">No logo yet.</span>}
+                      {org.logo ? <img src={logoSrc} alt="Logo" style={{ width: 56, height: 56, objectFit: 'contain', border: '1px solid var(--border)', borderRadius: 8 }} /> : <span className="small muted">No logo yet.</span>}
                       <Link to="/app/organization" className="btn btn-secondary btn-sm"><Upload size={14} /> {org.logo ? 'Change logo' : 'Upload logo'}</Link>
                     </div>
                     <p className="small muted" style={{ marginTop: 8 }}>Logos print in black & white on thermal paper.</p>
