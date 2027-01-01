@@ -29,11 +29,40 @@ export const gstinMatchesState = (gstin: string, state: string) => !gstin || gst
  * Anything we cannot place is returned trimmed rather than emptied, so a genuinely foreign or unknown place
  * of supply still reads as different from the shop's own state instead of silently reading as the same.
  */
+/** Spacing, case, punctuation and "&" for "and" all mean nothing here: "Tamil-Nadu" is "tamilnadu" is Tamil Nadu. */
+const squashState = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z]/g, '');
+const STATE_BY_SQUASH = new Map(INDIAN_STATES.map((x) => [squashState(x), x]));
+
+/**
+ * The two-letter codes people write in address columns. Not the GST numeric codes -- those are handled above
+ * from the GSTIN -- but what somebody types when the column is narrow: TN, KL, MH.
+ */
+export const STATE_ABBR: Record<string, string> = {
+  an: 'Andaman and Nicobar Islands', ap: 'Andhra Pradesh', ar: 'Arunachal Pradesh', as: 'Assam', br: 'Bihar',
+  cg: 'Chhattisgarh', ch: 'Chandigarh', ct: 'Chhattisgarh', dd: 'Dadra and Nagar Haveli and Daman and Diu',
+  dl: 'Delhi', dn: 'Dadra and Nagar Haveli and Daman and Diu', ga: 'Goa', gj: 'Gujarat', hp: 'Himachal Pradesh',
+  hr: 'Haryana', jh: 'Jharkhand', jk: 'Jammu and Kashmir', ka: 'Karnataka', kl: 'Kerala', la: 'Ladakh',
+  ld: 'Lakshadweep', mh: 'Maharashtra', ml: 'Meghalaya', mn: 'Manipur', mp: 'Madhya Pradesh', mz: 'Mizoram',
+  nl: 'Nagaland', od: 'Odisha', or: 'Odisha', pb: 'Punjab', py: 'Puducherry', rj: 'Rajasthan', sk: 'Sikkim',
+  tg: 'Telangana', tn: 'Tamil Nadu', tr: 'Tripura', ts: 'Telangana', ua: 'Uttarakhand', uk: 'Uttarakhand',
+  up: 'Uttar Pradesh', wb: 'West Bengal',
+};
+
+/** What these places were called before, and the shorter forms still in daily use. Places only, never cities. */
+export const STATE_ALIAS: Record<string, string> = {
+  orissa: 'Odisha', pondicherry: 'Puducherry', pondichery: 'Puducherry', uttaranchal: 'Uttarakhand',
+  newdelhi: 'Delhi', nctofdelhi: 'Delhi', delhinct: 'Delhi',
+  andamanandnicobar: 'Andaman and Nicobar Islands', andamannicobarislands: 'Andaman and Nicobar Islands',
+  damananddiu: 'Dadra and Nagar Haveli and Daman and Diu', dadraandnagarhaveli: 'Dadra and Nagar Haveli and Daman and Diu',
+};
+
 export function canonicalState(s: string): string {
   const t = (s ?? '').trim();
   if (!t) return '';
   if (/^\d{2}$/.test(t)) return stateFromCode(t) || t;
-  return INDIAN_STATES.find((x) => x.toLowerCase() === t.toLowerCase()) ?? t;
+  const k = squashState(t);
+  // A full name wins over an abbreviation, which wins over an old name; anything else is left as it came.
+  return STATE_BY_SQUASH.get(k) ?? STATE_ABBR[k] ?? STATE_ALIAS[k] ?? t;
 }
 
 /** Whether a sale crosses a state line, and so is taxed as IGST rather than CGST + SGST. */

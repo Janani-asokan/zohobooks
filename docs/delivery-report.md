@@ -2665,3 +2665,39 @@ in December: 1,184 tests, all passing. Leave allowances reset by calendar year, 
 to work, and a year with no holidays entered yet shows "No holidays yet" with a prompt to add them rather
 than quietly treating the days as ordinary working days. Nothing financial was at risk -- that all keys off
 the April year.
+
+### A customer written "TN" was billed as an interstate sale
+
+The worst thing found in a while, and it was found by pulling on the loose thread left over from the import
+work: whether the forms should refuse a state they do not recognise.
+
+A state arrives three ways -- picked from a dropdown, read off the front of a GSTIN, or typed into a
+spreadsheet column. The normaliser handled the first two and, for the third, matched the full name and
+nothing else. "TN", "TAMILNADU", "Jammu & Kashmir" all came through as typed. That comparison is the one that
+decides between CGST + SGST and IGST.
+
+Demonstrated before touching anything, with two customers imported into the same shop, in the same state,
+billed the same ₹1,000:
+
+    state stored as "TN"           interState = true    IGST ₹50
+    state stored as "Tamil Nadu"   interState = false   CGST ₹25 + SGST ₹25
+
+The totals match, which is exactly why this would go unnoticed, but the tax heads do not. The shop's GSTR-1
+reports a supply that never crossed a state line, and the buyer's input credit does not match what was filed
+against them. "TN" is not an unusual thing to find in a supplier's spreadsheet.
+
+The normaliser now reads the two-letter codes people actually type, ignores spacing, case, punctuation and
+"&" for "and", and accepts the names these places used to go by -- Orissa, Pondicherry, Uttaranchal. What it
+still cannot place is returned as it came, which was a deliberate decision already recorded there and is
+still the right one: a genuinely foreign place of supply on an export invoice must keep reading as different
+from the shop's own state, not be quietly rounded to it.
+
+That only fixes what is written from now on, so migration 086 puts existing records into the same form --
+customers, vendors, and the shop's own state. Invoices are deliberately left exactly as issued: a bill that
+has gone to a customer and into a return is a record of what was charged, and rewriting a filed quarter's
+place of supply underneath it would be worse than the wrong letters it corrects. Verified both halves on a
+real database: the stale "TN" customer became Tamil Nadu, the issued invoice kept "TN" as its place of
+supply, and a freshly imported "TN" customer now bills CGST + SGST.
+
+The mapping in the migration is generated from the same tables the code uses rather than retyped, so the two
+cannot disagree about what "MH" means.

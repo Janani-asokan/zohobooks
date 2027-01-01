@@ -106,3 +106,46 @@ describe('a nudge about the HSN or SAC code', () => {
     expect(hsnNote('998314', 'Goods')).toMatch(/for services/);
   });
 });
+
+/*
+ * The forms offer a dropdown, so these arrive from the other doors: an imported customer list, a Tally
+ * export, a column somebody typed. "TN" and "TAMILNADU" are Tamil Nadu however they are written, and getting
+ * that wrong is not cosmetic -- the comparison decides between CGST + SGST and IGST, so a customer in the
+ * same state as the shop is billed as an interstate sale and the shop's GSTR-1 reports a supply that never
+ * crossed a border.
+ */
+describe('a state written the way a spreadsheet writes it', () => {
+  it('recognises the two-letter codes people actually type', () => {
+    expect(canonicalState('TN')).toBe('Tamil Nadu');
+    expect(canonicalState('kl')).toBe('Kerala');
+    expect(canonicalState('MH')).toBe('Maharashtra');
+    expect(canonicalState('WB')).toBe('West Bengal');
+    expect(canonicalState('TS')).toBe('Telangana');
+  });
+
+  it('does not mind spacing, case or punctuation', () => {
+    for (const written of ['tamilnadu', 'TAMIL NADU', 'Tamil-Nadu', '  tamil  nadu  ']) {
+      expect(canonicalState(written), `“${written}” was not read as Tamil Nadu`).toBe('Tamil Nadu');
+    }
+    expect(canonicalState('Jammu & Kashmir')).toBe('Jammu and Kashmir');
+  });
+
+  it('accepts the names these places used to go by', () => {
+    expect(canonicalState('Orissa')).toBe('Odisha');
+    expect(canonicalState('Pondicherry')).toBe('Puducherry');
+    expect(canonicalState('Uttaranchal')).toBe('Uttarakhand');
+    expect(canonicalState('New Delhi')).toBe('Delhi');
+  });
+
+  it('bills a customer in the shop’s own state as a local sale, however they wrote it', () => {
+    expect(isInterState('Tamil Nadu', canonicalState('TN'))).toBe(false);
+    expect(isInterState('Tamil Nadu', canonicalState('tamilnadu'))).toBe(false);
+    // And a real interstate sale is still interstate.
+    expect(isInterState('Tamil Nadu', canonicalState('KA'))).toBe(true);
+  });
+
+  it('still leaves somewhere it cannot place alone, rather than reading it as the shop’s own state', () => {
+    expect(canonicalState('Singapore')).toBe('Singapore');
+    expect(isInterState('Tamil Nadu', canonicalState('Singapore'))).toBe(true);
+  });
+});
