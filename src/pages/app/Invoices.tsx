@@ -1,7 +1,7 @@
 import { PUBLIC_ORIGIN } from '@/lib/platform';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, FileText, Printer, Send, X, MessageCircle } from 'lucide-react';
+import { Plus, FileText, Printer, Send, X, MessageCircle, Upload } from 'lucide-react';
 import { api } from '@/api/client';
 import { useBranches, useInvoices, useOrg, usePrintSettings } from '@/api/hooks';
 import { billPrint, billPrintName, printBill } from '@/lib/printInvoice';
@@ -21,6 +21,10 @@ import type { ReportTable } from '@/lib/report';
 import { waLink } from './InvoiceView';
 import { Hint } from '@/components/kit';
 import { InvoicePanel } from '@/components/InvoicePanel';
+import { CsvImport } from '@/components/CsvImport';
+
+/* Past sales, one row per line of a bill; rows sharing an invoice number become one invoice. */
+const INVOICE_TEMPLATE = 'Invoice no.,Invoice date,Customer,Customer GSTIN,Place of supply,Item,HSN/SAC,Quantity,Rate,Discount %,GST %,Notes\r\nINV-2026-001,01/04/2026,Ravi Kumar,33AABCU9603R1ZV,Tamil Nadu,Ceiling fan 1200mm,8414,2,1899,0,18,\r\nINV-2026-001,01/04/2026,Ravi Kumar,33AABCU9603R1ZV,Tamil Nadu,Installation,995,1,250,0,18,\r\n';
 
 const TABS: Array<'All' | InvoiceStatus> = ['All', 'Draft', 'Sent', 'Partially Paid', 'Overdue', 'Paid', 'Void'];
 
@@ -37,6 +41,7 @@ function invoiceTable(rows: Invoice[], title = 'Invoices'): ReportTable {
 }
 
 export default function Invoices() {
+  const [importOpen, setImportOpen] = useState(false);
   const me = useShopUser();
   const { t } = usePrefs();
   const toast = useToast();
@@ -99,7 +104,10 @@ export default function Invoices() {
         title={t('nav.invoices')}
         crumbs={<>{t('nav.sales')} <span>/</span> {t('nav.invoices')}</>}
         subtitle={me.platform.autoResetInvoiceNumbering ? `Numbering for FY ${fyLabel(new Date(), me.platform.fyStartMonth)} restarts from 0001 every 1 April.` : 'Invoice numbering continues across financial years.'}
-        actions={me.can('sales.write') && <Link to="/app/sales/invoices/new" className="btn btn-primary" title="Alt N"><Plus size={16} /> {t('shell.newInvoice')}</Link>}
+        actions={me.can('sales.write') && <>
+          <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>
+          <Link to="/app/sales/invoices/new" className="btn btn-primary" title="Alt N"><Plus size={16} /> {t('shell.newInvoice')}</Link>
+        </>}
       />
       <PendingStrip what={['invoice or payment', 'invoices or payments']} match={(e) => e.kind === 'invoice' || e.kind === 'invoice-edit' || e.kind === 'payment'} />
       <Hint id="invoices" title="Invoicing in three steps">
@@ -191,6 +199,7 @@ export default function Invoices() {
       </div>
       {openId && <InvoicePanel key={openId} id={openId} onClose={closePanel} />}
       </div>
+      <CsvImport kind="invoices" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/invoices/import" title="Import past invoices" template={INVOICE_TEMPLATE} invalidate={['invoices', 'customers', 'items']} />
     </div>
   );
 }

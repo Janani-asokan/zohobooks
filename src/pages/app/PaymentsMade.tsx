@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { AttachButton } from '@/components/AttachButton';
 import { ExportMenu } from '@/components/ExportMenu';
 import { Link } from 'react-router-dom';
-import { Wallet, Smartphone, Banknote, CreditCard, Landmark, Trash2, Clock } from 'lucide-react';
+import { Wallet, Smartphone, Banknote, CreditCard, Landmark, Trash2, Clock, Upload } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useBillPayments, useMut } from '@/api/hooks';
@@ -10,6 +10,9 @@ import type { BillPayment } from '@/api/types';
 import { useShopUser } from '@/context/AuthContext';
 import { ConfirmModal, EmptyState, PageHeader, Pagination, SearchInput, StatCard, usePagination } from '@/components/ui';
 import { fmtDate, money, num2 } from '@/lib/format';
+import { CsvImport } from '@/components/CsvImport';
+
+const PAYMENT_MADE_TEMPLATE = 'Bill number,Date paid,Amount paid,Paid by,Reference,TDS deducted,Notes\r\nSLA-5512,07/04/2026,12500,Bank Transfer,UTR9920117733,0,Against April supply\r\n';
 
 const MODE_ICON: Record<string, typeof Wallet> = { UPI: Smartphone, Cash: Banknote, Card: CreditCard, 'Bank Transfer': Landmark, Cheque: Landmark };
 interface Ageing { asOf: string; vendors: Array<{ vendorId: string; name: string; current: number; d1_30: number; d31_60: number; d61_90: number; d90_plus: number; total: number }>; totals: { current: number; d1_30: number; d31_60: number; d61_90: number; d90_plus: number; total: number } }
@@ -17,6 +20,7 @@ const BUCKETS = [['current', 'Not due'], ['d1_30', '1–30'], ['d31_60', '31–6
 
 /** Money out: payments against vendor bills, and what is still owed by age. */
 export default function PaymentsMade() {
+  const [importOpen, setImportOpen] = useState(false);
   const me = useShopUser();
   const { data = [], isLoading, isError, refetch } = useBillPayments();
   const ageing = useQuery({ queryKey: ['payablesAgeing'], queryFn: () => api.get<Ageing>('/shop/payables-ageing') });
@@ -36,11 +40,11 @@ export default function PaymentsMade() {
   return (
     <div className="page">
       <PageHeader title="Payments Made" crumbs={<>Purchases <span>/</span> Payments Made</>} subtitle="What you have paid vendors, and what is still owed by age."
-        actions={<ExportMenu disabled={!rows.length} table={() => ({
+        actions={<>{me.can('purchases.write') && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}<ExportMenu disabled={!rows.length} table={() => ({
           title: 'Payments made', subtitle: `${rows.length} payments`, filename: 'payments-made',
           columns: [{ label: 'Date' }, { label: 'Number' }, { label: 'Bill' }, { label: 'Vendor' }, { label: 'Mode' }, { label: 'Paid from' }, { label: 'TDS', money: true }, { label: 'Amount', money: true }],
           rows: [...rows.map((p) => ({ cells: [fmtDate(p.date), p.number, p.billNumber, p.vendorName, p.mode, p.accountName ?? '', p.tdsAmount, p.amount] as Array<string | number | null> })), { cells: ['Total', '', '', '', '', '', rows.reduce((a, p) => a + p.tdsAmount, 0), rows.reduce((a, p) => a + p.amount, 0)], kind: 'total' as const }],
-        })} />} />
+        })} /></>} />
       <div className="stat-grid">
         <StatCard label="Paid this month" value={money(thisMonth.reduce((s, p) => s + p.amount, 0))} icon={Wallet} tone="blue" foot={<>{thisMonth.length} payments</>} />
         <StatCard label="Still owed" value={money(a?.totals.total ?? 0)} icon={Landmark} tone="amber" foot={<>{a?.vendors.length ?? 0} vendors</>} />
@@ -105,6 +109,7 @@ export default function PaymentsMade() {
         )}
       </div>
       <ConfirmModal open={!!del} onClose={() => setDel(null)} title="Remove payment?" confirmLabel="Remove" text={`${del?.number} for ${money(del?.amount ?? 0)} will be deleted, the bank withdrawal reversed and ${del?.billNumber} reopened.`} onConfirm={() => remove.mutate(del!.id)} />
+      <CsvImport kind="payments_made" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/bill-payments/import" title="Import payments made" template={PAYMENT_MADE_TEMPLATE} invalidate={['billPayments', 'bills']} />
     </div>
   );
 }

@@ -12,8 +12,8 @@ import { isXlsName, isXlsxName, xlsxToCsv } from '../../../shared/xlsxRead';
 
 interface ImportResult { created: number; skipped: number; errors: Array<{ row: number; error: string }>; warnings: string[]; serials?: number }
 interface TallyPreview { company: string | null; counts: { customers: number; vendors: number; items: number; otherLedgers: number }; sample: { customers: Array<{ name: string; gstin: string; state: string }>; vendors: Array<{ name: string; gstin: string }>; items: Array<{ name: string; hsn: string; taxRate: number | null; price: number | null }> } }
-const KIND_LABEL: Record<ImportKind, string> = { customers: 'Customers', vendors: 'Vendors', items: 'Items', invoices: 'Past sales invoices' };
-const KIND_ICON = { customers: Users, vendors: Truck, items: Package, invoices: FileText };
+const KIND_LABEL: Record<ImportKind, string> = { customers: 'Customers', vendors: 'Vendors', items: 'Items', invoices: 'Past sales invoices', payments: 'Payments received', payments_made: 'Payments made', expenses: 'Expenses' };
+const KIND_ICON = { customers: Users, vendors: Truck, items: Package, invoices: FileText, payments: FileText, payments_made: FileText, expenses: FileText };
 
 /*
  * An example file per kind: the column names the importer knows best, and one row filled in so it is obvious
@@ -27,6 +27,9 @@ const SAMPLE_ROWS: Record<ImportKind, string[][]> = {
     ['INV-2026-001', '01/04/2026', 'Ravi Kumar', '33AABCU9603R1ZV', 'Tamil Nadu', 'Ceiling fan 1200mm', '8414', '2', '1899', '0', '18', 'Delivered same day'],
     ['INV-2026-001', '01/04/2026', 'Ravi Kumar', '33AABCU9603R1ZV', 'Tamil Nadu', 'Installation', '995', '1', '250', '0', '18', ''],
   ],
+  payments: [['INV-2026-001', '05/04/2026', '4482', 'UPI', '448210367712', '0', 'Part payment']],
+  payments_made: [['SLA-5512', '07/04/2026', '12500', 'Bank Transfer', 'UTR9920117733', '0', 'Against April supply']],
+  expenses: [['03/04/2026', '8500', 'Rent', 'Anand Properties', 'Bank Transfer', 'RENT-APR', '', '', 'Shop rent for April']],
 };
 
 function sampleCsv(kind: ImportKind) {

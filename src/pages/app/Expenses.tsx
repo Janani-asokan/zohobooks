@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ExportMenu } from '@/components/ExportMenu';
 import { useSearchParams } from 'react-router-dom';
-import { Paperclip } from 'lucide-react';
+import { Paperclip, Upload } from 'lucide-react';
 import { SmartUpload, type FillRow, type PendingFile } from '@/components/SmartUpload';
 import { Attachments, attachFile } from '@/components/Attachments';
 import { matchParty } from '@/lib/match';
@@ -15,6 +15,9 @@ import { ConfirmModal, EmptyState, Field, Modal, PageHeader, SearchInput, StatCa
 import { MeterList } from '@/components/charts';
 import { Hint } from '@/components/kit';
 import { fmtDate, money, moneyShort, todayISO } from '@/lib/format';
+import { CsvImport } from '@/components/CsvImport';
+
+const EXPENSE_TEMPLATE = 'Date,Amount,Category,Paid to,Paid by,Reference,Supplier GSTIN,GST %,Notes\r\n03/04/2026,8500,Rent,Anand Properties,Bank Transfer,RENT-APR,,,Shop rent for April\r\n';
 
 export const EXPENSE_CATEGORIES: Array<{ name: string; icon: typeof Zap; color: string }> = [
   { name: 'Rent', icon: Home, color: '#15966a' },
@@ -53,6 +56,7 @@ const catMeta = (n: string) => EXPENSE_CATEGORIES.find((c) => c.name === n) ?? E
 const blank = () => ({ date: todayISO(), category: '', description: '', vendorId: '', amount: '', taxAmount: '', accountId: '', reference: '' });
 
 export default function Expenses() {
+  const [importOpen, setImportOpen] = useState(false);
   const me = useShopUser();
   const canWrite = me.can('purchases.write');
   const [params, setParams] = useSearchParams();
@@ -133,7 +137,7 @@ export default function Expenses() {
   return (
     <div className="page">
       <PageHeader title="Expenses" subtitle="Day-to-day running costs — rent, salaries, electricity, travel and more."
-        actions={<><ExportMenu disabled={!rows.length} table={() => ({
+        actions={<>{canWrite && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}<ExportMenu disabled={!rows.length} table={() => ({
           title: 'Expenses', subtitle: `${rows.length} expenses`, filename: 'expenses',
           columns: [{ label: 'Date' }, { label: 'Category' }, { label: 'Description' }, { label: 'Vendor' }, { label: 'Paid from' }, { label: 'Amount', money: true }, { label: 'GST', money: true }, { label: 'Total', money: true }],
           rows: [...rows.map((e) => ({ cells: [fmtDate(e.date), e.category, e.description, e.vendorName ?? '', e.accountName ?? '', e.amount, e.taxAmount, e.total] as Array<string | number | null> })), { cells: ['Total', '', '', '', '', rows.reduce((a, e) => a + e.amount, 0), rows.reduce((a, e) => a + e.taxAmount, 0), rows.reduce((a, e) => a + e.total, 0)], kind: 'total' as const }],
@@ -235,6 +239,7 @@ export default function Expenses() {
         {filesFor && <Attachments entity="expense" entityId={filesFor.id} canWrite={canWrite} title="Files" />}
       </Modal>
       <ConfirmModal open={!!del} onClose={() => setDel(null)} title="Delete expense?" confirmLabel="Delete" text={<>The {del?.category} expense of {del && money(del.total)} will be removed and the amount returned to {del?.accountName ?? 'the account'}.</>} onConfirm={() => remove.mutate(del!.id)} />
+      <CsvImport kind="expenses" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/expenses/import" title="Import expenses" template={EXPENSE_TEMPLATE} invalidate={['expenses', 'bankAccounts']} />
     </div>
   );
 }

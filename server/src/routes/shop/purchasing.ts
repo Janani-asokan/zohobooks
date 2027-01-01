@@ -11,6 +11,9 @@ import { primaryBranchId, requireRow } from '../../services/common';
 import { checkSerialList, moveStock, receiveSerials } from '../../services/stock';
 import { lineAmount, r2 } from '../../../../shared/calc';
 import { T } from './ctx';
+import { parseCsv } from '../../../../shared/csv';
+import { fillCanonical } from '../../../../shared/columnMap';
+import { importExpenses } from '../../services/importMoney';
 
 export const purchasingRouter = Router();
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -196,6 +199,21 @@ purchasingRouter.get(
   T(async (db, _req, c) =>
     (await many(db, 'SELECT e.*, v.name AS vendor_name, a.name AS account_name FROM expenses e LEFT JOIN vendors v ON v.id = e.vendor_id LEFT JOIN bank_accounts a ON a.id = e.account_id WHERE e.shop_id = $1 ORDER BY e.date DESC, e.created_at DESC LIMIT 1000', [c.shopId])).map(serializeExpense),
   ),
+);
+
+/** Everyday spending from a sheet or a bank statement: rent, fuel, tea, repairs. */
+purchasingRouter.post(
+  '/expenses/import',
+  perm('purchases.write'),
+  T(async (db, req, c) => {
+    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
+    const { rows } = fillCanonical(parseCsv(csv), 'expenses');
+    if (!rows.length) throw badRequest('The file has no data rows');
+    if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
+    const r = await importExpenses(db, req, c.shopId, c.id, rows);
+    await audit(db, req, c.shopId, 'import', 'expense', '', { created: r.created, skipped: r.skipped, errors: r.errors.length });
+    return { ...r, updated: 0 };
+  }),
 );
 
 purchasingRouter.post(

@@ -56,7 +56,7 @@ dataRouter.get(
 type Row = Record<string, string>;
 interface ImportResult { created: number; skipped: number; errors: Array<{ row: number; error: string }>; warnings: string[]; serials?: number }
 
-const PERM: Record<ImportKind, Parameters<typeof allowed>[1]> = { customers: 'customers.write', vendors: 'purchases.write', items: 'items.write', invoices: 'sales.write' };
+const PERM: Record<ImportKind, Parameters<typeof allowed>[1]> = { customers: 'customers.write', vendors: 'purchases.write', items: 'items.write', invoices: 'sales.write', payments: 'payments.write', payments_made: 'purchases.write', expenses: 'purchases.write' };
 
 async function importRows(db: Db, req: Request, c: UserCtx, kind: ImportKind, rows: Row[]): Promise<ImportResult> {
   if (!allowed(c, PERM[kind])) throw forbidden(`Your role can’t add ${kind}`);

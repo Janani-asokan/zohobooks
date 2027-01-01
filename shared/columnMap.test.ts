@@ -56,3 +56,43 @@ describe('reading another product’s column headings', () => {
     expect(m.name).toBe('Item Name');
   });
 });
+
+describe('headings a money sheet actually uses', () => {
+  const map = (kind: 'payments' | 'payments_made' | 'expenses', headers: string[]) => {
+    const m = guessMapping(kind, headers);
+    return Object.fromEntries(Object.entries(m).filter(([, v]) => v));
+  };
+
+  it.each([
+    ['Invoice No', 'invoice'], ['Invoice Number', 'invoice'], ['Against Invoice', 'invoice'], ['Bill No', 'invoice'],
+    ['Payment Date', 'date'], ['Date Received', 'date'], ['Value Date', 'date'],
+    ['Amount Received', 'amount'], ['Receipt Amount', 'amount'], ['Credit', 'amount'], ['Deposit', 'amount'],
+    ['Payment Mode', 'mode'], ['Paid By', 'mode'],
+    ['UTR No', 'reference'], ['Cheque No', 'reference'], ['Transaction ID', 'reference'], ['RRN', 'reference'],
+    ['TDS Deducted', 'tds'], ['Narration', 'notes'],
+  ])('reads a receipts column headed “%s” as %s', (header, field) => {
+    expect(map('payments', [header])[field]).toBe(header);
+  });
+
+  it('reads a whole bank-statement style receipts sheet', () => {
+    expect(map('payments', ['Invoice No', 'Value Date', 'Credit', 'Mode', 'UTR No', 'TDS', 'Narration'])).toEqual({
+      invoice: 'Invoice No', date: 'Value Date', amount: 'Credit', mode: 'Mode', reference: 'UTR No', tds: 'TDS', notes: 'Narration',
+    });
+  });
+
+  it('keeps the supplier’s own bill number for payments made', () => {
+    expect(map('payments_made', ['Supplier Invoice', 'Date Paid', 'Debit', 'Mode'])).toMatchObject({ bill: 'Supplier Invoice', amount: 'Debit' });
+  });
+
+  it('puts a plain “GST” column on an expense sheet against the tax, not the registration number', () => {
+    // "GST %" is tidied to "gst" before the server sees it, and GSTIN used to claim it.
+    const m = map('expenses', ['Date', 'Amount', 'Expense Head', 'GST']);
+    expect(m.tax_rate).toBe('GST');
+    expect(m.gstin).toBeUndefined();
+    expect(m.category).toBe('Expense Head');
+  });
+
+  it('still finds a supplier GSTIN asked for by name', () => {
+    expect(map('expenses', ['Date', 'Amount', 'Supplier GSTIN'])).toMatchObject({ gstin: 'Supplier GSTIN' });
+  });
+});

@@ -2919,3 +2919,51 @@ all be refused, and another shop's supplier, which is not reachable. The blockin
 three of those tests were watched to fail, and to pass again once it was back. In the browser, a throwaway
 customer was deleted (button dead until DELETE was typed; zero rows left in the table and in the database),
 and both Delete all dialogs were opened and cancelled.
+
+## Bulk import on every screen that takes money
+
+Import existed for customers, vendors and items. Invoices could be imported too, but only from the Data
+Transfer screen, which is framed as a Tally migration — so on the Invoices page there was no import at all,
+and a shop looking for it did not find it. Payments had none anywhere.
+
+Added, each on its own screen with the same five-step dialog and automatic column mapping:
+
+| Screen | Endpoint | What a row is |
+|---|---|---|
+| Invoices | `POST /api/shop/invoices/import` | one line of a past bill; rows sharing a number become one invoice |
+| Payments received | `POST /api/shop/payments/import` | money received, against the invoice it settles |
+| Payments made | `POST /api/shop/bill-payments/import` | money paid, against the purchase bill it settles |
+| Expenses | `POST /api/shop/expenses/import` | day-to-day spending that is not a supplier bill |
+
+Every row is written through the path the buttons already use — `recordPayment`, `payBill`, the expense
+insert — so balances, statuses and the bank book move exactly as they would by hand. Nothing invents a
+document: a payment quoting an invoice number the shop does not have is reported, not created, because a
+receipt with no sale behind it is an error rather than a new invoice.
+
+**Importing the same statement twice does not pay anything twice.** A receipt matching one already recorded
+against that invoice — same day, same amount, same reference — is skipped and counted. Expenses are judged on
+day, amount, category and reference. This is how the feature will actually be used, and it was the first
+thing tested.
+
+Each row runs inside its own savepoint, so one bad row cannot take the rest of the file with it: a file whose
+first row overpays its invoice still imports the second.
+
+Two faults found while building it:
+
+1. **A payment could leave an invoice balance that was not a number.** `cleanNumber` answers `NaN`, not
+   `null`, for a cell with no number in it, so `?? 0` never caught an absent TDS column. Postgres `numeric`
+   accepts `NaN` and every comparison against it is false, so such a payment also slipped past the
+   "more than the balance due" check and left `amount_paid` permanently `NaN` — an invoice that can never be
+   settled or reported on again. Fixed at the reader, and `recordPayment` now refuses a non-finite amount
+   outright, so no caller inside the server can do it again.
+2. **A plain "GST" column on an expense sheet was read as a registration number.** "GST %" is tidied to
+   "gst" before the server sees it, and the GSTIN field claimed it first, so the tax was silently dropped.
+
+Verified: 14 tests in `server/test/importMoney.test.ts` and 22 heading tests appended to
+`shared/columnMap.test.ts`. Each of the three duplicate guards was then removed and watched to fail, and the
+NaN fix likewise. In the browser, a receipts sheet headed the way a shop would head it — "Bill No.", "Amt
+Received", "Paid By", "UTR No", "Remarks" — mapped all six columns, and importing it moved a ₹2,500 invoice
+to ₹1,500 paid with "GPay" read as UPI. Probe data removed afterwards.
+
+Still without an import, and not claimed to have one: credit notes, sales orders, purchase orders, purchase
+bills and journal entries.

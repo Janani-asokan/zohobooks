@@ -2,16 +2,22 @@ import { useMemo, useState } from 'react';
 import { AttachButton } from '@/components/AttachButton';
 import { ExportMenu } from '@/components/ExportMenu';
 import { Link } from 'react-router-dom';
-import { Wallet, Smartphone, Banknote, CreditCard, Landmark } from 'lucide-react';
+import { useShopUser } from '@/context/AuthContext';
+import { Wallet, Smartphone, Banknote, CreditCard, Landmark, Upload } from 'lucide-react';
 import { usePayments } from '@/api/hooks';
 import { usePrefs } from '@/context/PrefsContext';
 import { EmptyState, PageHeader, Pagination, SearchInput, StatCard, usePagination } from '@/components/ui';
 import { fmtDate, money } from '@/lib/format';
 import { Hint } from '@/components/kit';
+import { CsvImport } from '@/components/CsvImport';
+
+const PAYMENT_TEMPLATE = 'Invoice number,Date received,Amount received,Paid by,Reference,TDS deducted,Notes\r\nINV-2026-001,05/04/2026,4482,UPI,448210367712,0,Part payment\r\n';
 
 const MODE_ICON: Record<string, typeof Wallet> = { UPI: Smartphone, Cash: Banknote, Card: CreditCard, 'Bank Transfer': Landmark, Cheque: Landmark };
 
 export default function PaymentsReceived() {
+  const me = useShopUser();
+  const [importOpen, setImportOpen] = useState(false);
   const { t } = usePrefs();
   const { data = [], isLoading } = usePayments();
   const [q, setQ] = useState('');
@@ -28,11 +34,11 @@ export default function PaymentsReceived() {
   return (
     <div className="page">
       <PageHeader title={t('nav.payments')} crumbs={<>{t('nav.sales')} <span>/</span> {t('nav.payments')}</>} subtitle="Every payment recorded against your invoices, including POS sales."
-        actions={<ExportMenu disabled={!rows.length} table={() => ({
+        actions={<>{me.can('payments.write') && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}<ExportMenu disabled={!rows.length} table={() => ({
           title: 'Payments received', subtitle: `${rows.length} payments`, filename: 'payments-received',
           columns: [{ label: 'Date' }, { label: 'Invoice' }, { label: 'Customer' }, { label: 'Mode' }, { label: 'Reference' }, { label: 'Deposited to' }, { label: 'TDS', money: true }, { label: 'Amount', money: true }],
           rows: [...rows.map((p) => ({ cells: [fmtDate(p.date), p.invoiceNumber, p.customer, p.mode, p.reference, p.account ?? '', p.tdsAmount, p.amount] as Array<string | number | null> })), { cells: ['Total', '', '', '', '', '', rows.reduce((a, p) => a + p.tdsAmount, 0), rows.reduce((a, p) => a + p.amount, 0)], kind: 'total' as const }],
-        })} />} />
+        })} /></>} />
       <Hint id="payments" title="Money in">
         <p>Record a payment from any invoice’s <strong>Record payment</strong> button — part-payments and TDS deductions are supported. Each payment is posted to the bank or cash account you choose, so Banking always matches.</p>
       </Hint>
@@ -76,6 +82,7 @@ export default function PaymentsReceived() {
         </div>
         <Pagination {...pg} />
       </div>
+      <CsvImport kind="payments" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/payments/import" title="Import payments received" template={PAYMENT_TEMPLATE} invalidate={['payments', 'invoices']} />
     </div>
   );
 }

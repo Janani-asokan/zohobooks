@@ -22,6 +22,8 @@ import { formatInvoiceNumber, fyLabel, invoiceCounterKey } from '../../../../sha
 import { canonicalState, EMAIL_RE, GSTIN_RE, gstinMatchesState, isInterState } from '../../../../shared/gst';
 import { parseCsv, toCsv } from '../../../../shared/csv';
 import { fillCanonical } from '../../../../shared/columnMap';
+import { checkInvoiceRows, importInvoices } from '../../services/importInvoices';
+import { importPaymentsReceived } from '../../services/importMoney';
 import { afterCommit, T } from './ctx';
 import { notifyPaymentOnWhatsapp } from '../../services/msg91Whatsapp';
 import { MOBILE_RULE, isValidMobileOrEmpty, normalizeMobile } from '../../../../shared/phone';
@@ -293,6 +295,42 @@ salesRouter.get(
     res.send('﻿' + toCsv((await listCustomers(db, c.shopId)) as any, CUSTOMER_COLS));
   }),
 );
+/*
+ * Past sales from the shop's own spreadsheet.
+ *
+ * The same reader the Data Transfer screen uses, reachable from the Invoices page, because a shop moving in
+ * from Tally or Vyapar looks for its invoices where its invoices are, not under a migration tool.
+ */
+salesRouter.post(
+  '/invoices/import',
+  perm('sales.write'),
+  T(async (db, req, c) => {
+    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
+    const { rows } = fillCanonical(parseCsv(csv), 'invoices');
+    if (!rows.length) throw badRequest('The file has no data rows');
+    if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
+    checkInvoiceRows(rows);
+    const r = await importInvoices(db, req, c.shopId, c.id, rows);
+    await audit(db, req, c.shopId, 'import', 'invoice', '', { created: r.created, skipped: r.skipped, errors: r.errors.length });
+    return { ...r, updated: 0 };
+  }),
+);
+
+/** Money received, read from a receipts register or a bank statement and put against the invoices it settles. */
+salesRouter.post(
+  '/payments/import',
+  perm('payments.write'),
+  T(async (db, req, c) => {
+    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
+    const { rows } = fillCanonical(parseCsv(csv), 'payments');
+    if (!rows.length) throw badRequest('The file has no data rows');
+    if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
+    const r = await importPaymentsReceived(db, req, c.shopId, rows);
+    await audit(db, req, c.shopId, 'import', 'payment', '', { created: r.created, skipped: r.skipped, errors: r.errors.length });
+    return { ...r, updated: 0 };
+  }),
+);
+
 salesRouter.post(
   '/customers/import',
   perm('customers.write'),

@@ -598,6 +598,12 @@ export async function recordPayment(db: Db, req: Request | null, shopId: string,
   if (inv.status !== 'Issued') throw conflict('Payments can only be recorded on issued invoices');
   const balance = r2(Number(inv.total) - Number(inv.amount_paid) - Number(inv.amount_credited));
   const settle = r2(input.amount + input.tdsAmount);
+  /*
+   * Numeric accepts NaN and every comparison against it is false, so a NaN here would slip past the check
+   * below and leave amount_paid NaN for good -- an invoice that can never be settled or even reported on.
+   * Requests are validated before they reach here; a caller inside the server is not.
+   */
+  if (!Number.isFinite(settle)) throw badRequest('That is not an amount we can record', { amount: 'Not a number' });
   if (settle > balance + 0.009) throw badRequest(`Amount exceeds the balance due of ₹${balance.toFixed(2)}`, { amount: 'More than balance due' });
   let accountId = input.accountId ?? null;
   if (accountId) {

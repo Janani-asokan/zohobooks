@@ -1,7 +1,7 @@
 /* Column mapping for imports from other software (Tally, Vyapar, Busy, Zoho, Marg, Excel sheets).
    The offline matcher handles common header names; AI handles the rest. Shared by the API and the UI. */
 
-export type ImportKind = 'customers' | 'vendors' | 'items' | 'invoices';
+export type ImportKind = 'customers' | 'vendors' | 'items' | 'invoices' | 'payments' | 'payments_made' | 'expenses';
 export interface FieldDef { key: string; label: string; required?: boolean; synonyms: string[] }
 
 export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
@@ -63,6 +63,44 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
     { key: 'discount', label: 'Discount %', synonyms: ['discount', 'discount %', 'disc', 'disc %', 'discount percent'] },
     { key: 'tax_rate', label: 'GST %', synonyms: ['gst', 'gst %', 'gst rate', 'tax', 'tax %', 'tax rate', 'igst %', 'igst', 'gst percent'] },
     { key: 'notes', label: 'Notes', synonyms: ['notes', 'narration', 'remarks', 'comment', 'description of goods'] },
+  ],
+  /*
+   * Money already received against invoices on the books. The invoice number ties a row to its document;
+   * everything else describes the receipt. Shops keep these in a bank statement or a receipts register, so
+   * the synonyms lean on what those look like.
+   */
+  payments: [
+    { key: 'invoice', label: 'Invoice number', required: true, synonyms: ['invoice', 'invoice no', 'invoice number', 'bill no', 'bill number', 'inv no', 'document no', 'voucher no', 'against invoice', 'reference invoice', 'invoice ref', 'against'] },
+    { key: 'date', label: 'Date received', synonyms: ['date', 'payment date', 'date received', 'received on', 'receipt date', 'txn date', 'transaction date', 'value date', 'paid on'] },
+    { key: 'amount', label: 'Amount received', required: true, synonyms: ['amount', 'amount received', 'received', 'payment', 'payment amount', 'paid', 'paid amount', 'credit', 'receipt amount', 'amt', 'deposit'] },
+    { key: 'mode', label: 'Paid by', synonyms: ['mode', 'payment mode', 'paid by', 'method', 'payment method', 'payment type', 'instrument', 'through'] },
+    { key: 'reference', label: 'Reference', synonyms: ['reference', 'ref', 'ref no', 'reference no', 'utr', 'utr no', 'cheque no', 'chq no', 'transaction id', 'txn id', 'upi ref', 'rrn'] },
+    { key: 'tds', label: 'TDS deducted', synonyms: ['tds', 'tds amount', 'tds deducted', 'tax deducted', 'tds deduction', 'withholding'] },
+    { key: 'notes', label: 'Notes', synonyms: ['notes', 'note', 'remarks', 'remark', 'narration', 'particulars', 'comment'] },
+  ],
+  /** The same, for money paid out against purchase bills. */
+  payments_made: [
+    { key: 'bill', label: 'Bill number', required: true, synonyms: ['bill', 'bill no', 'bill number', 'invoice no', 'invoice number', 'supplier invoice', 'supplier bill no', 'purchase bill no', 'document no', 'voucher no', 'against bill', 'against'] },
+    { key: 'date', label: 'Date paid', synonyms: ['date', 'payment date', 'date paid', 'paid on', 'txn date', 'transaction date', 'value date'] },
+    { key: 'amount', label: 'Amount paid', required: true, synonyms: ['amount', 'amount paid', 'paid', 'paid amount', 'payment', 'payment amount', 'debit', 'amt', 'withdrawal'] },
+    { key: 'mode', label: 'Paid by', synonyms: ['mode', 'payment mode', 'paid by', 'method', 'payment method', 'payment type', 'instrument', 'through'] },
+    { key: 'reference', label: 'Reference', synonyms: ['reference', 'ref', 'ref no', 'reference no', 'utr', 'utr no', 'cheque no', 'chq no', 'transaction id', 'txn id'] },
+    { key: 'tds', label: 'TDS deducted', synonyms: ['tds', 'tds amount', 'tds deducted', 'tax deducted', 'withholding'] },
+    { key: 'notes', label: 'Notes', synonyms: ['notes', 'note', 'remarks', 'remark', 'narration', 'particulars'] },
+  ],
+  /** Money spent that is not a supplier bill: rent, fuel, tea, repairs. */
+  expenses: [
+    { key: 'date', label: 'Date', required: true, synonyms: ['date', 'expense date', 'spent on', 'paid on', 'txn date', 'transaction date', 'voucher date'] },
+    { key: 'amount', label: 'Amount', required: true, synonyms: ['amount', 'amount spent', 'total', 'expense', 'expense amount', 'paid', 'paid amount', 'debit', 'amt', 'value'] },
+    { key: 'category', label: 'Category', synonyms: ['category', 'expense category', 'head', 'expense head', 'account', 'ledger', 'ledger name', 'group', 'nature'] },
+    { key: 'vendor', label: 'Paid to', synonyms: ['vendor', 'vendor name', 'supplier', 'paid to', 'payee', 'party', 'party name', 'merchant'] },
+    { key: 'mode', label: 'Paid by', synonyms: ['mode', 'payment mode', 'paid by', 'method', 'payment method', 'instrument', 'through'] },
+    { key: 'reference', label: 'Reference', synonyms: ['reference', 'ref', 'ref no', 'receipt no', 'voucher no', 'utr', 'cheque no'] },
+    // A column headed plainly "GST" on an expense sheet is the tax, not a registration number, and a header
+    // of "GST %" is tidied to "gst" before it gets here -- so the rate claims it and GSTIN asks by name.
+    { key: 'gstin', label: 'Supplier GSTIN', synonyms: ['gstin', 'gst no', 'gst number', 'supplier gstin', 'vendor gstin', 'gst registration'] },
+    { key: 'tax_rate', label: 'GST %', synonyms: ['gst', 'gst %', 'gst rate', 'tax', 'tax %', 'tax rate', 'gst percent'] },
+    { key: 'notes', label: 'Notes', synonyms: ['notes', 'note', 'remarks', 'remark', 'narration', 'particulars'] },
   ],
 };
 

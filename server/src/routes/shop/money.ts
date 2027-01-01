@@ -14,6 +14,7 @@ import { buildPurchaseLines, purchaseLineInput, purchaseTotals } from './purchas
 import { GSTIN_RE, INDIAN_STATES } from '../../../../shared/gst';
 import { parseCsv } from '../../../../shared/csv';
 import { fillCanonical } from '../../../../shared/columnMap';
+import { importPaymentsMade } from '../../services/importMoney';
 import { T } from './ctx';
 import { EMAIL_RULE, VENDOR_PHONE_RULE, isValidEmailOrEmpty, isValidVendorPhoneOrEmpty, normalizeEmail, normalizeVendorPhone } from '../../../../shared/contact';
 
@@ -273,6 +274,21 @@ moneyRouter.post(
     const r = await deleteParties(db, c.shopId, { table: 'vendors', ids, refs: VENDOR_REFS, canArchive: false });
     await audit(db, req, c.shopId, b.all ? 'delete_all' : 'delete', 'vendor', '', { deleted: r.deleted, kept: r.kept.length });
     return r;
+  }),
+);
+
+/** Money paid to suppliers, read from a sheet and put against the bills it settles. */
+moneyRouter.post(
+  '/bill-payments/import',
+  perm('purchases.write'),
+  T(async (db, req, c) => {
+    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
+    const { rows } = fillCanonical(parseCsv(csv), 'payments_made');
+    if (!rows.length) throw badRequest('The file has no data rows');
+    if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
+    const r = await importPaymentsMade(db, req, c.shopId, c.id, rows);
+    await audit(db, req, c.shopId, 'import', 'bill_payment', '', { created: r.created, skipped: r.skipped, errors: r.errors.length });
+    return { ...r, updated: 0 };
   }),
 );
 
