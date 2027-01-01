@@ -7,7 +7,11 @@ import { isXlsName, isXlsxName, xlsxToCsv } from '../../shared/xlsxRead';
 import { parseCsvRaw } from '../../shared/csv';
 import { guessMapping, IMPORT_FIELDS, type ImportKind } from '../../shared/columnMap';
 
-interface Result { created: number; updated: number; errors: Array<{ row: number; error: string }>; warnings?: string[]; serials?: number }
+interface Result {
+  created: number; updated: number; errors: Array<{ row: number; error: string }>; warnings?: string[]; serials?: number;
+  /** Rows passed over because the shop already has them -- a statement imported twice, say. */
+  skipped?: number;
+}
 
 /** CSV import dialog (Excel → "Save as CSV"). Shows per-row errors without losing the good rows. */
 export function CsvImport({ open, onClose, endpoint, title, template, invalidate, kind }: { open: boolean; onClose: () => void; endpoint: string; title: string; template: string; invalidate: string[]; kind: ImportKind }) {
@@ -76,6 +80,15 @@ export function CsvImport({ open, onClose, endpoint, title, template, invalidate
       {result ? (
         <div className="stack" style={{ gap: 12 }}>
           <div className="row" style={{ gap: 10, color: 'var(--green-700)', fontWeight: 600 }}><CheckCircle2 size={18} /> {result.created} created{result.updated ? `, ${result.updated} updated` : ''}{result.serials ? ` · ${result.serials} IMEI / serial number${result.serials === 1 ? '' : 's'} saved` : ''}</div>
+          {/*
+            * Rows the shop already had. Without this, importing the same statement twice reads "0 created"
+            * with no reason given, which looks broken when it is the feature working exactly as intended.
+            */}
+          {!!result.skipped && (
+            <div className="small muted">
+              {result.skipped} row{result.skipped > 1 ? 's were' : ' was'} already on your books, so {result.skipped > 1 ? 'they were' : 'it was'} left alone — nothing has been entered twice.
+            </div>
+          )}
           {(result.warnings ?? []).length > 0 && (
             <div style={{ maxHeight: 160, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
               {result.warnings!.map((w) => <div key={w} className="small" style={{ padding: '6px 10px', borderBottom: '1px solid var(--ink-150)', color: 'var(--amber-700)' }}>{w}</div>)}
@@ -83,7 +96,7 @@ export function CsvImport({ open, onClose, endpoint, title, template, invalidate
           )}
           {result.errors.length > 0 && (
             <div>
-              <div className="row small" style={{ gap: 6, color: 'var(--amber-700)', fontWeight: 600, marginBottom: 6 }}><AlertTriangle size={15} /> {result.errors.length} row{result.errors.length > 1 ? 's' : ''} skipped</div>
+              <div className="row small" style={{ gap: 6, color: 'var(--amber-700)', fontWeight: 600, marginBottom: 6 }}><AlertTriangle size={15} /> {result.errors.length} row{result.errors.length > 1 ? 's' : ''} could not be imported</div>
               <div style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
                 {result.errors.map((e) => <div key={e.row} className="small" style={{ padding: '6px 10px', borderBottom: '1px solid var(--ink-150)' }}>Row {e.row}: {e.error}</div>)}
               </div>

@@ -3,7 +3,7 @@ import { ExportMenu } from '@/components/ExportMenu';
 import { purchaseOrderTable } from '@/lib/docPdf';
 import { PdfButton } from '@/components/PdfButton';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { Plus, ClipboardList, PackageCheck, FileText, Ban, X, Loader2, Truck, Send, Pencil, CalendarClock, Tag } from 'lucide-react';
+import { Plus, ClipboardList, PackageCheck, FileText, Ban, X, Loader2, Truck, Send, Pencil, CalendarClock, Tag, Upload } from 'lucide-react';
 import { api, fieldErrors } from '@/api/client';
 import { useBranches, useItems, useMut, useOrg, usePurchaseOrders, useVendors } from '@/api/hooks';
 import { QuickVendorModal, type VendorLite } from '@/components/QuickAdd';
@@ -20,12 +20,16 @@ import { useDocLines } from '@/lib/docLines';
 import { matchParty } from '@/lib/match';
 import { createVendorFrom } from '@/lib/autoCreate';
 import type { ExtractResult } from '../../../shared/extract';
+import { CsvImport } from '@/components/CsvImport';
+
+const PO_TEMPLATE = 'Order no.,Order date,Expected on,Supplier,Item,HSN/SAC,Quantity,Rate,GST %,Notes\r\nPO-2026-009,09/04/2026,20/04/2026,Sri Lakshmi Agencies,Ceiling fan 1200mm,8414,20,1450,18,\r\n';
 
 const STATUS = ['All', 'Draft', 'Issued', 'Partially Received', 'Received', 'Cancelled'] as const;
 const KEYS = [['purchaseOrders'], ['items'], ['bills'], ['vendors'], ['stockAlerts'], ['movements'], ['notifications'], ['dashboard']];
 const tone = (s: PurchaseOrder['status']) => ({ Draft: 'gray', Issued: 'blue', 'Partially Received': 'amber', Received: 'green', Cancelled: 'gray' })[s];
 
 export default function PurchaseOrders() {
+  const [importOpen, setImportOpen] = useState(false);
   const me = useShopUser();
   const canWrite = me.can('purchases.write');
   const [params, setParams] = useSearchParams();
@@ -114,7 +118,7 @@ export default function PurchaseOrders() {
   return (
     <div className="page">
       <PageHeader title="Purchase Orders" subtitle="Order stock from vendors, receive it into inventory, then convert to a bill."
-        actions={<><ExportMenu disabled={!rows.length} table={() => ({
+        actions={<>{me.can('purchases.write') && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}<ExportMenu disabled={!rows.length} table={() => ({
           title: 'Purchase orders', subtitle: `${rows.length} orders`, filename: 'purchase-orders',
           columns: [{ label: 'Date' }, { label: 'Number' }, { label: 'Vendor' }, { label: 'Expected' }, { label: 'Status' }, { label: 'Items' }, { label: 'Total', money: true }],
           rows: rows.map((o) => ({ cells: [fmtDate(o.date), o.number, o.vendorName, o.expectedDate ? fmtDate(o.expectedDate) : '', o.status, String(o.lines.length), o.total] })),
@@ -217,6 +221,7 @@ export default function PurchaseOrders() {
         setForm({ id: current.id, vendorId: current.vendorId, branchId: current.branchId ?? '', date: current.date, expectedDate: current.expectedDate ?? '', notes: current.notes, lines: current.lines.map((l) => ({ key: uid('pl_'), itemId: l.itemId, qty: String(l.qty), rate: String(l.rate), taxRate: l.taxRate })) });
         setTouched(false); setServerErr({}); setOpenId(null);
       }} />}
+      <CsvImport kind="purchase_orders" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/purchase-orders/import" title="Import purchase orders" template={PO_TEMPLATE} invalidate={['purchaseOrders', 'vendors', 'items']} />
     </div>
   );
 }

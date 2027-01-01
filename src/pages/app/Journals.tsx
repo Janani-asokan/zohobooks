@@ -3,7 +3,7 @@ import { journalTable } from '@/lib/docPdf';
 import { Attachments } from '@/components/Attachments';
 import { PdfButton } from '@/components/PdfButton';
 import { Link, useSearchParams } from 'react-router-dom';
-import { NotebookPen, Plus, Trash2, Loader2, X } from 'lucide-react';
+import { NotebookPen, Plus, Trash2, Loader2, X, Upload } from 'lucide-react';
 import { api } from '@/api/client';
 import { useAccounts, useJournals, useMut } from '@/api/hooks';
 import type { Journal } from '@/api/types';
@@ -12,6 +12,9 @@ import { ConfirmModal, EmptyState, Field, Modal, PageHeader, SearchInput } from 
 import { AccountSelect } from '@/components/AccountSelect';
 import { ExportMenu } from '@/components/ExportMenu';
 import { fmtDate, money, todayISO, uid } from '@/lib/format';
+import { CsvImport } from '@/components/CsvImport';
+
+const JV_TEMPLATE = 'Voucher no.,Date,Account,Debit,Credit,Narration\r\nJV-001,30/04/2026,Rent,8500,,April rent accrued\r\nJV-001,30/04/2026,Accounts Payable,,8500,April rent accrued\r\n';
 
 interface Line { key: string; account: string; debit: string; credit: string; description: string }
 const blankLine = (): Line => ({ key: uid('jl_'), account: '', debit: '', credit: '', description: '' });
@@ -20,6 +23,7 @@ const KEYS = [['journals'], ['accounts'], ['report'], ['dashboard']];
 
 /** Manual journals: opening balances, depreciation, owner's capital, loans — anything documents don't cover. */
 export default function Journals() {
+  const [importOpen, setImportOpen] = useState(false);
   const me = useShopUser();
   const canWrite = me.can('accounting.write');
   const { data = [], isLoading, isError, refetch } = useJournals();
@@ -62,6 +66,7 @@ export default function Journals() {
     <div className="page">
       <PageHeader title="Manual Journals" crumbs={<>Accounting <span>/</span> Journals</>} subtitle="Record what invoices, bills and banking don’t: opening balances, depreciation, owner’s capital, loans and corrections."
         actions={<>
+          {me.can('accounting.write') && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}
           <ExportMenu disabled={!rows.length} table={() => ({
             title: 'Manual journals', subtitle: `${rows.length} journals`, filename: 'journals',
             columns: [{ label: 'Date' }, { label: 'Number' }, { label: 'Account' }, { label: 'Description' }, { label: 'Debit', money: true }, { label: 'Credit', money: true }],
@@ -153,6 +158,7 @@ export default function Journals() {
         )}
       </Modal>
       <ConfirmModal open={!!del} onClose={() => setDel(null)} title="Delete journal?" confirmLabel="Delete journal" text={`${del?.number} will be removed from the ledger. The audit log keeps a record of it.`} onConfirm={() => remove.mutate(del!.id)} />
+      <CsvImport kind="journals" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/accounting/journals/import" title="Import journal entries" template={JV_TEMPLATE} invalidate={['journals']} />
     </div>
   );
 }

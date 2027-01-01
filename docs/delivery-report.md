@@ -2977,3 +2977,41 @@ Still without an import, and not claimed to have one: credit notes, sales orders
 entries. Credit notes and journals each need more than a column map -- a credit note has to be tied to the
 invoice it reverses and cannot exceed it, and a journal has to balance -- so they are worth doing properly
 rather than quickly.
+
+## The last four: credit notes, orders and journals
+
+Every list screen that holds records now takes a file. The four added here each needed more than a column map.
+
+**Credit notes** (`POST /api/shop/credit-notes/import`). A credit note is never free-standing: it names the
+invoice it reverses. A sheet cannot know our line ids, so a row's item is matched against that invoice's own
+lines by name, and an item that is not on the invoice is refused — crediting a line the customer never bought
+would put money back against the wrong sale. A row with no item at all is read as the whole invoice coming
+back. The existing `createCreditNote` does the writing, so it still will not let a note exceed what is left
+on the invoice, and returned goods still go back into stock. Reason text is read into the five heads the GST
+rules recognise: "damaged in transit" becomes a sales return, "year-end rebate" a post-sale discount.
+
+**Sales orders** (`POST /api/shop/sales-orders/import`) and **purchase orders**
+(`POST /api/shop/purchase-orders/import`). Rows sharing an order number become one order. Neither touches
+stock: an order is a promise, not a movement. Sales orders come in as Accepted, since an order worth keeping
+in a spreadsheet is one the customer has agreed to. A customer the shop does not have is reported rather than
+created — an order is evidence of a relationship that should already exist — whereas a new supplier on a
+purchase order is added, which is how a shop meets one.
+
+**Journal entries** (`POST /api/shop/accounting/journals/import`). Rows sharing a voucher number become one
+entry, and **it must balance**: a voucher whose debits and credits differ is reported with both totals rather
+than posted, because a half-posted journal is worse than none. Accounts are matched against the chart by name
+or code and are never created from a sheet — a typo inventing "Sundry Dabtors" would quietly fork the books.
+A line carrying both a debit and a credit is refused.
+
+One gap found while testing: the import dialog showed what was created and what failed, but never the
+**skipped** count — so importing the same statement twice read "0 created" with no reason, which looks broken
+when it is the duplicate guard working exactly as intended. The dialog now says so in words, and the error
+heading changed from "rows skipped" to "rows could not be imported", since skipped had come to mean two
+different things in one box.
+
+Verified: 17 tests in `server/test/importDocs.test.ts`. The balance rule, the unknown-account rule, the
+wrong-item rule and the duplicate guards were each removed and watched to fail, then restored. In the browser
+a journal sheet with one balanced and one unbalanced voucher was imported twice: the first pass posted one
+and refused the other with *"This voucher does not balance: debits ₹900.00 against credits ₹700.00"*; the
+second reported *"1 row was already on your books, so it was left alone — nothing has been entered twice."*
+Probe data removed.

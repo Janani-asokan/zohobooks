@@ -24,6 +24,7 @@ import { parseCsv, toCsv } from '../../../../shared/csv';
 import { fillCanonical } from '../../../../shared/columnMap';
 import { checkInvoiceRows, importInvoices } from '../../services/importInvoices';
 import { importPaymentsReceived } from '../../services/importMoney';
+import { importCreditNotes, importSalesOrders } from '../../services/importDocs';
 import { afterCommit, T } from './ctx';
 import { notifyPaymentOnWhatsapp } from '../../services/msg91Whatsapp';
 import { MOBILE_RULE, isValidMobileOrEmpty, normalizeMobile } from '../../../../shared/phone';
@@ -301,6 +302,36 @@ salesRouter.get(
  * The same reader the Data Transfer screen uses, reachable from the Invoices page, because a shop moving in
  * from Tally or Vyapar looks for its invoices where its invoices are, not under a migration tool.
  */
+/** Returns and reductions, read from a sheet and put against the invoices they reverse. */
+salesRouter.post(
+  '/credit-notes/import',
+  perm('sales.write'),
+  T(async (db, req, c) => {
+    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
+    const { rows } = fillCanonical(parseCsv(csv), 'credit_notes');
+    if (!rows.length) throw badRequest('The file has no data rows');
+    if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
+    const r = await importCreditNotes(db, req, c.shopId, rows);
+    await audit(db, req, c.shopId, 'import', 'credit_note', '', { created: r.created, skipped: r.skipped, errors: r.errors.length });
+    return { ...r, updated: 0 };
+  }),
+);
+
+/** Orders taken in the shop's old software. Nothing here touches stock or the invoice series. */
+salesRouter.post(
+  '/sales-orders/import',
+  perm('sales.write'),
+  T(async (db, req, c) => {
+    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
+    const { rows } = fillCanonical(parseCsv(csv), 'sales_orders');
+    if (!rows.length) throw badRequest('The file has no data rows');
+    if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
+    const r = await importSalesOrders(db, req, c.shopId, c.id, rows);
+    await audit(db, req, c.shopId, 'import', 'sales_order', '', { created: r.created, skipped: r.skipped, errors: r.errors.length });
+    return { ...r, updated: 0 };
+  }),
+);
+
 salesRouter.post(
   '/invoices/import',
   perm('sales.write'),
@@ -405,10 +436,10 @@ const SO_SELECT = `SELECT so.*,
   (SELECT o.id FROM sales_orders o WHERE o.source_id = so.id LIMIT 1) AS order_id,
   (SELECT q.number FROM sales_orders q WHERE q.id = so.source_id) AS source_number
   FROM sales_orders so WHERE so.shop_id = $1`;
-const soNumber = async (db: Db, shopId: string, kind: 'quote' | 'order', date?: string) =>
+export const soNumber = async (db: Db, shopId: string, kind: 'quote' | 'order', date?: string) =>
   seriesNumber(db, shopId, kind === 'quote' ? 'qt' : 'so', kind === 'quote' ? 'QT' : 'SO', date);
 
-async function soTotals(db: Db, shopId: string, b: z.infer<typeof soBody>) {
+export async function soTotals(db: Db, shopId: string, b: z.infer<typeof soBody>) {
   const org = await getOrg(db, shopId);
   const cust = await requireRow(db, 'customers', shopId, b.customerId, 'Customer');
   const lines = await buildLines(db, shopId, b.lines);

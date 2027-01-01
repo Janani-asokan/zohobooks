@@ -17,6 +17,9 @@ import { buildXlsx } from '../../../../shared/xlsx';
 import { ACCOUNT_SUBTYPES, ACCOUNT_TYPES } from '../../../../shared/accounting';
 import { r2 } from '../../../../shared/calc';
 import { T } from './ctx';
+import { parseCsv } from '../../../../shared/csv';
+import { fillCanonical } from '../../../../shared/columnMap';
+import { importJournals } from '../../services/importDocs';
 
 export const accountingRouter = Router();
 
@@ -99,6 +102,20 @@ accountingRouter.get(
     const coa = await chartOfAccounts(db, c.shopId);
     const names = new Map([...coa.values()].map((a) => [a.key, a.name]));
     return (await many(db, 'SELECT * FROM journals WHERE shop_id = $1 ORDER BY date DESC, created_at DESC', [c.shopId])).map((j) => serializeJournal(j, names));
+  }),
+);
+
+/** Journal vouchers from a sheet. Each must balance, and every account must already be in the chart. */
+accountingRouter.post(
+  '/accounting/journals/import',
+  perm('accounting.write'),
+  T(async (db, req, c) => {
+    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
+    const { rows } = fillCanonical(parseCsv(csv), 'journals');
+    if (!rows.length) throw badRequest('The file has no data rows');
+    if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
+    const r = await importJournals(db, req, c.shopId, c.id, c.name, rows);
+    return { ...r, updated: 0 };
   }),
 );
 

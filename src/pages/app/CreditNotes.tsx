@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Undo2 } from 'lucide-react';
+import { Undo2, Upload } from 'lucide-react';
 import { useCreditNotes } from '@/api/hooks';
 import { usePrefs } from '@/context/PrefsContext';
 import { Badge, EmptyState, PageHeader, Pagination, SearchInput, usePagination } from '@/components/ui';
@@ -10,8 +10,14 @@ import { ExportMenu } from '@/components/ExportMenu';
 import { PdfButton } from '@/components/PdfButton';
 import { AttachButton } from '@/components/AttachButton';
 import { creditNoteTable } from '@/lib/docPdf';
+import { CsvImport } from '@/components/CsvImport';
+import { useShopUser } from '@/context/AuthContext';
+
+const CN_TEMPLATE = 'Invoice number,Date,Reason,Item,Quantity returned,Rate,Notes\r\nINV-2026-001,12/04/2026,Sales return,Ceiling fan 1200mm,1,1899,Fan returned with a noisy motor\r\n';
 
 export default function CreditNotes() {
+  const me = useShopUser();
+  const [importOpen, setImportOpen] = useState(false);
   const { t } = usePrefs();
   const { data = [], isLoading } = useCreditNotes();
   const [q, setQ] = useState('');
@@ -23,11 +29,11 @@ export default function CreditNotes() {
   return (
     <div className="page">
       <PageHeader title={t('nav.creditNotes')} crumbs={<>{t('nav.sales')} <span>/</span> {t('nav.creditNotes')}</>} subtitle="Returns and post-sale corrections. Raise one from the invoice’s “More” menu; they’re reported in GSTR-1 (CDNR) automatically."
-        actions={<ExportMenu disabled={!rows.length} table={() => ({
+        actions={<>{me.can('sales.write') && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}<ExportMenu disabled={!rows.length} table={() => ({
           title: 'Credit notes', subtitle: `${rows.length} credit notes`, filename: 'credit-notes',
           columns: [{ label: 'Date' }, { label: 'Number' }, { label: 'Invoice' }, { label: 'Customer' }, { label: 'Reason' }, { label: 'GST', money: true }, { label: 'Total', money: true }],
           rows: [...rows.map((c) => ({ cells: [fmtDate(c.date), c.number, c.invoiceNumber, c.customer.companyName || c.customer.name, c.reason, c.taxTotal, c.total] })), { cells: ['Total', '', '', '', '', rows.reduce((a, c) => a + c.taxTotal, 0), rows.reduce((a, c) => a + c.total, 0)], kind: 'total' as const }],
-        })} />} />
+        })} /></>} />
       <Hint id="creditnotes" title="Returns & corrections">
         <p>Open an issued invoice and choose <strong>More → Credit note</strong> to return goods or correct a price. Returned goods can go back into stock, and the note reduces what the customer owes.</p>
       </Hint>
@@ -57,6 +63,7 @@ export default function CreditNotes() {
         </div>
         <Pagination {...pg} />
       </div>
+      <CsvImport kind="credit_notes" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/credit-notes/import" title="Import credit notes" template={CN_TEMPLATE} invalidate={['creditNotes', 'invoices']} />
     </div>
   );
 }

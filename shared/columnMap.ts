@@ -1,7 +1,7 @@
 /* Column mapping for imports from other software (Tally, Vyapar, Busy, Zoho, Marg, Excel sheets).
    The offline matcher handles common header names; AI handles the rest. Shared by the API and the UI. */
 
-export type ImportKind = 'customers' | 'vendors' | 'items' | 'invoices' | 'payments' | 'payments_made' | 'expenses' | 'bills';
+export type ImportKind = 'customers' | 'vendors' | 'items' | 'invoices' | 'payments' | 'payments_made' | 'expenses' | 'bills' | 'credit_notes' | 'sales_orders' | 'purchase_orders' | 'journals';
 export interface FieldDef { key: string; label: string; required?: boolean; synonyms: string[] }
 
 export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
@@ -106,6 +106,59 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
     { key: 'amount', label: 'Taxable amount', synonyms: ['taxable amount', 'taxable value', 'net amount', 'basic amount', 'amount before tax', 'assessable value'] },
     { key: 'tax_amount', label: 'GST amount', synonyms: ['gst amount', 'tax amount', 'total gst', 'gst value'] },
     { key: 'notes', label: 'Notes', synonyms: ['notes', 'note', 'remarks', 'narration', 'comment'] },
+  ],
+  /*
+   * Returns and reductions against invoices already issued. A credit note is never free-standing: it names
+   * the invoice it reverses, and the row's item says which line of it. A row with no item is read as the
+   * whole invoice coming back.
+   */
+  credit_notes: [
+    { key: 'invoice', label: 'Invoice number', required: true, synonyms: ['invoice', 'invoice no', 'invoice number', 'against invoice', 'original invoice', 'bill no', 'bill number', 'ref invoice', 'invoice ref', 'against'] },
+    { key: 'date', label: 'Date', required: true, synonyms: ['date', 'credit note date', 'return date', 'cn date', 'voucher date', 'transaction date'] },
+    { key: 'reason', label: 'Reason', synonyms: ['reason', 'credit reason', 'return reason', 'nature', 'narration', 'purpose'] },
+    { key: 'item', label: 'Item', synonyms: ['item', 'item name', 'product', 'product name', 'description', 'particulars', 'stock item'] },
+    { key: 'qty', label: 'Quantity returned', synonyms: ['qty', 'quantity', 'returned qty', 'return qty', 'nos', 'units'] },
+    { key: 'rate', label: 'Rate', synonyms: ['rate', 'price', 'unit price', 'rate per unit'] },
+    { key: 'notes', label: 'Notes', synonyms: ['notes', 'note', 'remarks', 'remark', 'comment'] },
+  ],
+  /** Orders taken but not yet billed, one row per line, grouped by order number. */
+  sales_orders: [
+    { key: 'number', label: 'Order no.', synonyms: ['order no', 'order number', 'so no', 'so number', 'sales order no', 'quote no', 'quotation no', 'document no', 'voucher no', 'reference no'] },
+    { key: 'date', label: 'Order date', required: true, synonyms: ['date', 'order date', 'so date', 'quote date', 'transaction date'] },
+    { key: 'expiry_date', label: 'Valid until', synonyms: ['expiry date', 'valid until', 'valid till', 'expires on', 'delivery date', 'expected date', 'due date'] },
+    { key: 'customer', label: 'Customer', required: true, synonyms: ['customer', 'customer name', 'party', 'party name', 'buyer', 'buyer name', 'ledger name', 'account name', 'bill to', 'client'] },
+    { key: 'item', label: 'Item', required: true, synonyms: ['item', 'item name', 'product', 'product name', 'description', 'particulars', 'stock item', 'service'] },
+    { key: 'hsn', label: 'HSN/SAC', synonyms: ['hsn', 'hsn code', 'hsn/sac', 'sac', 'hsn sac'] },
+    { key: 'qty', label: 'Quantity', synonyms: ['qty', 'quantity', 'nos', 'units', 'ordered qty'] },
+    { key: 'rate', label: 'Rate', required: true, synonyms: ['rate', 'price', 'unit price', 'selling price', 'rate per unit'] },
+    { key: 'tax_rate', label: 'GST %', synonyms: ['gst', 'gst %', 'gst rate', 'tax', 'tax %', 'tax rate', 'igst', 'gst percent'] },
+    { key: 'notes', label: 'Notes', synonyms: ['notes', 'note', 'remarks', 'narration', 'comment'] },
+  ],
+  /** Orders placed with suppliers but not yet received, one row per line, grouped by order number. */
+  purchase_orders: [
+    { key: 'number', label: 'Order no.', synonyms: ['order no', 'order number', 'po no', 'po number', 'purchase order no', 'indent no', 'document no', 'voucher no', 'reference no'] },
+    { key: 'date', label: 'Order date', required: true, synonyms: ['date', 'order date', 'po date', 'indent date', 'transaction date'] },
+    { key: 'expected_date', label: 'Expected on', synonyms: ['expected date', 'expected on', 'delivery date', 'due date', 'expected delivery', 'required by'] },
+    { key: 'vendor', label: 'Supplier', required: true, synonyms: ['vendor', 'vendor name', 'supplier', 'supplier name', 'party', 'party name', 'ledger name', 'account name', 'seller'] },
+    { key: 'item', label: 'Item', required: true, synonyms: ['item', 'item name', 'product', 'product name', 'description', 'particulars', 'stock item', 'service'] },
+    { key: 'hsn', label: 'HSN/SAC', synonyms: ['hsn', 'hsn code', 'hsn/sac', 'sac', 'hsn sac'] },
+    { key: 'qty', label: 'Quantity', synonyms: ['qty', 'quantity', 'nos', 'units', 'ordered qty'] },
+    { key: 'rate', label: 'Rate', synonyms: ['rate', 'price', 'unit price', 'purchase rate', 'cost', 'rate per unit'] },
+    { key: 'tax_rate', label: 'GST %', synonyms: ['gst', 'gst %', 'gst rate', 'tax', 'tax %', 'tax rate', 'igst', 'gst percent'] },
+    { key: 'notes', label: 'Notes', synonyms: ['notes', 'note', 'remarks', 'narration', 'comment'] },
+  ],
+  /*
+   * Journal vouchers, one row per line, grouped by voucher number. Accounts are matched by the name or code
+   * already in the chart of accounts and are never created from a sheet: the chart is the shape of the books,
+   * and a typo inventing "Sundry Dabtors" would be worse than a rejected row.
+   */
+  journals: [
+    { key: 'number', label: 'Voucher no.', synonyms: ['voucher no', 'voucher number', 'journal no', 'journal number', 'jv no', 'entry no', 'document no', 'reference no', 'ref no'] },
+    { key: 'date', label: 'Date', required: true, synonyms: ['date', 'voucher date', 'journal date', 'entry date', 'transaction date', 'posting date'] },
+    { key: 'account', label: 'Account', required: true, synonyms: ['account', 'account name', 'ledger', 'ledger name', 'particulars', 'head', 'account head', 'gl account', 'account code'] },
+    { key: 'debit', label: 'Debit', synonyms: ['debit', 'debit amount', 'dr', 'dr amount', 'debit rs'] },
+    { key: 'credit', label: 'Credit', synonyms: ['credit', 'credit amount', 'cr', 'cr amount', 'credit rs'] },
+    { key: 'notes', label: 'Narration', synonyms: ['narration', 'notes', 'note', 'remarks', 'description', 'comment'] },
   ],
   /** Money spent that is not a supplier bill: rent, fuel, tea, repairs. */
   expenses: [

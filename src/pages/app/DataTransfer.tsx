@@ -12,8 +12,8 @@ import { isXlsName, isXlsxName, xlsxToCsv } from '../../../shared/xlsxRead';
 
 interface ImportResult { created: number; skipped: number; errors: Array<{ row: number; error: string }>; warnings: string[]; serials?: number }
 interface TallyPreview { company: string | null; counts: { customers: number; vendors: number; items: number; otherLedgers: number }; sample: { customers: Array<{ name: string; gstin: string; state: string }>; vendors: Array<{ name: string; gstin: string }>; items: Array<{ name: string; hsn: string; taxRate: number | null; price: number | null }> } }
-const KIND_LABEL: Record<ImportKind, string> = { customers: 'Customers', vendors: 'Vendors', items: 'Items', invoices: 'Past sales invoices', payments: 'Payments received', payments_made: 'Payments made', expenses: 'Expenses', bills: 'Purchase bills' };
-const KIND_ICON = { customers: Users, vendors: Truck, items: Package, invoices: FileText, payments: FileText, payments_made: FileText, expenses: FileText, bills: FileText };
+const KIND_LABEL: Record<ImportKind, string> = { customers: 'Customers', vendors: 'Vendors', items: 'Items', invoices: 'Past sales invoices', payments: 'Payments received', payments_made: 'Payments made', expenses: 'Expenses', bills: 'Purchase bills', credit_notes: 'Credit notes', sales_orders: 'Sales orders', purchase_orders: 'Purchase orders', journals: 'Journal entries' };
+const KIND_ICON = { customers: Users, vendors: Truck, items: Package, invoices: FileText, payments: FileText, payments_made: FileText, expenses: FileText, bills: FileText, credit_notes: FileText, sales_orders: FileText, purchase_orders: FileText, journals: FileText };
 
 /*
  * An example file per kind: the column names the importer knows best, and one row filled in so it is obvious
@@ -26,6 +26,16 @@ const SAMPLE_ROWS: Record<ImportKind, string[][]> = {
   invoices: [
     ['INV-2026-001', '01/04/2026', 'Ravi Kumar', '33AABCU9603R1ZV', 'Tamil Nadu', 'Ceiling fan 1200mm', '8414', '2', '1899', '0', '18', 'Delivered same day'],
     ['INV-2026-001', '01/04/2026', 'Ravi Kumar', '33AABCU9603R1ZV', 'Tamil Nadu', 'Installation', '995', '1', '250', '0', '18', ''],
+  ],
+  credit_notes: [['INV-2026-001', '12/04/2026', 'Sales return', 'Ceiling fan 1200mm', '1', '1899', 'Fan returned, motor noise']],
+  sales_orders: [
+    ['SO-2026-014', '08/04/2026', '22/04/2026', 'Ravi Kumar', 'Ceiling fan 1200mm', '8414', '5', '1899', '18', ''],
+    ['SO-2026-014', '08/04/2026', '22/04/2026', 'Ravi Kumar', 'Installation', '995', '5', '250', '18', ''],
+  ],
+  purchase_orders: [['PO-2026-009', '09/04/2026', '20/04/2026', 'Sri Lakshmi Agencies', 'Ceiling fan 1200mm', '8414', '20', '1450', '18', '']],
+  journals: [
+    ['JV-001', '30/04/2026', 'Rent', '8500', '', 'April rent accrued'],
+    ['JV-001', '30/04/2026', 'Accounts Payable', '', '8500', 'April rent accrued'],
   ],
   bills: [
     ['SLA-5512', '02/04/2026', '02/05/2026', 'Sri Lakshmi Agencies', 'Ceiling fan 1200mm', '8414', '10', '1450', '18', '', '', ''],

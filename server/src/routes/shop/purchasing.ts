@@ -14,6 +14,7 @@ import { T } from './ctx';
 import { parseCsv } from '../../../../shared/csv';
 import { fillCanonical } from '../../../../shared/columnMap';
 import { importExpenses } from '../../services/importMoney';
+import { importPurchaseOrders } from '../../services/importDocs';
 
 export const purchasingRouter = Router();
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -202,6 +203,21 @@ purchasingRouter.get(
 );
 
 /** Everyday spending from a sheet or a bank statement: rent, fuel, tea, repairs. */
+/** Orders placed with suppliers but not yet received. Nothing here touches stock. */
+purchasingRouter.post(
+  '/purchase-orders/import',
+  perm('purchases.write'),
+  T(async (db, req, c) => {
+    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), req.body);
+    const { rows } = fillCanonical(parseCsv(csv), 'purchase_orders');
+    if (!rows.length) throw badRequest('The file has no data rows');
+    if (rows.length > 5000) throw badRequest('Import up to 5,000 rows at a time');
+    const r = await importPurchaseOrders(db, req, c.shopId, c.id, rows);
+    await audit(db, req, c.shopId, 'import', 'purchase_order', '', { created: r.created, skipped: r.skipped, errors: r.errors.length });
+    return { ...r, updated: 0 };
+  }),
+);
+
 purchasingRouter.post(
   '/expenses/import',
   perm('purchases.write'),

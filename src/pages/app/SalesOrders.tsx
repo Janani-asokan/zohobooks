@@ -3,7 +3,7 @@ import { ExportMenu } from '@/components/ExportMenu';
 import { salesDocTable } from '@/lib/docPdf';
 import { PdfButton } from '@/components/PdfButton';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, ClipboardList, LayoutGrid, List, ArrowRight, FileText, Pencil, Trash2, Send, CheckCircle2, FilePen, FileSignature, XCircle, Truck } from 'lucide-react';
+import { Plus, ClipboardList, LayoutGrid, List, ArrowRight, FileText, Pencil, Trash2, Send, CheckCircle2, FilePen, FileSignature, XCircle, Truck, Upload } from 'lucide-react';
 import { api } from '@/api/client';
 import { useCustomers, useItems, useMut, useOrg, useSalesOrders, pickable } from '@/api/hooks';
 import { RememberedNote, RepeatLastButton, focusFirstItem, latestFor, remembered } from '@/components/BillHelpers';
@@ -20,6 +20,10 @@ import { useDocLines } from '@/lib/docLines';
 import { matchParty } from '@/lib/match';
 import { uid } from '@/lib/format';
 import type { ExtractResult } from '../../../shared/extract';
+import { CsvImport } from '@/components/CsvImport';
+
+/* One row per line of an order; rows sharing an order number become one order. */
+const SO_TEMPLATE = 'Order no.,Order date,Valid until,Customer,Item,HSN/SAC,Quantity,Rate,GST %,Notes\r\nSO-2026-014,08/04/2026,22/04/2026,Ravi Kumar,Ceiling fan 1200mm,8414,5,1899,18,\r\nSO-2026-014,08/04/2026,22/04/2026,Ravi Kumar,Installation,995,5,250,18,\r\n';
 
 type SalesOrderStatus = SalesOrder['status'];
 
@@ -43,6 +47,7 @@ const COPY = {
 };
 
 export default function SalesOrders({ kind = 'order' }: { kind?: 'quote' | 'order' }) {
+  const [importOpen, setImportOpen] = useState(false);
   const me = useShopUser();
   const canWrite = me.can('sales.write');
   const L = COPY[kind];
@@ -214,7 +219,7 @@ export default function SalesOrders({ kind = 'order' }: { kind?: 'quote' | 'orde
         title={L.title}
         crumbs={<>Sales <span>/</span> {L.title}</>}
         subtitle={L.subtitle}
-        actions={<><ExportMenu disabled={!rows.length} table={() => ({
+        actions={<>{canWrite && <button className="btn btn-secondary" onClick={() => setImportOpen(true)}><Upload size={15} /> Import</button>}<ExportMenu disabled={!rows.length} table={() => ({
           title: L.title, subtitle: `${rows.length} ${L.title.toLowerCase()}`, filename: L.title.toLowerCase().replace(/\s+/g, '-'),
           columns: [{ label: 'Date' }, { label: 'Number' }, { label: 'Customer' }, { label: kind === 'quote' ? 'Valid till' : 'Deliver by' }, { label: 'Status' }, { label: 'Items' }, { label: 'Total', money: true }],
           rows: rows.map((r) => ({ cells: [fmtDate(r.so.date), r.so.number, r.c?.companyName || r.c?.name || '', fmtDate(r.so.expiryDate), r.so.status, String(r.so.lines.length), r.total] })),
@@ -353,6 +358,7 @@ export default function SalesOrders({ kind = 'order' }: { kind?: 'quote' | 'orde
         text={`${del?.number} will be permanently removed.`}
         onConfirm={() => removeSO.mutate(del!.id)}
       />
+      <CsvImport kind="sales_orders" open={importOpen} onClose={() => setImportOpen(false)} endpoint="/shop/sales-orders/import" title="Import sales orders" template={SO_TEMPLATE} invalidate={['salesOrders', 'items']} />
     </div>
   );
 }
