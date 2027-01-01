@@ -6,6 +6,7 @@ import type { Me } from '@/api/types';
 import type { Permission } from '../../shared/permissions';
 import { IS_APP, cacheClear, setAppToken } from '@/lib/platform';
 import { track } from '@/lib/analytics';
+import { forgetImages } from '@/lib/authedImage';
 
 interface AuthValue {
   me: Me | null;
@@ -104,6 +105,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await api.post('/auth/logout').catch(() => {});
     navigator.serviceWorker?.controller?.postMessage('clear-data');
+    // The item photographs held as blobs go too, for the same reason the cached data does.
+    forgetImages();
     if (IS_APP) { setAppToken(null); await cacheClear(); }
     dropDataCache(qc);
     rememberMe(null);

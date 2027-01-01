@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { cleanExtra, templateByKey } from '../../../../shared/templates';
 import { z } from 'zod';
@@ -36,7 +37,7 @@ const itemBody = z.object({
   category: z.string().trim().max(60).default(''),
   brand: z.string().trim().max(60).default(''),
   // small data-URL thumbnail (client downscales to ~400px)
-  image: z.string().max(250_000).refine((v) => !v || v.startsWith('data:image/'), 'Image must be a picture').default(''),
+  image: z.string().max(250_000).refine((v) => !v || v.startsWith('data:image/') || isImageLink(v), 'Image must be a picture').default(''),
   mrp: z.number().min(0).nullable().default(null),
   /** Values of the shop's trade fields (purity, IMEI warranty, schedule, …), checked against its field list. */
   extra: z.record(z.union([z.string().max(120), z.number()])).optional(),
@@ -49,6 +50,21 @@ async function shopExtra(db: Db, shopId: string, extra: Record<string, unknown> 
   if (Object.keys(errors).length) throw badRequest(Object.values(errors)[0]!, Object.fromEntries(Object.entries(errors).map(([k, v]) => [`extra.${k}`, v])));
   return value;
 }
+
+/*
+ * Item photographs are kept in the items table as data URLs, which is fine until a shop photographs its
+ * catalogue: base64 is a third larger than the bytes, and the items list is fetched by the counter, the
+ * billing screen, the item screen and every picker. On the live shop three photographs out of sixteen items
+ * were 86% of that list. So the list carries a link and the picture is fetched once, per picture, and then
+ * cached by the browser -- and by the service worker, which already keeps GET /api/shop/* for offline use.
+ *
+ * The link carries a short hash of the picture, so replacing a photograph changes the address and no stale
+ * copy is shown.
+ */
+const imageVersion = (dataUrl: string) => crypto.createHash('sha1').update(dataUrl).digest('hex').slice(0, 12);
+const imageLink = (id: string, dataUrl: string) => (dataUrl ? `/api/shop/items/${id}/image?v=${imageVersion(dataUrl)}` : '');
+/** True for a link this server handed out, which a form posting an unchanged item sends straight back. */
+export const isImageLink = (v: string) => /^\/api\/shop\/items\/[0-9a-f-]{36}\/image\?v=[0-9a-f]{12}$/i.test(v);
 
 export async function listItems(db: Db, shopId: string, showCost: boolean, ids?: string[]) {
   const rows = await many(
@@ -92,7 +108,7 @@ export async function listItems(db: Db, shopId: string, showCost: boolean, ids?:
     description: r.description,
     category: r.category,
     brand: r.brand,
-    image: r.image,
+    image: imageLink(r.id as string, r.image as string),
     mrp: r.mrp === null ? null : Number(r.mrp),
     stock: Number(r.stock),
     stockByBranch: Object.fromEntries(Object.entries(r.stock_by_branch as Record<string, unknown>).map(([k, v]) => [k, Number(v)])),
@@ -109,6 +125,35 @@ async function assertSlab(db: Db, id: string) {
 
 catalogRouter.get('/items', T(async (db, _req, c) => listItems(db, c.shopId, allowed(c, 'items.cost'))));
 
+/**
+ * One item's photograph, as a picture rather than as text inside a list.
+ *
+ * Registered before the other /items/:id routes so the word "image" is not read as part of an id. It stays
+ * inside the shop like every other route here, and is marked private so a shared machine's browser does not
+ * hand one shop's catalogue to the next person. The hash in the address is the picture's own, so the copy
+ * can be kept for a year: a new photograph is a new address.
+ */
+catalogRouter.get(
+  '/items/:id/image',
+  T(async (db, req, c, res) => {
+    const row = await one(db, 'SELECT image FROM items WHERE shop_id = $1 AND id = $2', [c.shopId, req.params.id!]);
+    const data = (row?.image as string) ?? '';
+    const m = /^data:([\w/+.-]+);base64,(.+)$/s.exec(data);
+    if (!m) throw new HttpError(404, 'That item has no photo');
+    const body = Buffer.from(m[2]!, 'base64');
+    const etag = '"' + crypto.createHash('sha1').update(data).digest('hex').slice(0, 20) + '"';
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    res.setHeader('Content-Type', m[1]!);
+    res.setHeader('Content-Length', String(body.length));
+    // An unchanged picture costs one small round trip rather than the bytes again.
+    if (req.headers['if-none-match'] === etag) { res.status(304).end(); return undefined; }
+    res.end(body);
+    return undefined;
+  }),
+);
+
+
 catalogRouter.post(
   '/items',
   perm('items.write'),
@@ -124,7 +169,7 @@ catalogRouter.post(
       db,
       `INSERT INTO items (id, shop_id, type, name, sku, barcode, unit, hsn, cost, sp1, sp2, sp3, tax_slab_id, reorder_level, track_batches, description, category, brand, image, mrp, track_serials, extra)
        VALUES (coalesce($22::uuid, gen_random_uuid()), $1,$2,$3,upper($4),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
-      [c.shopId, b.type, b.name, b.sku, b.barcode, b.unit, b.hsn, b.cost, b.sp1, b.sp2, b.sp3, b.taxSlabId, b.reorderLevel, b.type === 'Goods' && b.trackBatches, b.description, b.category, b.brand, b.image, b.mrp, b.type === 'Goods' && b.trackSerials, JSON.stringify(extra), b.id ?? null],
+      [c.shopId, b.type, b.name, b.sku, b.barcode, b.unit, b.hsn, b.cost, b.sp1, b.sp2, b.sp3, b.taxSlabId, b.reorderLevel, b.type === 'Goods' && b.trackBatches, b.description, b.category, b.brand, isImageLink(b.image) ? '' : b.image, b.mrp, b.type === 'Goods' && b.trackSerials, JSON.stringify(extra), b.id ?? null],
     );
     if (b.type === 'Goods' && b.openingStock > 0) {
       const branchId = await primaryBranchId(db, c.shopId, b.branchId);
@@ -149,7 +194,7 @@ catalogRouter.patch(
       [
         c.shopId, cur.id, merged.type, merged.name, merged.sku, merged.barcode, merged.unit, merged.hsn, merged.cost, merged.sp1, merged.sp2, merged.sp3,
         b.taxSlabId ?? cur.tax_slab_id, b.reorderLevel ?? cur.reorder_level, b.trackBatches ?? cur.track_batches, merged.description,
-        merged.category, merged.brand, merged.image, b.mrp !== undefined ? b.mrp : cur.mrp, merged.type === 'Goods' && (b.trackSerials ?? cur.track_serials),
+        merged.category, merged.brand, isImageLink(merged.image) ? cur.image : merged.image, b.mrp !== undefined ? b.mrp : cur.mrp, merged.type === 'Goods' && (b.trackSerials ?? cur.track_serials),
       ],
     );
     if (b.extra !== undefined) await db.query('UPDATE items SET extra = $3 WHERE shop_id = $1 AND id = $2', [c.shopId, cur.id, JSON.stringify(await shopExtra(db, c.shopId, b.extra))]);

@@ -1,13 +1,22 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Lightbulb, X } from 'lucide-react';
 import { initials } from '@/lib/format';
+import { imageSrc } from '@/lib/authedImage';
 
 /* Small shared building blocks for the v2 look: item thumbnails, module hints, image downscaling. */
 
 export function Thumb({ name, image, size, large }: { name: string; image?: string; size?: number; large?: boolean }) {
+  /*
+   * Item photographs are served from an address behind the login rather than carried inside the items list.
+   * On the website the browser fetches that address itself; in the phone and Windows apps it cannot, so
+   * imageSrc fetches it through the API and calls back with a blob. Until it does, the initials show.
+   */
+  const [resolved, setResolved] = useState<string | undefined>();
+  useEffect(() => { setResolved(undefined); }, [image]);
+  const src = resolved ?? imageSrc(image, setResolved);
   return (
     <span className={`thumb ${large ? 'lg' : ''}`} style={{ ...(size ? { width: size, height: size } : {}), background: 'var(--ink-100)', border: '1px solid var(--border)' }}>
-      {image ? <img src={image} alt="" /> : initials(name || '?')}
+      {src ? <img src={src} alt="" loading="lazy" /> : initials(name || '?')}
     </span>
   );
 }

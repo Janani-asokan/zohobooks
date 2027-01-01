@@ -3075,3 +3075,45 @@ quote swallows the following comma, so every column after the item name shifted 
 only because an unordered query happened to return that item first this time. The tests now quote their
 fields the way a spreadsheet does, and one of them checks that case deliberately, since inches in a product
 name are an everyday thing in this trade. The importer itself was right; the test was wrong.
+
+## Item photographs leave the items list
+
+Having paged the invoice list, the same measurement was taken of every other list the app fetches. One
+stood out by an order of magnitude: **items, at 4.8 KB a row** against about 300 bytes for everything else.
+The reason was not the number of items. Three photographs, on sixteen items, were **86% of that list** --
+item pictures are kept in the items table as base64 data URLs and were being sent inside the JSON.
+
+That list is fetched by the counter, the billing screen, the item screen, every item picker and the import
+screens, and it is cached on the till for offline use. A shop that photographs its catalogue -- which is
+what a retailer does -- would have been carrying tens of megabytes on every one of those. Base64 is also a
+third larger than the bytes it encodes, and none of it could be cached separately, because changing one
+item's price re-sent every photograph with it.
+
+The list now carries a link, `/api/shop/items/<id>/image?v=<hash>`, and the picture is served once from its
+own endpoint: correct content type, `ETag`, and a year's cache, which is safe because the address contains
+a hash of the picture, so replacing a photograph changes the address. Thumbnails are `loading="lazy"`, so a
+long catalogue fetches only the pictures actually on screen. The service worker already keeps
+`GET /api/shop/*` for offline use, so a picture seen once stays available with no change needed there.
+
+Three things this had to get right, each of which is a test:
+
+- **Posting an item back must not destroy its photograph.** The item form reads an item from the list,
+  changes a field and sends the whole thing back -- which now means sending the link where the picture used
+  to be. The server reads a link of its own issuing as "leave the photograph alone". Without that, every
+  edit to an item would quietly replace its picture with a string.
+- **The phone and Windows apps could not show these at all.** They are served from their own origin and
+  sign in with a bearer token, which an `<img>` tag cannot send, so a link that works on the website would
+  have shown nothing on the devices that most need a catalogue. `Thumb` now resolves such an address
+  through the API and hands the tag a blob, fetching each picture once and sharing it between every
+  thumbnail on screen. The blobs are released at sign-out, like the cached data. A signed address that any
+  holder could open was considered and rejected: it would turn a picture behind a login into a public link.
+- **A photograph must stay inside its shop.** An earlier version of that test looked for another shop's
+  item, found none in the fixtures, and passed while the shop filter was removed -- proving nothing. It now
+  plants a photograph in a second shop and checks it is refused. With the filter removed the photograph is
+  served, so the check is load-bearing rather than belt-and-braces.
+
+Verified: 14 tests in `server/test/itemImage.test.ts`; the full suite at 1366 across 153 files. Saving the
+link over the photograph, dropping the cache headers, making the address ignore which picture it is, and
+removing the shop filter were each tried and watched to fail. In the browser the items list went from
+76 KB to 9.5 KB, and a photographed item rendered its actual pixels from a 200 carrying `image/png` and 73
+bytes, marked lazy. Not verified on real Android or Windows builds, which have not been rebuilt.
