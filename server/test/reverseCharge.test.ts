@@ -11,9 +11,15 @@ let customerId: string;
 let itemId: string;
 const today = () => new Date().toISOString().slice(0, 10);
 
+/*
+ * Several of these bill the same item, which runs its stock down; what is being checked here is the tax, not
+ * the stock, so each one is allowed through without it. Without this the later invoices 409 and the failure
+ * looks like a tax bug -- which is how it first showed up, on a machine whose stock happened to last longer.
+ */
 const bill = (over: Record<string, unknown> = {}) => owner.post('/api/shop/invoices').send({
   customerId, date: today(), dueDate: today(), withGst: true,
-  lines: [{ itemId, qty: 1, rate: 1000, tier: 'SP1' }], ...over,
+  lines: [{ itemId, qty: 1, rate: 1000, tier: 'SP1' }],
+  stockOverride: { reason: 'Test fixture: these check tax, not stock on hand.' }, ...over,
 });
 
 /** The rate the chosen item is taxed at, read from the seed rather than assumed. */
@@ -53,6 +59,7 @@ describe('a reverse-charge invoice', () => {
 
   it('leaves only the amount actually owed outstanding', async () => {
     const r = await bill({ reverseCharge: true, issue: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
     const row = (await owner.get(`/api/shop/invoices/${r.body.id}`)).body;
     expect(Number(row.total)).toBe(1000);
     expect(Number(row.balance ?? row.total) - Number(row.amountPaid ?? 0)).toBe(1000);
@@ -60,6 +67,7 @@ describe('a reverse-charge invoice', () => {
 
   it('credits it without tripping over the invoice total', async () => {
     const inv = await bill({ reverseCharge: true, issue: true });
+    expect(inv.status, JSON.stringify(inv.body)).toBe(200);
     const note = await owner.post('/api/shop/credit-notes').send({
       invoiceId: inv.body.id, date: today(), reason: 'Sales return', restock: false,
       lines: [{ lineId: inv.body.lines[0].id, qty: 1 }],
@@ -72,6 +80,7 @@ describe('a reverse-charge invoice', () => {
 describe('what the government is told', () => {
   it('states what the document is worth, tax included, even though it was not collected', async () => {
     const inv = await bill({ reverseCharge: true, issue: true });
+    expect(inv.status, JSON.stringify(inv.body)).toBe(200);
     expect(Number(inv.body.total)).toBe(1000);
     // download=1 returns the filing JSON itself, which is what the portal reads.
     const r = await owner.get(`/api/shop/gst/gstr1?period=${today().slice(0, 7)}&download=1`);
