@@ -2701,3 +2701,50 @@ supply, and a freshly imported "TN" customer now bills CGST + SGST.
 
 The mapping in the migration is generated from the same tables the code uses rather than retyped, so the two
 cannot disagree about what "MH" means.
+
+## Audit: the inputs GST correctness rests on
+
+Asked to go through the GST inputs the way the state normaliser was gone through. Each was read, then probed
+against the running app rather than taken on trust. Two real faults, one question for an accountant, and a
+number of controls that turned out to be sound.
+
+**Fixed: a return that contains an older invoice filed with no place of supply.** This one follows directly
+from the decision not to rewrite issued invoices. The place of supply goes to the portal as a numeric code
+looked up from the state's name, and that lookup is an exact match -- so an invoice that stored "TN" produced
+`"pos":""` in the GSTR-1 JSON, which the portal rejects. Demonstrated with a test that writes exactly such a
+record and then builds the return. The reading end now forgives it; the invoice is still never rewritten.
+
+**Fixed: the same fault in the e-invoice and e-way bill payloads.** Six places read a state raw. The e-way
+bill ones are worse than the return: they wrap the lookup in `Number()`, so an unrecognised state became NaN,
+which is `null` by the time it reaches the government. All six read through the normaliser now. Not covered
+by a test, since exercising it means calling the portal; what is tested is the normalisation they all share.
+
+**For an accountant to settle: reverse charge does not change what is collected.** The flag is recorded,
+reported in GSTR-1 as `rchrg: Y`, sent to the e-invoice API as `RegRev: Y`, and printed on the invoice -- but
+the tax is still added to the total, so a ₹1,000 reverse-charge sale still asks the customer for ₹1,050. On
+most reverse-charge supplies the recipient pays the tax directly and the supplier does not collect it. This
+changes what a real customer is billed, so it is written down rather than changed.
+
+**For a decision: the place of supply ignores where the goods actually go.** It is taken from the customer's
+billing state; a delivery address in another state is recorded on the invoice and then not used. Billing a
+Tamil Nadu customer while delivering to Karnataka, from a Tamil Nadu shop, charges CGST + SGST. Which is
+right depends on who is receiving: goods going to the buyer's own premises elsewhere put the place of supply
+in that state (IGST), while goods delivered to a third party on the buyer's instruction are deemed received
+by the buyer and keep it where they are (CGST + SGST). The software cannot tell those apart from what it is
+given, so the honest fix is to ask on the invoice when the two states differ. Not done: it changes the tax on
+real bills.
+
+**Checked and sound.** The GSTIN check digit is computed properly (the GSTN's mod-36 rule) and a typo warns
+rather than blocks, consistently at every layer, with the paid register lookup deliberately skipped for a
+number that cannot exist -- a reasonable choice, since a shop may need to record a customer while it confirms
+a number printed on a bill. A GSTIN whose state code contradicts the state is refused outright, on customers
+and on the shop's own details. Composition shops are held to a bill of supply and cannot charge GST; a shop
+without a GSTIN is refused before it can; an invoice whose lines are all zero-rated becomes a bill of supply
+rather than a tax invoice. Tax is grouped per rate and rounded once per rate, not per line; the CGST and SGST
+halves are split so they always re-sum to the tax total; round-off is recorded in its own field. TCS is
+capped at 5%. Inclusive-of-tax pricing divides out at four decimal places before the tax maths. Lines with no
+HSN appear as "NA" rows in the HSN summary rather than vanishing.
+
+One incidental find worth passing on: the demo data's own GSTIN, 33AABCA1234F1Z5, fails its check digit --
+the last character should be G. Harmless in a demo, and it is why a hard block on check digits would be
+disruptive, but it would not survive a real filing.

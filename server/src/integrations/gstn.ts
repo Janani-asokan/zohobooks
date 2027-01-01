@@ -4,7 +4,15 @@
  * credentials; until those are configured, users download the JSON and upload it on the portal.
  */
 import { r2 } from '../../../shared/calc';
-import { stateCode } from '../../../shared/gst';
+import { canonicalState, stateCode } from '../../../shared/gst';
+
+/*
+ * Every state here is read through canonicalState, never raw. An invoice issued before states were put into
+ * one form still says "TN", and both portals want the numeric code looked up from the name: read raw, the
+ * e-invoice goes up with an empty place of supply and the e-way bill with Number('') -- NaN, which becomes
+ * null in the payload. The invoice itself is never rewritten; this is the reading end forgiving it.
+ */
+const stCode = (v: string) => stateCode(canonicalState(v ?? ''));
 
 const UNIT_CODES: Record<string, string> = { pcs: 'PCS', nos: 'NOS', box: 'BOX', kg: 'KGS', g: 'GMS', ltr: 'LTR', mtr: 'MTR', dozen: 'DOZ', ream: 'OTH' };
 const unitCode = (u: string) => UNIT_CODES[u?.toLowerCase()] ?? 'OTH';
@@ -42,8 +50,8 @@ export function buildEInvoice(org: any, inv: any) {
     Version: '1.1',
     TranDtls: { TaxSch: 'GST', SupTyp: 'B2B', RegRev: inv.reverse_charge ? 'Y' : 'N', IgstOnIntra: 'N' },
     DocDtls: { Typ: 'INV', No: inv.number, Dt: dmy(inv.date) },
-    SellerDtls: { Gstin: org.gstin, LglNm: org.legal_name || org.company_name, TrdNm: org.company_name, Addr1: (org.address || 'NA').slice(0, 100), Loc: placeOf(org.address), Pin: pinOf(org.address), Stcd: stateCode(org.state), Ph: (org.phone || '').replace(/\D/g, '').slice(-10) || undefined, Em: org.email || undefined },
-    BuyerDtls: { Gstin: c.gstin, LglNm: c.companyName || c.name, Pos: stateCode(inv.place_of_supply), Addr1: (c.address || 'NA').slice(0, 100), Loc: placeOf(c.address), Pin: pinOf(c.address), Stcd: c.gstin.slice(0, 2) },
+    SellerDtls: { Gstin: org.gstin, LglNm: org.legal_name || org.company_name, TrdNm: org.company_name, Addr1: (org.address || 'NA').slice(0, 100), Loc: placeOf(org.address), Pin: pinOf(org.address), Stcd: stCode(org.state), Ph: (org.phone || '').replace(/\D/g, '').slice(-10) || undefined, Em: org.email || undefined },
+    BuyerDtls: { Gstin: c.gstin, LglNm: c.companyName || c.name, Pos: stCode(inv.place_of_supply), Addr1: (c.address || 'NA').slice(0, 100), Loc: placeOf(c.address), Pin: pinOf(c.address), Stcd: c.gstin.slice(0, 2) },
     ItemList: items,
     ValDtls: { AssVal: Number(inv.sub_total), CgstVal: Number(inv.cgst), SgstVal: Number(inv.sgst), IgstVal: Number(inv.igst), RndOffAmt: Number(inv.round_off), TotInvVal: Number(inv.total) },
   };
@@ -78,15 +86,15 @@ export function buildEwayBill(org: any, inv: any, t: Transport) {
         fromAddr1: (org.address || '').slice(0, 120),
         fromPlace: placeOf(org.address),
         fromPincode: pinOf(org.address),
-        fromStateCode: Number(stateCode(org.state)),
-        actFromStateCode: Number(stateCode(org.state)),
+        fromStateCode: Number(stCode(org.state)),
+        actFromStateCode: Number(stCode(org.state)),
         toGstin: c.gstin || 'URP',
         toTrdName: c.companyName || c.name,
         toAddr1: (c.address || '').slice(0, 120),
         toPlace: placeOf(c.address),
         toPincode: pinOf(c.address),
-        toStateCode: Number(stateCode(inv.place_of_supply)),
-        actToStateCode: Number(stateCode(inv.place_of_supply)),
+        toStateCode: Number(stCode(inv.place_of_supply)),
+        actToStateCode: Number(stCode(inv.place_of_supply)),
         totalValue: Number(inv.sub_total),
         cgstValue: Number(inv.cgst),
         sgstValue: Number(inv.sgst),

@@ -1,7 +1,7 @@
 import type { Db } from '../db';
 import { many } from '../db';
 import { r2 } from '../../../shared/calc';
-import { B2CL_THRESHOLD, isInterState, stateCode } from '../../../shared/gst';
+import { B2CL_THRESHOLD, canonicalState, isInterState, stateCode } from '../../../shared/gst';
 import { getOrg } from './common';
 
 const dmy = (iso: string) => iso.split('-').reverse().join('-');
@@ -96,7 +96,13 @@ export async function buildGstr1(db: Db, shopId: string, period: string) {
   const { from, to, fp } = periodRange(period);
   const { invoices, credits } = await periodDocs(db, shopId, from, to);
   const issued = invoices.filter((i) => i.status === 'Issued');
-  const pos = (i: any) => stateCode(i.place_of_supply);
+  /*
+   * Read through canonicalState, never raw. Invoices issued before states were put into one form still say
+   * "TN" or "TAMILNADU", and those records are deliberately never rewritten -- but the portal wants the
+   * numeric code, which is looked up by name, so reading them raw files the invoice with no place of supply
+   * at all and the return is rejected. Reading is where that is forgiven; the invoice itself stays as issued.
+   */
+  const pos = (i: any) => stateCode(canonicalState(i.place_of_supply));
 
   const b2bMap = new Map<string, any[]>();
   const b2cl: any[] = [];
@@ -141,18 +147,18 @@ export async function buildGstr1(db: Db, shopId: string, period: string) {
     const rows = all.filter((r) => r.rt > 0);
     if (!rows.length) continue;
     if (!gstin && inter && Number(cn.inv_total) > B2CL_THRESHOLD) {
-      cdnur.push({ ntty: 'C', nt_num: cn.number, nt_dt: dmy(cn.date), val: Number(cn.total), typ: 'B2CL', pos: stateCode(cn.place_of_supply),
+      cdnur.push({ ntty: 'C', nt_num: cn.number, nt_dt: dmy(cn.date), val: Number(cn.total), typ: 'B2CL', pos: stateCode(canonicalState(cn.place_of_supply)),
         itms: rows.map((r, i) => ({ num: i + 1, itm_det: { txval: r.txval, rt: r.rt, iamt: r.iamt, csamt: 0 } })) });
       continue;
     }
     if (gstin) {
       const list = cdnrMap.get(gstin) ?? [];
-      list.push({ ntty: 'C', nt_num: cn.number, nt_dt: dmy(cn.date), val: Number(cn.total), pos: stateCode(cn.place_of_supply), rchrg: cn.reverse_charge ? 'Y' : 'N', inv_typ: 'R', itms: rows.map((r, i) => ({ num: i + 1, itm_det: { txval: r.txval, rt: r.rt, iamt: r.iamt, camt: r.camt, samt: r.samt, csamt: 0 } })) });
+      list.push({ ntty: 'C', nt_num: cn.number, nt_dt: dmy(cn.date), val: Number(cn.total), pos: stateCode(canonicalState(cn.place_of_supply)), rchrg: cn.reverse_charge ? 'Y' : 'N', inv_typ: 'R', itms: rows.map((r, i) => ({ num: i + 1, itm_det: { txval: r.txval, rt: r.rt, iamt: r.iamt, camt: r.camt, samt: r.samt, csamt: 0 } })) });
       cdnrMap.set(gstin, list);
     } else {
       for (const r of rows) {
-        const k = `${stateCode(cn.place_of_supply)}|${r.rt}`;
-        const e = b2cs.get(k) ?? { sply_ty: inter ? 'INTER' : 'INTRA', pos: stateCode(cn.place_of_supply), typ: 'OE', rt: r.rt, txval: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 };
+        const k = `${stateCode(canonicalState(cn.place_of_supply))}|${r.rt}`;
+        const e = b2cs.get(k) ?? { sply_ty: inter ? 'INTER' : 'INTRA', pos: stateCode(canonicalState(cn.place_of_supply)), typ: 'OE', rt: r.rt, txval: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 };
         e.txval -= r.txval; e.iamt -= r.iamt; e.camt -= r.camt; e.samt -= r.samt;
         b2cs.set(k, e);
       }
@@ -212,7 +218,7 @@ export async function buildGstr3b(db: Db, shopId: string, period: string) {
       if (r.rt === 0) { nilExempt.txval += r.txval; continue; }
       out.txval += r.txval; out.iamt += r.iamt; out.camt += r.camt; out.samt += r.samt;
       if (inter && !gstin) {
-        const e = interB2c.get(posState) ?? { pos: `${stateCode(posState)}-${posState}`, txval: 0, iamt: 0 };
+        const e = interB2c.get(posState) ?? { pos: `${stateCode(canonicalState(posState))}-${posState}`, txval: 0, iamt: 0 };
         e.txval += r.txval; e.iamt += r.iamt;
         interB2c.set(posState, e);
       }
