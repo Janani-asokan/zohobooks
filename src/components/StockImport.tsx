@@ -203,7 +203,7 @@ export function StockImport({ open, onClose, branches }: { open: boolean; onClos
             {(done.warnings ?? []).map((w) => <div key={w} className="small" style={{ color: 'var(--amber-700)' }}>{w}</div>)}
             {problems.length > 0 && (
               <>
-                <div className="small" style={{ color: 'var(--amber-700)' }}>{problems.length} row{problems.length === 1 ? '' : 's'} were left out.</div>
+                <div className="small" style={{ color: 'var(--amber-700)' }}>{problems.length === 1 ? '1 row was' : `${problems.length} rows were`} left out.</div>
                 <a href={problemHref} download="rows-to-fix.csv" className="row small" style={{ gap: 6 }}><Download size={14} /> Download them with the reason</a>
               </>
             )}
