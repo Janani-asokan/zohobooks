@@ -3475,3 +3475,38 @@ rides along in the page again.
 It remains a credential: MSG91 signs nothing, so that URL is the only thing distinguishing a real delivery report
 from a fabricated one, and anyone holding it can make this log claim a message was delivered when it was not. The
 card says exactly that, next to the buttons, where it is read at the moment it matters.
+
+## The invoice number that did not come through
+
+A tester imported a sales register, then a payments file, and got **0 created, 967 rows could not be imported** —
+every row reading `No invoice numbered "INV-000013"`. The invoices had imported cleanly. Only their numbers had
+not.
+
+**Cause.** `#` is how half the world writes "number" in a column heading, and the matcher threw it away with the
+rest of the punctuation: `Invoice #` normalised to `invoice`, which matches none of the invoice-number synonyms.
+So the column was never mapped, every bill was given an invented `IMPORT/…` number, and a payments file naming
+the real numbers could not match one of them. **Our own invoice export heads that column `Invoice #`**, so
+exporting from Corpus360 and importing again lost every number — the round trip was broken against itself.
+`Inv #`, `Bill #` and `Document Number` failed the same way.
+
+**But the synonym gap was only the trigger.** The real fault was that losing the numbers was *silent*: the import
+reported success, and the warning it printed — "They keep their own numbers" — was untrue in exactly the case
+where it mattered. The number is the thread tying a bill to its payments, its customer's records and the GST
+return, so replacing it is the most consequential thing this importer can do, and it was doing it without
+saying so. Three changes:
+
+- **`#` is read as the word it stands for**, which fixes the whole class at once rather than one synonym at a
+  time. `Document Number` was added to the list as well.
+- **The mapping step warns before anything is written**, naming what will break next: "a payments or credit-note
+  file that names the real numbers will not find any of them." It does not block the import — plenty of shops
+  genuinely keep no numbering — but it costs one click to fix there, against a re-import afterwards.
+- **The two honest warnings afterwards.** An import that had to invent every number says so first, instead of
+  claiming the numbers were kept. And a payments import that matched nothing now looks for bills carrying
+  `IMPORT/…` numbers and, finding them, explains in one line what happened and what to do — rather than leaving
+  someone to compare two spreadsheets by eye, 967 identical errors apart.
+
+Each guard was broken deliberately and watched to fail before it was trusted, including the original bug.
+
+**For the shop already in this state:** those bills are on the books with `IMPORT/…` numbers. Delete them, import
+the invoice file again with the number column picked, then import the payments. The payments import now says
+this itself when it sees the situation.

@@ -150,6 +150,14 @@ export default function DataTransfer() {
   // An item list needs a price: the selling price, or MRP when that is all the file has.
   const isRequired = (f: (typeof IMPORT_FIELDS)['items'][number]) => !!f.required || (sheet?.kind === 'items' && f.key === 'sp1' && !sheet.mapping.mrp);
   const missing = sheet ? IMPORT_FIELDS[sheet.kind].filter((f) => isRequired(f) && !sheet.mapping[f.key]) : [];
+  /*
+   * Kinds whose own document number ties them to everything imported afterwards. Losing it is not fatal to the
+   * import itself, so it cannot be required, but it quietly breaks the next file — which is why it is called out.
+   */
+  const numberUnmapped = sheet && ['invoices', 'bills', 'sales_orders', 'purchase_orders'].includes(sheet.kind)
+    && !sheet.mapping.number
+    ? IMPORT_FIELDS[sheet.kind].find((f) => f.key === 'number')?.label ?? null
+    : null;
   const runSheet = async () => {
     if (!sheet) return;
     setBusy('sheet');
@@ -263,11 +271,27 @@ export default function DataTransfer() {
               {sheetRes ? (
                 <><Results r={sheetRes} title={KIND_LABEL[sheet.kind]} /><button className="btn btn-secondary" style={{ alignSelf: 'flex-start' }} onClick={() => { setSheet(null); setSheetRes(null); }}>Import another file</button></>
               ) : (
-                <div className="row" style={{ gap: 8 }}>
-                  <button className="btn btn-secondary" onClick={() => setSheet(null)}>Choose another file</button>
-                  <button className="btn btn-primary" disabled={!!busy || missing.length > 0} onClick={runSheet}>{busy === 'sheet' && <Loader2 size={15} className="spin" />} Import {sheet.rows.length} {KIND_LABEL[sheet.kind].toLowerCase()}</button>
-                  {missing.length > 0 && <span className="small text-red">Choose the column for {missing.map((m) => m.label).join(', ')}</span>}
-                </div>
+                <>
+                  {/*
+                    * The number is not required — plenty of shops keep no numbering — but losing it is the most
+                    * expensive thing this screen can do quietly. A file imported without it gets IMPORT/… numbers,
+                    * and the payments file that names the real numbers then matches nothing: 967 rows, one useless
+                    * error each, and no way to tell from there what went wrong. Said here, before anything is
+                    * written, while it still costs one click to fix.
+                    */}
+                  {numberUnmapped && (
+                    <p className="small" style={{ margin: '0 0 8px', color: 'var(--amber-700)' }}>
+                      <strong>No column is picked for {numberUnmapped.replace(/\.$/, '')}.</strong> These {KIND_LABEL[sheet.kind].toLowerCase()} will be
+                      given numbers like IMPORT/20260401/0001 instead of their own — and a payments or credit-note file
+                      that names the real numbers will not find any of them. If your file has that column, pick it above.
+                    </p>
+                  )}
+                  <div className="row" style={{ gap: 8 }}>
+                    <button className="btn btn-secondary" onClick={() => setSheet(null)}>Choose another file</button>
+                    <button className="btn btn-primary" disabled={!!busy || missing.length > 0} onClick={runSheet}>{busy === 'sheet' && <Loader2 size={15} className="spin" />} Import {sheet.rows.length} {KIND_LABEL[sheet.kind].toLowerCase()}</button>
+                    {missing.length > 0 && <span className="small text-red">Choose the column for {missing.map((m) => m.label).join(', ')}</span>}
+                  </div>
+                </>
               )}
             </div>
           )}

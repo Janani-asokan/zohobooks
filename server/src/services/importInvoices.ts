@@ -128,6 +128,9 @@ export async function importInvoices(db: Db, req: Request | null, shopId: string
   const slabs = await many(db, 'SELECT id, rate FROM tax_slabs WHERE active ORDER BY rate');
   const taken = new Set((await many(db, 'SELECT lower(number) AS n FROM invoices WHERE shop_id = $1 AND number IS NOT NULL', [shopId])).map((r) => r.n as string));
 
+  // Bills the file gave no number for, so we had to invent one. The warning at the end turns on this.
+  let autoNumbered = 0;
+
   for (const g of group(rows)) {
     const head = g.rows[0]!;
     const at = head.line;
@@ -198,6 +201,7 @@ export async function importInvoices(db: Db, req: Request | null, shopId: string
       // Their own number where the file has one; otherwise a clearly-marked imported number, never one from
       // the live series, so the shop's next real bill is unaffected.
       const number = g.number || `IMPORT/${date.replace(/-/g, '')}/${String(out.created + 1).padStart(4, '0')}`;
+      if (!g.number) autoNumbered++;
       if (taken.has(number.toLowerCase())) { out.skipped++; continue; }
 
       const row = await one(db, `INSERT INTO invoices (shop_id, fy, number, customer_id, customer, date, due_date, branch_id, lines, with_gst, doc_type,
@@ -218,7 +222,24 @@ export async function importInvoices(db: Db, req: Request | null, shopId: string
 
   if (out.created) {
     out.warnings.unshift('Imported bills do not move stock: your opening stock is already what is on the shelf today.');
-    out.warnings.push('They keep their own numbers and are not counted in your invoice series, so your next bill carries on as before.');
+    /*
+     * Saying "they keep their own numbers" when they did not is how a tester lost an afternoon: a file whose
+     * number column was not recognised imported cleanly, every bill was quietly given an IMPORT/… number, and
+     * the payments file that named the real numbers then matched nothing at all -- 967 rows, one useless error
+     * each. The number is the thread tying a bill to its payments, its customer's records and the GST return,
+     * so replacing it is the single most consequential thing this importer can do silently. It now says so
+     * first, in the words of the next thing that will go wrong.
+     */
+    if (autoNumbered === out.created) {
+      out.warnings.unshift('None of these bills had a number we could read, so each was given one like IMPORT/20260401/0001. '
+        + 'If your file does have a number column, go back and pick it in the mapping step — otherwise a payments '
+        + 'or credit-note file that names the real numbers will not find a single one of these bills.');
+    } else if (autoNumbered) {
+      out.warnings.unshift(`${autoNumbered} of these bills had no number in the file and were given one like IMPORT/20260401/0001. `
+        + 'Payments that name the original numbers will not find those bills.');
+    } else {
+      out.warnings.push('They keep their own numbers and are not counted in your invoice series, so your next bill carries on as before.');
+    }
   }
   if (out.customersAdded) out.warnings.push(`${out.customersAdded} customer${out.customersAdded === 1 ? ' was' : 's were'} added from this file. Add their phone numbers to send bills on WhatsApp.`);
   if (out.itemsAdded) out.warnings.push(`${out.itemsAdded} item${out.itemsAdded === 1 ? ' was' : 's were'} added from this file, with no stock. Check their prices and GST.`);

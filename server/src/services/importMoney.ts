@@ -110,6 +110,32 @@ export async function importPaymentsReceived(db: Db, req: Request | null, shopId
     );
     if (done) out.created++;
   }
+
+  /*
+   * A wall of "No invoice numbered X" says what failed and nothing about why. The usual cause is not a bad
+   * payments file at all: the invoices were imported earlier from a file whose number column was not
+   * recognised, so every one was given an IMPORT/… number and nothing here can match. That is diagnosable from
+   * where we stand -- unmatched rows, and invoices carrying invented numbers -- so it is said once, plainly,
+   * instead of leaving someone to compare two spreadsheets by eye, 967 rows apart.
+   */
+  const unmatched = out.errors.filter((e) => e.error.startsWith('No invoice numbered')).length;
+  if (unmatched) {
+    const invented = await one<{ n: number }>(
+      db,
+      "SELECT count(*)::int AS n FROM invoices WHERE shop_id = $1 AND number LIKE 'IMPORT/%'",
+      [shopId],
+    );
+    if ((invented?.n ?? 0) > 0) {
+      out.warnings.unshift(
+        `These could not be matched because ${invented!.n} of your bills were imported without their own numbers — `
+        + 'they are numbered IMPORT/… instead. Delete those bills, import the invoice file again with the invoice '
+        + 'number column picked in the mapping step, then import this file.',
+      );
+    } else if (unmatched === rows.length && rows.length > 1) {
+      out.warnings.unshift('Not one of these invoice numbers is in Corpus360. Import the invoices first, or check that '
+        + 'the column picked as the invoice number is the right one.');
+    }
+  }
   return out;
 }
 

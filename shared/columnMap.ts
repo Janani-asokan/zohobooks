@@ -51,7 +51,7 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
    * reading that cannot silently merge two different customers' sales into one document.
    */
   invoices: [
-    { key: 'number', label: 'Invoice no.', synonyms: ['invoice no', 'invoice number', 'bill no', 'bill number', 'voucher no', 'voucher number', 'invoice id', 'doc no', 'document no', 'inv no', 'reference no'] },
+    { key: 'number', label: 'Invoice no.', synonyms: ['invoice no', 'invoice number', 'bill no', 'bill number', 'voucher no', 'voucher number', 'invoice id', 'doc no', 'document no', 'document number', 'inv no', 'reference no'] },
     { key: 'date', label: 'Invoice date', required: true, synonyms: ['date', 'invoice date', 'bill date', 'voucher date', 'transaction date', 'inv date', 'sale date'] },
     { key: 'customer', label: 'Customer', required: true, synonyms: ['customer', 'customer name', 'party', 'party name', 'buyer', 'buyer name', 'ledger name', 'account name', 'bill to', 'client'] },
     { key: 'customer_gstin', label: 'Customer GSTIN', synonyms: ['gstin', 'customer gstin', 'party gstin', 'gst no', 'gst number', 'buyer gstin', 'gstin/uin'] },
@@ -176,7 +176,13 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
   ],
 };
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9%/]+/g, ' ').trim();
+/*
+ * "#" is how half the world writes "number" in a column heading, and it was being thrown away with the rest of
+ * the punctuation -- so "Invoice #" normalised to "invoice" and matched none of the invoice-number synonyms.
+ * Our own invoice export heads that column "Invoice #", so exporting and importing again lost every number, and
+ * a payments file that named those invoices then matched nothing at all. It is read as the word it stands for.
+ */
+const norm = (s: string) => s.toLowerCase().replace(/#/g, ' no ').replace(/[^a-z0-9%/]+/g, ' ').trim();
 
 /** Best guess of which file column holds each field, from header names alone. */
 export function guessMapping(kind: ImportKind, headers: string[]): Record<string, string | null> {

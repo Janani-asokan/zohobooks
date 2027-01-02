@@ -167,3 +167,62 @@ describe('importing past sales invoices', () => {
     expect(r.status).toBe(403);
   });
 });
+
+/*
+ * The number is the thread tying a bill to its payments, its customer's records and the GST return. A tester
+ * imported a sales register whose number column was not recognised: every bill came in cleanly with an invented
+ * IMPORT/… number, the import reported success, and the payments file that named the real numbers then matched
+ * nothing -- 967 rows, one useless error each, and nothing on screen pointing at the cause.
+ *
+ * Three things are pinned here: the headers that column really carries, that losing it is said out loud instead
+ * of reported as success, and that the payments import names the cause rather than repeating the symptom.
+ */
+describe('the invoice number, which everything else hangs off', () => {
+  it('recognises the headings real files use, including our own export', async () => {
+    const { guessMapping } = await import('../../shared/columnMap');
+    // "Invoice #" is what this product's own invoice export writes, so exporting and importing again must
+    // round-trip. It did not: "#" was thrown away with the punctuation and the column matched nothing.
+    for (const h of ['Invoice #', 'Inv #', 'Bill #', 'Invoice Number', 'Invoice No.', 'Voucher No.', 'Document Number']) {
+      const m = guessMapping('invoices', [h, 'Date', 'Customer', 'Item', 'Rate']);
+      expect(m.number, `a file headed "${h}" would have its invoice numbers thrown away`).toBe(h);
+    }
+  });
+
+  it('keeps the numbers the file gives, and says nothing alarming', async () => {
+    const r = await post([
+      { number: 'INV-000013', date: '01/04/2026', customer: 'Number Test Co', item: 'Widget', qty: '1', rate: '100', tax_rate: '18' },
+    ]);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.created).toBe(1);
+    const [row] = await query("SELECT number FROM invoices WHERE shop_id = $1 AND number = 'INV-000013'", [shopId]);
+    expect(row, 'the shop’s own invoice number was not kept').toBeTruthy();
+    expect(JSON.stringify(r.body.warnings ?? [])).not.toMatch(/IMPORT\//);
+  });
+
+  it('says plainly when it had to invent the numbers, instead of reporting a clean success', async () => {
+    const r = await post([
+      { date: '02/04/2026', customer: 'No Number Co', item: 'Widget', qty: '1', rate: '100', tax_rate: '18' },
+      { date: '03/04/2026', customer: 'No Number Co', item: 'Widget', qty: '2', rate: '100', tax_rate: '18' },
+    ]);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.created).toBe(2);
+    const warned = JSON.stringify(r.body.warnings ?? []);
+    expect(warned, 'bills were silently renumbered and the import still looked clean').toMatch(/IMPORT\//);
+    expect(warned, 'the warning does not say what will break next').toMatch(/payments/i);
+    // And the old reassurance must not be shown when it is untrue.
+    expect(warned).not.toMatch(/They keep their own numbers/);
+  });
+
+  it('tells a payments import why nothing matched, rather than repeating the symptom', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    // The state the tester was left in: bills on the books carrying invented numbers.
+    const csv = 'Invoice number,Date received,Amount received\r\n'
+      + 'INV-999901,05/04/2026,118\r\nINV-999902,05/04/2026,118\r\n';
+    const pay = await owner.post('/api/shop/payments/import').send({ csv });
+    expect(pay.status, JSON.stringify(pay.body)).toBe(200);
+    expect(pay.body.created).toBe(0);
+    const warned = JSON.stringify(pay.body.warnings ?? []);
+    expect(warned, 'the payments import did not explain that the bills carry invented numbers').toMatch(/IMPORT\//);
+    expect(warned, 'it does not say what to do about it').toMatch(/mapping step/i);
+  });
+});
