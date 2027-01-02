@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, CheckCircle2, FileSpreadsheet, FileUp, Loader2, Sparkles, AlertTriangle, BookOpen, Users, Truck, Package, FileText } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, download } from '@/api/client';
 import { useShopUser } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -297,6 +297,75 @@ export default function DataTransfer() {
           )}
         </div>
       </section>
+
+      <UndoUnnumberedImport />
     </div>
+  );
+}
+
+/*
+ * Taking a bad import back out again.
+ *
+ * An issued invoice cannot be deleted, and that is right: it is part of the GST record. But a bill imported from
+ * a file whose number column was never recognised is not a record of anything -- it carries an invented IMPORT/…
+ * number and no payment can ever be matched to it. A shop that imported 967 of those had no way forward at all,
+ * and the advice to "import the file again" was useless while the first attempt sat on the books.
+ *
+ * The card only exists while such bills do, so it is invisible on a shop that has never hit this.
+ */
+function UndoUnnumberedImport() {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const me = useShopUser();
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { data, refetch } = useQuery({
+    queryKey: ['unnumberedImport'],
+    queryFn: () => api.get<{ total: number; heldBack: number }>('/shop/invoices/unnumbered-import'),
+  });
+  if (!data?.total || !me.can('sales.write')) return null;
+
+  const removable = data.total - data.heldBack;
+  const run = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post<{ removed: number; heldBack: number }>('/shop/invoices/unnumbered-import/remove', { confirm: typed });
+      toast('success', `${r.removed} bill${r.removed === 1 ? '' : 's'} removed`,
+        r.heldBack ? `${r.heldBack} were kept because money or a credit note is recorded against them.` : 'Import the file again with the invoice number column picked.');
+      setTyped('');
+      await refetch();
+      qc.invalidateQueries({ queryKey: ['invoices'] });
+    } catch (e) { toast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+
+  return (
+    <section className="card dt-card mt-16">
+      <div className="dt-head"><span className="dt-icon" style={{ background: 'var(--amber-100)', color: 'var(--amber-700)' }}><AlertTriangle size={18} /></span>
+        <div><h3>{data.total} bill{data.total === 1 ? '' : 's'} imported without {data.total === 1 ? 'its' : 'their'} number</h3>
+          <p className="small muted">
+            {data.total === 1 ? 'It was' : 'They were'} given {data.total === 1 ? 'a number' : 'numbers'} like IMPORT/20260401/0001 because no invoice
+            number column was picked, so a payments file naming the real numbers cannot match {data.total === 1 ? 'it' : 'them'}. Remove{data.total === 1 ? ' it' : ' them'} here,
+            then import the file again with that column picked.
+          </p>
+        </div>
+      </div>
+      <div className="stack" style={{ gap: 10 }}>
+        {data.heldBack > 0 && (
+          <p className="small" style={{ margin: 0, color: 'var(--amber-700)' }}>
+            {data.heldBack} of them will be kept: money or a credit note is already recorded against {data.heldBack === 1 ? 'it' : 'them'}, and that is a record worth
+            more than the number. {removable === 0 ? 'That leaves nothing to remove here.' : `The other ${removable} can go.`}
+          </p>
+        )}
+        {removable > 0 && (
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <label className="small" htmlFor="undo-import-confirm">Type <strong>delete</strong> to confirm</label>
+            <input id="undo-import-confirm" className="input" style={{ width: 130 }} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="delete" autoComplete="off" />
+            <button className="btn btn-danger" disabled={busy || typed.trim().toLowerCase() !== 'delete'} onClick={run}>
+              {busy && <Loader2 size={15} className="spin" />} Remove {removable} bill{removable === 1 ? '' : 's'}
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
   );
 }

@@ -128,8 +128,8 @@ export async function importPaymentsReceived(db: Db, req: Request | null, shopId
     if ((invented?.n ?? 0) > 0) {
       out.warnings.unshift(
         `These could not be matched because ${invented!.n} of your bills were imported without their own numbers — `
-        + 'they are numbered IMPORT/… instead. Delete those bills, import the invoice file again with the invoice '
-        + 'number column picked in the mapping step, then import this file.',
+        + 'they are numbered IMPORT/… instead. Go to Accounting → Tally & Import to remove those bills, import the '
+        + 'invoice file again with the invoice number column picked, then import this file.',
       );
     } else if (unmatched === rows.length && rows.length > 1) {
       out.warnings.unshift('Not one of these invoice numbers is in Corpus360. Import the invoices first, or check that '

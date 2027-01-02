@@ -569,6 +569,62 @@ salesRouter.get(
 );
 
 /** The financial years this shop has invoices in. Reports needs the list of years, not the invoices. */
+/*
+ * Undoing an import that came in without its invoice numbers.
+ *
+ * An issued invoice cannot be deleted -- it is part of the GST record, and that is right. But a bill imported
+ * from a file whose number column was never recognised is not a record of anything: it carries an invented
+ * IMPORT/… number, no payment can ever be matched to it, and the only way forward is to take the batch out and
+ * import it again properly. Without this, a shop that imported 967 of them was simply stuck.
+ *
+ * So the scope is drawn as narrowly as it can be: only bills this importer created (source = 'import') AND
+ * carrying a number this importer invented (IMPORT/…). A bill the shop typed, one from the till, and one
+ * imported with its own real number are all outside it and cannot be touched, whatever is typed in the box.
+ *
+ * Anything with a payment, a credit note, a licence or loyalty against it is left alone and counted, because
+ * those are records in their own right and a bill is not worth unpicking them for. The caller is told how many.
+ */
+const REMOVABLE_IMPORT = `i.shop_id = $1 AND i.source = 'import' AND i.number LIKE 'IMPORT/%'`;
+const IMPORT_HELD_BACK = `(
+  EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = i.id)
+  OR EXISTS (SELECT 1 FROM credit_notes cn WHERE cn.invoice_id = i.id)
+  OR EXISTS (SELECT 1 FROM invoice_licenses il WHERE il.invoice_id = i.id)
+  OR EXISTS (SELECT 1 FROM loyalty_ledger ll WHERE ll.invoice_id = i.id)
+)`;
+
+/** How many unnumbered imported bills are on the books, so the screen can offer to take them out. */
+salesRouter.get(
+  '/invoices/unnumbered-import',
+  T(async (db, _req, c) => {
+    const r = await one<{ total: number; held: number }>(
+      db,
+      `SELECT count(*)::int AS total, count(*) FILTER (WHERE ${IMPORT_HELD_BACK})::int AS held
+         FROM invoices i WHERE ${REMOVABLE_IMPORT}`,
+      [c.shopId],
+    );
+    return { total: r?.total ?? 0, heldBack: r?.held ?? 0 };
+  }),
+);
+
+salesRouter.post(
+  '/invoices/unnumbered-import/remove',
+  perm('sales.write'),
+  T(async (db, req, c) => {
+    const { confirm } = parse(z.object({ confirm: z.string().max(40) }), req.body);
+    // Typed confirmation, because this removes many rows at once and a stray click must not be enough.
+    if (confirm.trim().toLowerCase() !== 'delete') throw badRequest('Type delete to confirm, in the box.');
+
+    const held = await one<{ n: number }>(db, `SELECT count(*)::int AS n FROM invoices i WHERE ${REMOVABLE_IMPORT} AND ${IMPORT_HELD_BACK}`, [c.shopId]);
+    const gone = await many<{ id: string }>(
+      db,
+      `DELETE FROM invoices i WHERE ${REMOVABLE_IMPORT} AND NOT ${IMPORT_HELD_BACK} RETURNING i.id`,
+      [c.shopId],
+    );
+    await audit(db, req, c.shopId, 'delete_unnumbered_import', 'invoice', '', { removed: gone.length, heldBack: held?.n ?? 0 });
+    return { removed: gone.length, heldBack: held?.n ?? 0 };
+  }),
+);
+
 salesRouter.get('/invoices/years', T(async (db, _req, c) => invoiceYears(db, c.shopId)));
 
 /**

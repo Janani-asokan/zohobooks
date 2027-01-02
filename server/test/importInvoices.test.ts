@@ -223,6 +223,73 @@ describe('the invoice number, which everything else hangs off', () => {
     expect(pay.body.created).toBe(0);
     const warned = JSON.stringify(pay.body.warnings ?? []);
     expect(warned, 'the payments import did not explain that the bills carry invented numbers').toMatch(/IMPORT\//);
-    expect(warned, 'it does not say what to do about it').toMatch(/mapping step/i);
+    // Naming the screen matters as much as naming the cause: an issued bill cannot be deleted from the invoice
+    // list, so "delete those bills" on its own would be advice the product cannot honour.
+    expect(warned, 'it does not say where to go to put this right').toMatch(/Tally & Import/);
+    expect(warned, 'it does not say what to do differently next time').toMatch(/invoice number column/i);
+  });
+});
+
+/*
+ * Taking a bad import back out again.
+ *
+ * An issued invoice cannot be deleted, and that is right -- it is part of the GST record. But a bill imported
+ * without its number is not a record of anything: no payment can ever match it. Before this existed a shop that
+ * imported 967 of them was stuck, and the advice the payments import now gives ("delete those bills") was advice
+ * the product could not honour.
+ */
+describe('taking an import back out when the numbers were lost', () => {
+  const count = async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const r = await owner.get('/api/shop/invoices/unnumbered-import');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return r.body as { total: number; heldBack: number };
+  };
+
+  it('removes only the bills it invented numbers for, and leaves real ones alone', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const before = await count();
+    await post([
+      { date: '10/04/2026', customer: 'Undo Co', item: 'Widget', qty: '1', rate: '100', tax_rate: '18' },
+      { date: '11/04/2026', customer: 'Undo Co', item: 'Widget', qty: '1', rate: '100', tax_rate: '18' },
+    ]);
+    expect((await count()).total, 'the unnumbered bills were not counted').toBe(before.total + 2);
+
+    // A bill with its own number must survive, whatever is typed in the box.
+    await post([{ number: 'INV-KEEPME-1', date: '12/04/2026', customer: 'Undo Co', item: 'Widget', qty: '1', rate: '100', tax_rate: '18' }]);
+
+    const r = await owner.post('/api/shop/invoices/unnumbered-import/remove').send({ confirm: 'delete' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.removed).toBe(before.total + 2);
+    expect((await count()).total).toBe(0);
+
+    const [kept] = await query("SELECT number FROM invoices WHERE shop_id = $1 AND number = 'INV-KEEPME-1'", [shopId]);
+    expect(kept, 'a correctly numbered imported bill was deleted too').toBeTruthy();
+  });
+
+  it('will not act on anything but the word delete', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    await post([{ date: '13/04/2026', customer: 'Undo Co', item: 'Widget', qty: '1', rate: '100', tax_rate: '18' }]);
+    for (const confirm of ['', 'yes', 'DELETE ALL', 'remove']) {
+      const r = await owner.post('/api/shop/invoices/unnumbered-import/remove').send({ confirm });
+      expect(r.status, `"${confirm}" was accepted as confirmation`).toBe(400);
+    }
+    expect((await count()).total, 'a refused confirmation still removed something').toBe(1);
+  });
+
+  it('holds back a bill that has a payment against it, and says how many', async () => {
+    const owner = await login('owner@shop.com', 'owner123');
+    const [inv] = await query("SELECT id FROM invoices WHERE shop_id = $1 AND number LIKE 'IMPORT/%' LIMIT 1", [shopId]);
+    expect(inv, 'the previous test should have left one unnumbered bill').toBeTruthy();
+    const paid = await owner.post(`/api/shop/invoices/${inv.id}/payments`).send({ date: '2026-04-14', amount: 10, mode: 'Cash' });
+    expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+
+    expect((await count()).heldBack).toBe(1);
+    const r = await owner.post('/api/shop/invoices/unnumbered-import/remove').send({ confirm: 'delete' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.removed, 'a bill with a payment against it was deleted').toBe(0);
+    expect(r.body.heldBack).toBe(1);
+    const [still] = await query('SELECT id FROM invoices WHERE id = $1', [inv.id]);
+    expect(still, 'the bill carrying a payment is gone').toBeTruthy();
   });
 });

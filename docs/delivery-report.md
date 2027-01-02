@@ -3510,3 +3510,24 @@ Each guard was broken deliberately and watched to fail before it was trusted, in
 **For the shop already in this state:** those bills are on the books with `IMPORT/…` numbers. Delete them, import
 the invoice file again with the number column picked, then import the payments. The payments import now says
 this itself when it sees the situation.
+
+### Taking a bad import back out
+
+Writing the recovery instructions for the tester turned up a worse problem: they could not be followed. An
+**issued invoice cannot be deleted** — `server/src/routes/shop/sales.ts` refuses anything but a draft, because an
+issued bill is part of the GST record. Imports are created as issued. So "delete those bills and import them
+again", which is the only way out of a renumbered import, was advice the product could not honour, and a shop
+with 967 of them was simply stuck. The invoice list has multi-select but no delete in its bulk bar, so even one
+at a time was not possible.
+
+**Accounting → Tally & Import** now carries a card — visible only while such bills exist — offering to remove
+them. Its scope is drawn as narrowly as it goes: only bills this importer created (`source = 'import'`) **and**
+carrying a number this importer invented (`IMPORT/…`). A bill the shop typed, one from the till, and one
+imported with its own real number are all outside that scope and cannot be touched, whatever is typed in the
+box. Removal needs the word *delete* typed, and anything with a payment, credit note, licence or loyalty entry
+against it is kept and counted — those are records in their own right, and a wrong invoice number is not worth
+unpicking them for. The card says how many were kept and why.
+
+Verified end to end in a browser: the card is absent on a clean shop, appears after a number-less import, stays
+disabled until *delete* is typed exactly, removes the bills, and disappears again. Scope, confirmation and the
+payment hold-back were each broken deliberately and watched to fail.
