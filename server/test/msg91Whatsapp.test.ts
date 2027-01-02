@@ -388,3 +388,48 @@ describe('sign-in codes through the OTP widget', () => {
     expect(r.status).toBe(401);
   });
 });
+
+/**
+ * When the widget's first channel is SMS, nothing goes out on WhatsApp until the retry names that channel.
+ * The retry's failure was swallowed and the screen still read "Sent on WhatsApp" — so someone who asked for
+ * WhatsApp could be sent an SMS, or nothing at all, and be told neither. That is the likeliest reason a code
+ * "never arrives on WhatsApp", and it is the thing a shopkeeper cannot diagnose for themselves.
+ */
+describe('a WhatsApp code that may not have gone by WhatsApp', () => {
+  const widgetRetryingToWhatsapp = () => query(
+    `UPDATE platform_config SET wa = jsonb_set(wa, '{otp}', '{"widgetId":"366c67724656383631313031","enabled":true,"mode":"widget","retryChannel":"whatsapp"}') WHERE id = 1`,
+  );
+  const plainWidget = () => query(
+    `UPDATE platform_config SET wa = jsonb_set(wa, '{otp}', '{"widgetId":"366c67724656383631313031","enabled":true,"mode":"widget","retryChannel":""}') WHERE id = 1`,
+  );
+
+  it('says so when the push to WhatsApp was refused, instead of claiming it was sent', async () => {
+    await widgetRetryingToWhatsapp();
+    await query('DELETE FROM login_otps');
+    const calls = stubMsg91((u) => (u.includes('retryOtp')
+      ? json({ type: 'error', message: 'channel not enabled on this widget' }, 400)
+      : json({ type: 'success', message: 'sent', reqId: 'RQ-1' })));
+
+    const sent = await post(agent(), '/api/auth/otp/send', { phone: '9840012345', channel: 'whatsapp' });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    expect(calls.some((c) => c.url.includes('retryOtp')), 'the retry to WhatsApp was never attempted').toBe(true);
+    // The code is out on the widget's first channel, so sign-in must still work — it is not an error.
+    expect(sent.body.sent).toBe(true);
+    expect(sent.body.unsure, 'a refused WhatsApp push was reported as a successful WhatsApp send').toBe(true);
+    expect(String(sent.body.message), 'the person was not told to check their SMS').toMatch(/SMS/i);
+    await plainWidget();
+    await query('DELETE FROM login_otps');
+  });
+
+  it('claims nothing it cannot stand behind when the push succeeds', async () => {
+    await widgetRetryingToWhatsapp();
+    await query('DELETE FROM login_otps');
+    stubMsg91(() => json({ type: 'success', message: 'sent', reqId: 'RQ-2' }));
+    const sent = await post(agent(), '/api/auth/otp/send', { phone: '9840012345', channel: 'whatsapp' });
+    expect(sent.status).toBe(200);
+    expect(sent.body.unsure, 'a WhatsApp send that worked was hedged anyway').toBeUndefined();
+    expect(String(sent.body.message)).not.toMatch(/check your SMS/i);
+    await plainWidget();
+    await query('DELETE FROM login_otps');
+  });
+});

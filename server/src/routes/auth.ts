@@ -219,6 +219,7 @@ authRouter.post(
        RETURNING sends, extract(epoch FROM now() - sent_at)::int AS ago, (xmax = 0) AS fresh`, [m]);
     if (!row.fresh && row.ago < OTP_GAP_S) throw new HttpError(429, `Wait ${OTP_GAP_S - row.ago} seconds before asking for another OTP.`, 'rate_limited');
     if (row.sends >= OTP_SENDS_PER_HOUR) throw new HttpError(429, 'Too many OTPs for this number. Try again in an hour, or sign in with your email.', 'rate_limited');
+    let unsureOfChannel = false;
     if (via === 'whatsapp' && (await otpMode()) === 'template') {
       // Our own code on the approved template: the same send that payment confirmations use.
       const code = makeOtp();
@@ -228,17 +229,37 @@ authRouter.post(
         [m, `${salt}:${otpHash(salt, m, code)}`]);
     } else if (via === 'whatsapp') {
       const { reqId } = await widgetSendOtp(`91${m}`);
-      // A widget whose first channel is SMS sends nothing on WhatsApp until the retry names that channel. Where
-      // WhatsApp is the first channel this is left empty and no retry is made. A refused retry is not fatal: the
-      // code is already out on the widget's first channel, and the same reqId verifies it either way.
+      /*
+       * A widget whose first channel is SMS sends nothing on WhatsApp until the retry names that channel. Where
+       * WhatsApp is the first channel this is left empty and no retry is made. A refused retry is not fatal: the
+       * code is already out on the widget's first channel, and the same reqId verifies it either way.
+       *
+       * But it was swallowed in silence, and the screen still said "Sent on WhatsApp". So someone who asked for
+       * WhatsApp could be sent an SMS, or nothing, and be told neither — which is the likeliest reason a code
+       * "never arrives on WhatsApp". The failure is now recorded and the person is told the truth: we are not
+       * sure which way it went, so check both and there is a button to force the other channel.
+       */
       const retry = (await waSettings()).otp?.retryChannel;
-      if (retry) await widgetRetryOtp(reqId, retry).catch(() => {});
+      if (retry) {
+        try {
+          await widgetRetryOtp(reqId, retry);
+        } catch (e) {
+          unsureOfChannel = true;
+          console.warn('[otp] the WhatsApp retry was refused, so the code may have gone by SMS:', (e as Error).message);
+        }
+      }
       await query("UPDATE login_otps SET sends = sends + 1, tries = 0, sent_at = now(), req_id = $2, code_hash = '', channel = 'whatsapp' WHERE mobile = $1", [m, reqId]);
     } else {
       await sendLoginOtp(m, set!);
       await query("UPDATE login_otps SET sends = sends + 1, tries = 0, sent_at = now(), req_id = '', code_hash = '', channel = 'sms' WHERE mobile = $1", [m]);
     }
-    res.json({ sent: true, message: OTP_SENT, wait: OTP_GAP_S, channel: via });
+    res.json({
+      sent: true,
+      message: unsureOfChannel ? `${OTP_SENT} We could not confirm it went by WhatsApp, so check your SMS too.` : OTP_SENT,
+      wait: OTP_GAP_S,
+      channel: via,
+      unsure: unsureOfChannel || undefined,
+    });
   }),
 );
 

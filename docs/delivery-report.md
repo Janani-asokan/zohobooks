@@ -3369,3 +3369,46 @@ question is asked, and where it has not been answered the answer counts as no �
 is lost by not asking again over someone's till.
 
 All eleven journeys pass, and the deep sweep of 51 shop screens and 7 console screens reports no problems.
+
+## The WhatsApp sign-in code that never arrives
+
+You asked me to test whether the OTP actually reaches a handset on WhatsApp. **I cannot**: I have no WhatsApp
+number to receive it on, and the super-admin password was changed, so I cannot read the API-call log either. I
+will not report a test I did not run. What I could do was read the path end to end and check the live
+configuration, and that turned up two real faults — one of which is a very good candidate for what you are
+seeing.
+
+**The channel is on and configured.** `/api/auth/otp` on the live site answers `sms: true, whatsapp: true`, and
+the server only says that once MSG91 has an auth key and either an approved template with a sender number or a
+widget id. So the feature is switched on; this is not a case of it never having been enabled.
+
+**Fault one — we said "Sent on WhatsApp" when we did not know that.** In widget mode, MSG91 decides which
+channel goes first. If the widget's first channel is SMS, nothing goes out on WhatsApp until a second call
+names that channel — and that second call's failure was caught and thrown away:
+`await widgetRetryOtp(reqId, retry).catch(() => {})`. The screen then said "Sent on WhatsApp" regardless. So a
+person could press WhatsApp, be sent an SMS or nothing, and be told neither. The failure is now recorded in the
+server log and the person is told plainly to check their SMS as well. It is still not treated as an error,
+because the code genuinely is out on some channel and the same request id verifies it either way — that part of
+the original reasoning was right.
+
+**Fault two — there was no way to change channel.** Once a code had been sent, the only buttons were "Resend
+code", which sent it the same way again, and "Use email instead". Someone whose WhatsApp code never arrives
+could only keep resending on the channel that is not working. There is now a **"Send it by SMS instead"** button
+(and the reverse), which is the first thing to try when a code does not turn up.
+
+**One thing to know that is not a bug.** MSG91 returning success means it *accepted* the message, not that it
+was delivered. A template not approved for the recipient's language, a number not on WhatsApp, or a message
+sitting undelivered all look identical to us. There is no MSG91 delivery-receipt webhook wired up, so nothing in
+the system can currently tell you a code was accepted but never arrived.
+
+**What will actually answer your question, and only you can do it:**
+
+1. Ask for a WhatsApp code on a number that is on a login, then open **Super admin → Logs → API calls**. That
+   shows the exact request and MSG91's reply. If MSG91 refused it, the reason is there in its own words.
+2. Check in the MSG91 console whether the sign-in template is **approved** for the language being sent, and
+   whether the sender number is live. An unapproved template is accepted by the API and then silently dropped.
+3. If the widget's first channel is SMS, set the retry channel to WhatsApp in **Super admin → WhatsApp**, or
+   switch the OTP mode to `template`, which sends our own code on the approved template and does not depend on
+   the widget's channel order at all.
+
+If you tell me what the API-call log says, I can take it from there.
