@@ -148,6 +148,59 @@ function Emails() {
   );
 }
 
+/**
+ * The address MSG91 posts its reports to. It is fetched only when asked for, never on page load, because the
+ * token in it is the only thing protecting the callback — MSG91 signs nothing. Masked until shown, so it cannot
+ * end up in a screenshot of this page: the first token was set up over SSH and leaked in a photograph of the
+ * terminal within the hour, which is the reason this control exists at all.
+ */
+function CallbackUrl() {
+  const [url, setUrl] = useState('');
+  const [shown, setShown] = useState(false);
+  const [copied, setCopied] = useState('');
+
+  const fetchUrl = async () => url || (await api.get<{ url: string }>('/platform/logs/messages/callback-url')).url;
+
+  const copy = async () => {
+    try {
+      const u = await fetchUrl();
+      setUrl(u);
+      await navigator.clipboard.writeText(u);
+      setCopied('Copied. Paste it into MSG91, then come back — do not put it in an email or a ticket.');
+    } catch {
+      // Clipboard access can be refused; showing it is then the only way to get at it.
+      setShown(true);
+      setCopied('Could not reach the clipboard — select the address below and copy it by hand.');
+    }
+    setTimeout(() => setCopied(''), 12_000);
+  };
+
+  return (
+    <div className="card" style={{ padding: 12, marginBottom: 12 }}>
+      <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <strong style={{ flex: '0 0 auto' }}>Where MSG91 sends its reports</strong>
+        <code style={{ flex: '1 1 320px', overflowWrap: 'anywhere', fontSize: 13 }}>
+          {shown && url ? url : '••••••••••••••••••••••••••••••••••••••••'}
+        </code>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copy()}>Copy</button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => { if (!shown) void fetchUrl().then(setUrl); setShown(!shown); }}
+        >
+          {shown ? 'Hide' : 'Show'}
+        </button>
+      </div>
+      <p className="small muted" style={{ margin: '8px 0 0' }}>
+        Paste this into the webhook or delivery-report setting in the MSG91 panel, for SMS and for WhatsApp.
+        MSG91 does not sign its reports, so this address is the only thing proving one came from them —
+        it is a password. Anyone who has it can make this log say a message was delivered when it was not.
+      </p>
+      {copied && <p className="small" style={{ margin: '6px 0 0', color: 'var(--green-700)' }}>{copied}</p>}
+    </div>
+  );
+}
+
 const TEXT_TONE: Record<MessageRow['status'], string> = {
   delivered: 'green', read: 'green', failed: 'red', accepted: 'amber', unknown: 'amber',
 };
@@ -178,6 +231,7 @@ function Texts() {
           </p>
         </div>
       )}
+      {d?.reportsConfigured && <CallbackUrl />}
       {s && (
         <div className="card" style={{ padding: 12, marginBottom: 12 }}>
           <div className="row" style={{ gap: 18, flexWrap: 'wrap', alignItems: 'baseline' }}>

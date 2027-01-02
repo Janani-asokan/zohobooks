@@ -3459,3 +3459,19 @@ The reader is built to survive a payload I have not seen and to keep what it doe
 report will show in the log, and if its shape defeats the reader it will show up as "reported, not understood"
 with the raw payload stored, which is the evidence for a one-line fix. That is the honest state of it: the
 plumbing is tested, the provider's end is not, and no test here was run against MSG91 itself.
+
+### Getting the callback address into MSG91 without leaking it
+
+The first token was set up the obvious way — generated over SSH, printed to the terminal to be read, pasted into
+the provider's console. It was leaked in a screenshot of that terminal within the hour, and had to be rotated.
+That is not carelessness so much as a badly shaped task: the only way to obtain the address was to display it.
+
+So the address now lives on **Super admin → Logs → Texts sent**, masked, with **Copy** and **Show**. Copy puts it
+on the clipboard without ever rendering it, so the screen stays safe to photograph. It is fetched only when one
+of those buttons is pressed, never as part of the page's ordinary data, so it cannot be picked out of a cached
+response, a saved HAR file or a screenshot of the browser's network tab — there is a test that fails if it ever
+rides along in the page again.
+
+It remains a credential: MSG91 signs nothing, so that URL is the only thing distinguishing a real delivery report
+from a fabricated one, and anyone holding it can make this log claim a message was delivered when it was not. The
+card says exactly that, next to the buttons, where it is read at the moment it matters.

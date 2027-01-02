@@ -239,3 +239,51 @@ describe('who can read the log', () => {
     expect(r.body).toHaveProperty('reportsConfigured');
   });
 });
+
+/**
+ * The callback address carries the token, which is the whole of its security. It is handed out only to a super
+ * admin, and only when asked for — never in the page's ordinary data, so it cannot be picked up from a cached
+ * response or a screenshot of the browser's network tab.
+ */
+describe('handing out the callback address', () => {
+  it('gives it to a super admin, and not to a shop owner', async () => {
+    const { config } = await import('../src/config');
+    const saved = config.msg91WebhookToken;
+    (config as { msg91WebhookToken: string }).msg91WebhookToken = 'a-token-for-the-url-test';
+
+    const owner = await login('owner@shop.com', 'owner123');
+    const denied = await owner.get('/api/platform/logs/messages/callback-url');
+    expect([401, 403], `a shop owner was handed the callback token (HTTP ${denied.status})`).toContain(denied.status);
+
+    const su = await login('admin@ledgerly.in', 'admin123');
+    const ok = await su.get('/api/platform/logs/messages/callback-url');
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body.url).toContain('/api/webhooks/msg91/a-token-for-the-url-test');
+
+    (config as { msg91WebhookToken: string }).msg91WebhookToken = saved;
+  });
+
+  it('does not put the token in the log page itself', async () => {
+    const { config } = await import('../src/config');
+    const saved = config.msg91WebhookToken;
+    (config as { msg91WebhookToken: string }).msg91WebhookToken = 'a-token-that-must-not-leak';
+
+    const su = await login('admin@ledgerly.in', 'admin123');
+    const page = await su.get('/api/platform/logs/messages');
+    expect(page.status).toBe(200);
+    expect(JSON.stringify(page.body), 'the token rode along in the ordinary page data').not.toContain('a-token-that-must-not-leak');
+    expect(page.body.reportsConfigured, 'the page should still say that reports are switched on').toBe(true);
+
+    (config as { msg91WebhookToken: string }).msg91WebhookToken = saved;
+  });
+
+  it('answers 404 rather than an empty address when reports are off', async () => {
+    const { config } = await import('../src/config');
+    const saved = config.msg91WebhookToken;
+    (config as { msg91WebhookToken: string }).msg91WebhookToken = '';
+    const su = await login('admin@ledgerly.in', 'admin123');
+    const r = await su.get('/api/platform/logs/messages/callback-url');
+    expect(r.status).toBe(404);
+    (config as { msg91WebhookToken: string }).msg91WebhookToken = saved;
+  });
+});

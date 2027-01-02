@@ -176,6 +176,22 @@ platformLogsRouter.get('/messages', h(async (req, res) => {
   });
 }));
 
+/**
+ * The address MSG91 posts delivery reports to. It carries the token, which is the whole of its security -- MSG91
+ * signs nothing -- so it is a credential and is treated like one: a separate request, made only when a super
+ * admin asks to see or copy it, rather than riding along in the page's data on every load. That keeps it out of
+ * a cached response, a saved HAR file and a screenshot of the browser's network tab.
+ *
+ * It exists because the alternative was reading it off the droplet over SSH and printing it to a terminal, and
+ * the first token set up that way was leaked in a screenshot within the hour. A copy button is not a convenience
+ * here; it is the safer path.
+ */
+platformLogsRouter.get('/messages/callback-url', h(async (_req, res) => {
+  if (!config.msg91WebhookToken) throw notFound('Delivery reports are not switched on');
+  const base = (config.appUrl || '').replace(/\/+$/, '');
+  res.json({ url: `${base}/api/webhooks/msg91/${config.msg91WebhookToken}` });
+}));
+
 platformLogsRouter.get('/emails/:id', h(async (req, res) => {
   if (!/^\d+$/.test(req.params.id!)) throw notFound('Email');
   const [r] = await query('SELECT e.*, s.name AS shop_name FROM email_log e LEFT JOIN shops s ON s.id = e.shop_id WHERE e.id = $1', [req.params.id]);
