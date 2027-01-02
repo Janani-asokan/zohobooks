@@ -522,3 +522,56 @@
 @media (prefers-reduced-motion: reduce) {
   .st-3d .st-feature-mock, .st-3d .st-feature.flip .st-feature-mock { transform: none; transition: none; }
 }
+
+/* The cookie banner. Fixed to the bottom, above everything, and never blocking the page behind it. */
+.ck-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9000; background: #0f172a; color: #e2e8f0;
+  border-top: 1px solid rgba(255,255,255,.14); box-shadow: 0 -10px 30px rgba(0,0,0,.28); }
+.ck-inner { max-width: 1180px; margin: 0 auto; padding: 14px 20px; display: flex; gap: 20px;
+  align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.ck-words { flex: 1 1 420px; min-width: 260px; }
+.ck-words strong { display: block; font-size: 15px; margin-bottom: 2px; }
+.ck-words p { margin: 0; font-size: 13.5px; line-height: 1.5; color: #cbd5e1; }
+.ck-words a { color: #93c5fd; text-decoration: underline; }
+.ck-cats { margin-top: 10px; display: grid; gap: 7px; }
+.ck-cat { display: flex; gap: 9px; align-items: flex-start; font-size: 13px; color: #cbd5e1; cursor: pointer; }
+.ck-cat input { margin-top: 3px; width: 16px; height: 16px; flex: none; }
+.ck-cat strong { display: inline; font-size: 13px; color: #e2e8f0; }
+.ck-acts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+/* At least 44px tall, so they can be hit on a phone. */
+.ck-acts .btn { min-height: 44px; padding: 0 18px; border-radius: 10px; font-size: 14px; font-weight: 600;
+  border: 1px solid rgba(255,255,255,.22); background: transparent; color: #e2e8f0; cursor: pointer; }
+.ck-acts .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.ck-acts .btn:hover { filter: brightness(1.1); }
+@media (max-width: 560px) { .ck-acts { width: 100%; } .ck-acts .btn { flex: 1 1 auto; } }
+/* "Cookie settings" sits in the footer legal row and must look like its neighbouring links. */
+.st-foot-legal-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit;
+  cursor: pointer; text-decoration: none; }
+.st-foot-legal-btn:hover { text-decoration: underline; }
+
+/* The 404 page. */
+.nf-wrap { min-height: 72vh; display: grid; place-items: center; padding: 48px 20px; }
+.nf-card { max-width: 560px; text-align: center; }
+.nf-code { font-size: 64px; font-weight: 800; letter-spacing: -2px; margin: 0 0 4px; color: #94a3b8; }
+.nf-card h1 { font-size: 28px; margin: 0 0 10px; }
+.nf-text { color: #64748b; font-size: 15.5px; line-height: 1.6; margin: 0 0 24px; }
+.nf-acts { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.nf-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 10px;
+  border: 1px solid #cbd5e1; color: #0f172a; text-decoration: none; font-weight: 600; font-size: 14.5px; }
+.nf-btn.nf-primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.nf-btn:hover { filter: brightness(.97); }
+
+/*
+ * Tap targets. On a 375px phone the "Explore …" links were 21px tall and the footer's legal links 19px, which
+ * is below the 24px WCAG 2.5.8 asks for and well below the 44px a thumb actually wants. These are standalone
+ * controls at the end of a card or in a row of their own, so they can take real padding without disturbing
+ * the text around them.
+ */
+.st-link { display: inline-flex; align-items: center; min-height: 44px; }
+.st-foot-legal a, .st-foot-legal-btn { display: inline-flex; align-items: center; min-height: 44px; }
+/*
+ * A link inside a sentence ("… or start free and set it up") cannot be 44px without breaking the line it sits
+ * in, and WCAG exempts inline targets for that reason. It can still be given the 24px of AA, which padding on
+ * the vertical axis buys without moving the words.
+ */
+.st-copy a, .bk-note a, .st-sub a, .st-head p a { padding-block: 4px; }
+@media (pointer: coarse) { .st-copy a, .bk-note a, .st-sub a, .st-head p a { padding-block: 6px; } }

@@ -1,3 +1,9 @@
+/**
+ * NOTE: `Privacy` and `Terms` below are no longer routed. The site had two privacy policies and two sets of
+ * terms live at once, saying different things, so /privacy and /terms now redirect to the canonical set under
+ * /policies. Their unique material was moved there first. They are kept here, unrouted, rather than deleted,
+ * because the wording was reviewed and approved and may be wanted again.
+ */
 import { useEffect, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -74,7 +80,8 @@ export function Privacy() {
         <li><strong>Nearby devices (Bluetooth)</strong> — to print on a receipt printer you paired. Nothing is sent to us.</li>
         <li><strong>Files and share</strong> — to save or share a bill PDF or an export you made, through Android’s own share screen.</li>
       </ul>
-      <p>The app does not read your contacts, messages or location, and sees only the pictures and files you choose to add. On the website, the optional field-staff feature records the location of staff on duty, only while they have started their day, so their shop can see visits.</p>
+      <p>The app does not read your contacts or messages, and sees only the pictures and files you choose to add. It does use your location, and only in two places: when a staff member checks in or out of attendance, the check-in records where it was taken (and how far that is from the shop), so the owner can see the register is honest; and the optional field-staff feature records where staff on duty are, only while they have started their day. If you refuse the location permission the check-in still goes through, with the reason recorded against it.</p>
+      <p><strong>Fingerprints.</strong> If your shop uses thumb attendance, a fingerprint template is stored for each staff member who enrols — a set of measurements, not a picture of the finger, and not something a finger can be reconstructed from. It is encrypted before it is written down, with a key held outside the database, and it is used for nothing but matching that person at check-in. Nobody is enrolled without being asked first and agreeing, that consent is recorded with the date, and a staff member can ask the shop to delete their fingerprint at any time, which removes the template.</p>
 
       <h2>Why we use it</h2>
       <p>Only to run the service for your shop: making and sending bills, keeping stock, GST reports, sign-in and security, sending the emails you expect (password reset, receipts, licence reminders) and answering support. We don’t use your shop’s records for advertising.</p>
@@ -83,7 +90,7 @@ export function Privacy() {
       <ul>
         <li><strong>Our hosting provider</strong>, where the servers and database run.</li>
         <li><strong>Email delivery</strong> (Brevo or Resend) to send the emails above.</li>
-        <li><strong>Razorpay</strong>, when you pay for a plan. Card and UPI details go straight to Razorpay; we never see them.</li>
+        <li><strong>Cashfree Payments</strong>, when you pay for a plan. Card and UPI details go straight to Cashfree; we never see them.</li>
         <li><strong>Google Analytics</strong>, on the website only (not in the phone app), to count visits and see which pages people use so we can improve them. It gets the kind of page you open (for example “invoices”), never the names, amounts or other details in your bills, and sets its own cookies in your browser. You can block it with your browser’s privacy settings or Google’s opt-out add-on.</li>
         <li><strong>Google sign-in</strong>, only if you choose “Continue with Google” on the website: Google tells us your name and email address (and that Google has checked the email). We don’t get your Google password or anything else from your Google account.</li>
         <li><strong>MSG91</strong>, to send SMS codes when you sign up or sign in with your mobile number, and bills by SMS when your shop sends them. It gets the mobile number and the message.</li>

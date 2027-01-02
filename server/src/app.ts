@@ -47,6 +47,7 @@ import { aiContext } from './services/aiUsage';
 import { outboundStore } from './services/outbound';
 import { whatsappWebhookRouter } from './routes/whatsappWebhook';
 import { cashfreeWebhookRouter } from './routes/cashfreeWebhook';
+import { isKnownPage, withPageMeta } from './services/pageMeta';
 
 /** Lets the email and API-call logs record which shop and person a request was for. */
 const shopOutboundCtx = (req: express.Request, _res: express.Response, next: express.NextFunction) => {
@@ -167,7 +168,7 @@ export function createApp() {
       if (!f) { res.status(404).type('text/plain').send('The Android app isn’t available for download yet.'); return; }
       if (req.headers['if-none-match'] === `"${f.sha256}"`) { res.status(304).end(); return; }
       res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-      res.setHeader('Content-Disposition', `attachment; filename="CorpusLite-${f.version || 'app'}.apk"`);
+      res.setHeader('Content-Disposition', `attachment; filename="Corpus360-Lite-${f.version || 'app'}.apk"`);
       res.setHeader('ETag', `"${f.sha256}"`); res.setHeader('Cache-Control', 'no-cache');
       res.send(f.file);
     } catch (e) { next(e); }
@@ -223,7 +224,20 @@ export function createApp() {
       setHeaders: (res, p) => {
         if (p.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache');
         // The print helper for Windows: always a download, always the latest build.
-        else if (p.includes(`${path.sep}downloads${path.sep}`)) { res.setHeader('Cache-Control', 'no-cache'); res.setHeader('Content-Disposition', `attachment; filename="${path.basename(p)}"`); }
+        else if (p.includes(`${path.sep}downloads${path.sep}`)) {
+          res.setHeader('Cache-Control', 'no-cache');
+          /*
+           * The build still calls itself CorpusLite, but the product is Corpus360 Lite, and a shopkeeper who
+           * downloads an installer should see the name they were sold. The file on disk keeps its build name;
+           * only what the browser saves is renamed.
+           */
+          const SAVE_AS: Record<string, string> = {
+            'CorpusLite-Setup.exe': 'Corpus360-Lite-Setup.exe',
+            'CorpusLite.apk': 'Corpus360-Lite.apk',
+          };
+          const base = path.basename(p);
+          res.setHeader('Content-Disposition', `attachment; filename="${SAVE_AS[base] ?? base}"`);
+        }
         // Vite names these by content hash, so a changed file always gets a new name: cache for a year.
         else if (p.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       },
@@ -240,9 +254,17 @@ export function createApp() {
      * (/pricing, /policies/privacy-policy, /app/sales/invoices) and still gets index.html so the router can route it.
      */
     const STATIC_FILE = /\.(ico|txt|xml|json|webmanifest|png|jpe?g|gif|webp|avif|svg|js|mjs|css|map|woff2?|ttf|otf|eot|pdf|csv|xlsx?|zip|apk|aab|exe|dmg|wasm)$/i;
+    /**
+     * The page is read once and its title, description and canonical are rewritten for the address asked for.
+     * An address we do not have gets the same page with a 404 status, so the router can draw the "page not
+     * found" screen while a crawler is told the truth.
+     */
+    const indexHtml = fs.readFileSync(index, 'utf8');
     app.get('*', (req, res) => {
       if (STATIC_FILE.test(req.path)) { res.status(404).type('text/plain').send('Not found'); return; }
-      res.sendFile(index);
+      const origin = config.appUrl || `${req.protocol}://${req.get('host') ?? ''}`;
+      const known = isKnownPage(req.path);
+      res.status(known ? 200 : 404).type('html').send(withPageMeta(indexHtml, origin, req.path));
     });
   }
   app.use(errorHandler);

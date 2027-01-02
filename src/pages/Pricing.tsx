@@ -13,7 +13,7 @@ type Compare = { perMonth: number; perYear: number; annualEffectiveMonthly: numb
 type Plan = { id: string; name: string; pricePerYear: number; pricePerMonth: number; trialDays: number | null; maxUsers: number; maxBranches: number; maxInvoicesPerMonth: number | null; compare: Compare };
 type Addon = { key: string; name: string; summary: string; capacity: boolean; levels: Array<{ key: string; name: string; monthly: number | null }> };
 const inr = (n: number) => n.toLocaleString('en-IN');
-const CORE = ['GST invoices, credit notes and bill of supply', 'Counter billing (POS) with barcode scanner', 'Items, stock and low-stock alerts', 'Customers, payments and dues', 'GSTR-1, GSTR-3B, P&L and balance sheet', 'WhatsApp sharing with UPI QR', 'Works offline; Android and Windows apps'];
+const CORE = ['GST invoices, credit notes and bill of supply', 'Counter billing (POS) with barcode scanner', 'Items, stock and low-stock alerts', 'Customers, payments and dues', 'GSTR-1, GSTR-3B and your sales, stock and dues reports', 'WhatsApp sharing with UPI QR', 'Works offline; Android and Windows apps'];
 
 /** Pricing: the plans and add-on prices the platform really charges (Super admin → Plans and Features). */
 export default function Pricing() {
@@ -38,7 +38,7 @@ export default function Pricing() {
           <div className="lx-wrap">
             <div className="lx-head"><span className="lx-chip"><Sparkles size={13} /> Simple, transparent pricing</span><h1>Plans that <span className="lx-blue">grow</span> with your business</h1>
               <p>Every plan includes the full core billing. Start with a free {trial?.trialDays ?? 14}-day trial of every feature — no card needed.</p>
-              <div className="lx-toggle" role="group" aria-label="Billing period"><button className={!yearly ? 'on' : ''} onClick={() => setYearly(false)}>Monthly</button><button className={yearly ? 'on' : ''} onClick={() => setYearly(true)}>Yearly</button></div>
+              <div className="lx-toggle" role="group" aria-label="Billing period"><button type="button" aria-pressed={!yearly} className={!yearly ? 'on' : ''} onClick={() => setYearly(false)}>Monthly</button><button type="button" aria-pressed={yearly} className={yearly ? 'on' : ''} onClick={() => setYearly(true)}>Yearly</button></div>
             </div>
             {q.isLoading && <div className="lx-plans">{[0, 1, 2].map((i) => <div key={i} className="lx-plan lx-skel" />)}</div>}
             <div className="lx-plans">

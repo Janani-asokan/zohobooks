@@ -6,11 +6,17 @@
  * Manager container (GTM_ID) loads the same way, under the same rules, and gets a "virtual_page_view" per screen.
  */
 import { IS_APP } from './platform';
+import { analyticsAllowed, onConsentChange } from './consent';
 
 export const GA_ID: string = import.meta.env.VITE_GA_ID ?? 'G-JRTYV5SF8Y';
 /** Google Tag Manager container, shared with corpus365.com. Set VITE_GTM_ID to '' to leave it out. */
 export const GTM_ID: string = import.meta.env.VITE_GTM_ID ?? 'GTM-WN3BG3R9';
-const ON = !IS_APP && (!!GA_ID || !!GTM_ID) && typeof window !== 'undefined' && !/^(localhost|127\.|\[::1\])/.test(window.location.hostname);
+const CONFIGURED = !IS_APP && (!!GA_ID || !!GTM_ID) && typeof window !== 'undefined' && !/^(localhost|127\.|\[::1\])/.test(window.location.hostname);
+/**
+ * Nothing loads until the visitor has said yes. The Cookie Policy promises exactly this, and it used to be
+ * untrue: both tags went out on the first paint, before anyone had been asked.
+ */
+const ON = () => CONFIGURED && analyticsAllowed();
 
 type Gtag = (...args: unknown[]) => void;
 const w = (typeof window !== 'undefined' ? window : {}) as unknown as { dataLayer?: unknown[]; gtag?: Gtag };
@@ -27,7 +33,7 @@ export function cleanPath(path: string): string {
 
 let started = false;
 function start() {
-  if (started || !ON) return;
+  if (started || !ON()) return;
   started = true;
   w.dataLayer = w.dataLayer || [];
   // gtag must push the arguments object itself, as Google's snippet does.
@@ -51,7 +57,7 @@ function start() {
 
 /** One page view per screen change (React Router), with the cleaned path. */
 export function trackPage(pathname: string) {
-  if (!ON) return;
+  if (!ON()) return;
   start();
   const path = cleanPath(pathname);
   const page_location = window.location.origin + path;
@@ -65,8 +71,18 @@ export function trackPage(pathname: string) {
 
 /** A named event (sign_up, login, generate_lead…). Never pass names, emails, phone numbers or amounts of a shop. */
 export function track(name: string, params: Record<string, string | number | boolean> = {}) {
-  if (!ON) return;
+  if (!ON()) return;
   start();
   if (GA_ID) w.gtag!('event', name, params);
   if (GTM_ID) w.dataLayer!.push({ event: name, ...params });
+}
+
+/**
+ * Saying yes has to work there and then. Without this the visitor would have to change page before anything
+ * they just agreed to actually started, and saying no mid-visit would not stop what was already running.
+ */
+if (CONFIGURED) {
+  onConsentChange(() => {
+    if (analyticsAllowed()) trackPage(window.location.pathname);
+  });
 }

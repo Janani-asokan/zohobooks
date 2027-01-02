@@ -6,13 +6,15 @@ import { hasSignedInBefore, homeFor, useAuth } from './context/AuthContext';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 import LandingPage from './pages/Landing';
-import { DeleteAccountHelp, Privacy, Terms } from './pages/Legal';
+import { DeleteAccountHelp } from './pages/Legal';
 import ResetPassword from './pages/ResetPassword';
 import SuperAdminLayout from './layouts/SuperAdminLayout';
 import AppLayout from './layouts/AppLayout';
 import SettingsLayout from './layouts/SettingsLayout';
 import { IS_APP } from './lib/platform';
 import { PublicHelp } from './components/PublicHelp';
+import CookieBanner from '@/components/CookieBanner';
+import NotFound from './pages/NotFound';
 const Kiosk = lazy(() => import('./pages/Kiosk'));
 const ScannerCheck = lazy(() => import('./pages/ScannerCheck'));
 const Pricing = lazy(() => import('./pages/Pricing'));
@@ -101,17 +103,12 @@ function RootPage() {
   return me ? <Navigate to={homeFor(me)} replace /> : IS_APP ? <Navigate to="/login" replace /> : <Landing />;
 }
 
-function RootRedirect() {
-  const { me, loading } = useAuth();
-  if (loading) return <FullPageSpinner />;
-  return <Navigate to={me ? homeFor(me) : '/login'} replace />;
-}
-
 export default function App() {
   const { pathname } = useLocation();
   useEffect(() => { trackPage(pathname); }, [pathname]);
   return (
     <Suspense fallback={<FullPageSpinner />}>
+      <CookieBanner />
       <Routes>
         <Route path="/" element={<RootPage />} />
         <Route path="/login" element={<Login />} />
@@ -123,8 +120,15 @@ export default function App() {
         <Route path="/pricing" element={<Pricing />} />
         <Route path="/policies" element={<PolicyIndex />} />
         <Route path="/policies/:slug" element={<PolicyPage />} />
-        <Route path="/privacy" element={<Privacy />} />
-        <Route path="/terms" element={<Terms />} />
+        {/*
+          There were two privacy policies and two sets of terms live at once, dated nine days apart and saying
+          different things — so nobody could say which a customer had agreed to. The set under /policies is the
+          one kept: it is the fuller, DPDP-shaped set the payment gateway requires, and the short pages' own
+          material (what the phone app asks for, location, fingerprints) was moved into it first. These two
+          addresses still work, because they are in old emails and bookmarks.
+        */}
+        <Route path="/privacy" element={<Navigate to="/policies/privacy-policy" replace />} />
+        <Route path="/terms" element={<Navigate to="/policies/terms-of-service" replace />} />
         <Route path="/delete-account" element={<DeleteAccountHelp />} />
         <Route path="/invoices/:id/print" element={<PrintInvoice />} />
 
@@ -211,7 +215,11 @@ export default function App() {
           </Route>
         </Route>
 
-        <Route path="*" element={<RootRedirect />} />
+        {/*
+          An address we do not have is a 404, not a quiet redirect to the sign-in page. The server sends this
+          page with a 404 status for the same paths, so a crawler is told the truth as well as a person.
+        */}
+        <Route path="*" element={<NotFound />} />
       </Routes>
       <PublicHelpWhenSignedOut />
     </Suspense>

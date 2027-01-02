@@ -169,7 +169,7 @@ export default function BiometricKit() {
                   <rect x="150" y="166" width="20" height="26" rx="4" fill="#28313d" />
                   <path d="M160 192 q0 20 34 24" fill="none" stroke="#28313d" strokeWidth="7" strokeLinecap="round" />
                 </svg>
-                <figcaption>A photograph of the device goes here.</figcaption>
+                <figcaption>An illustration of the MFS100 scanner. Ask us for photographs of the exact model we supply.</figcaption>
               </div>
             )}
           </div>

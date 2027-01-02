@@ -242,11 +242,30 @@ export const POLICIES: PolicyDoc[] = [
         "type": "ul",
         "items": [
           "**Account data:** name, business name, mobile number, email, GSTIN, PAN, business address, login credentials (stored hashed).",
-          "**Billing data:** plan, invoices issued to you, payment status. Card and UPI details are handled by our payment gateway PayU; we never store full card numbers.",
+          "**Billing data:** plan, invoices issued to you, payment status. Card and UPI details are handled by our payment gateway Cashfree Payments; we never store full card numbers.",
           "**Usage and device data:** IP address, device type, app version, log-in times, feature usage, error logs.",
           "**Support data:** messages, call notes and screenshots you share with our support team.",
+          "**Location:** where a staff check-in or check-out was taken, and how far that is from the shop, so the register can be relied on; and, where the field-sales add-on is used, where staff on duty are while their day is started. A refused location permission does not block the check-in — the reason is recorded instead.",
+          "**Fingerprint templates:** where a business uses thumb attendance, a mathematical template for each staff member who enrols — not an image of the finger, and not reversible to one. It is encrypted before storage under a key held outside the database, is used only to match that person at check-in, is never shared, and is deleted when the staff member or the business asks. Nobody is enrolled without being asked and agreeing first, and that consent is recorded with its date.",
           "**Channel partner data:** for partners, identity and bank details needed to pay commissions."
         ]
+      },
+      {
+        "type": "h2",
+        "text": "What the phone app uses, and only when you ask"
+      },
+      {
+        "type": "ul",
+        "items": [
+          "**Camera** \u2014 to scan a barcode or IMEI. The picture stays on the phone; only the number read from it is used.",
+          "**Nearby devices (Bluetooth)** \u2014 to print on a receipt printer you paired. Nothing is sent to us.",
+          "**Files and share** \u2014 to save or share a bill PDF or an export you made, through Android\u2019s own share screen.",
+          "**Location** \u2014 for the attendance check-in and the field-sales add-on described above. Refusing it does not block a check-in."
+        ]
+      },
+      {
+        "type": "p",
+        "text": "The app does not read your contacts or messages, and sees only the pictures and files you choose to add."
       },
       {
         "type": "h2",
@@ -452,6 +471,10 @@ export const POLICIES: PolicyDoc[] = [
             "Full refund, less payment gateway charges"
           ],
           [
+            "First-time monthly plan cancelled within 48 hours of the first payment",
+            "Full refund, less payment gateway charges"
+          ],
+          [
             "Duplicate or double charge for the same plan",
             "Full refund of the extra amount"
           ],
@@ -477,7 +500,7 @@ export const POLICIES: PolicyDoc[] = [
         "type": "ul",
         "items": [
           "Renewals, whether automatic or manual, once the new period has started.",
-          "Partly used annual periods after the first 7 days.",
+          "Partly used periods after the window above: the rest of an annual period after the first 7 days, or of a month after the first 48 hours. Access continues to the end of the period already paid for.",
           "Add-ons used after purchase, such as SMS / WhatsApp credits, extra users or e-invoice credits.",
           "Implementation, data migration, training or customisation charges once the work has started.",
           "Accounts suspended or terminated for breach of the Terms of Service or the Acceptable Use Policy."
@@ -591,11 +614,11 @@ export const POLICIES: PolicyDoc[] = [
       },
       {
         "type": "p",
-        "text": "Current plans, prices and the features included in each plan are listed at https://corpus360lite.com/pricing. Billing is annual. All prices are exclusive of GST."
+        "text": "Current plans, prices and the features included in each plan are listed at https://corpus360lite.com/pricing. You can pay monthly or yearly, and the price of each is shown there; a yearly plan costs less per month than the monthly one. All prices are exclusive of GST."
       },
       {
         "type": "p",
-        "text": "Add-ons such as extra users, branches, SMS / WhatsApp credits and e-invoice / e-way bill credits are priced separately at https://corpus360lite.com/pricing."
+        "text": "Add-ons are priced separately at https://corpus360lite.com/pricing and are charged on the same cycle as your plan. They cover extra capacity (more stores, warehouses or businesses) and optional modules such as purchases and expenses, full accounting, advanced inventory, quotes and orders, recurring invoices, offers and loyalty, Tally export and data import, field sales, HR and people, the AI assistant and microfinance."
       },
       {
         "type": "h2",
@@ -604,7 +627,7 @@ export const POLICIES: PolicyDoc[] = [
       {
         "type": "ul",
         "items": [
-          "Plans are paid in advance through PayU by UPI, card, net banking or wallet, or by bank transfer for annual plans on request.",
+          "Plans are paid in advance through Cashfree Payments by UPI, card, net banking or wallet, or by bank transfer for annual plans on request.",
           "GST is charged at the applicable rate. Give your GSTIN before payment so we can issue a B2B tax invoice; invoices cannot be re-issued with a GSTIN after the GST return for that month is filed.",
           "Invoices are emailed and are available under **Settings → Billing**."
         ]
@@ -616,7 +639,7 @@ export const POLICIES: PolicyDoc[] = [
       {
         "type": "ul",
         "items": [
-          "Plans renew automatically at the end of each cycle using the saved payment mandate (UPI AutoPay, e-mandate or card), at the price in force on renewal.",
+          "Plans renew automatically at the end of each cycle — every month on a monthly plan, every year on a yearly one — using the saved payment mandate (UPI AutoPay, e-mandate or card), at the price in force on renewal.",
           "We send a reminder at least 7 days before renewal, plus any pre-debit notice the RBI e-mandate rules require.",
           "You can turn off auto-renewal any time before the renewal date from **Settings → Subscription**."
         ]
@@ -1665,12 +1688,12 @@ export const POLICIES: PolicyDoc[] = [
           "**Days 1–30:** you can export all data (Excel, PDF, Tally-compatible formats where available) from **Settings → Data export**, or ask support for a full export.",
           "**Day 31:** data is scheduled for deletion. A final reminder email goes out 7 days before.",
           "**By day 60:** data is erased from live databases.",
-          "**By day 120:** data has aged out of all backups."
+          "**By day 120:** data has aged out of all backups, except the records named under *Records the law requires us to keep* below."
         ]
       },
       {
         "type": "p",
-        "text": "Data we must keep by law (our own invoices to you, logs) is kept separately with restricted access and deleted when the legal period ends."
+        "text": "**Records the law requires us to keep.** Indian GST law requires a business's tax records — its bills, credit notes, payments and accounts — to be kept for 72 months from the due date of the annual return for that year. Where that applies, those records, our own invoices to you, and the security logs we must retain are held separately from the live service with restricted access, are not used for anything else, and are deleted once the legal period ends. This is the one exception to the 60 and 120 day schedule above, and it is required of the business whose records they are."
       },
       {
         "type": "h2",

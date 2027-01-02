@@ -32,8 +32,15 @@ const PLAY_RE = /^https:\/\/play\.google\.com\/store\/apps\/details\?id=[A-Za-z0
 
 export async function appsInfo() {
   const [a] = await query('SELECT version, file_name, bytes, play_url, updated_at, (file IS NOT NULL) AS has_file FROM app_downloads WHERE platform = $1', ['android']);
-  const [b] = await query('SELECT version, file_name, bytes, updated_at, (file IS NOT NULL) AS has_file FROM app_downloads WHERE platform = $1', ['bridge']);
-  const [d] = await query('SELECT version, file_name, bytes, link_url, updated_at, (file IS NOT NULL) AS has_file FROM app_downloads WHERE platform = $1', ['driver']);
+  const [b] = await query('SELECT version, file_name, bytes, updated_at, sha256, (file IS NOT NULL) AS has_file FROM app_downloads WHERE platform = $1', ['bridge']);
+  const [d] = await query('SELECT version, file_name, bytes, link_url, updated_at, sha256, (file IS NOT NULL) AS has_file FROM app_downloads WHERE platform = $1', ['driver']);
+  /**
+   * A driver that is byte for byte our own service is not a driver. It was uploaded into the wrong slot once
+   * and shops were handed it for a fortnight, so it is checked on the way out as well as on the way in: the
+   * shop is sent to Mantra's page instead, which at least works.
+   */
+  const driverIsReallyTheBridge = !!d?.sha256 && !!b?.sha256 && d.sha256 === b.sha256;
+  const driverHasFile = !!d?.has_file && !driverIsReallyTheBridge;
   const photos = await query(
     `SELECT platform, version, bytes, updated_at FROM app_downloads
       WHERE platform = ANY($1) AND file IS NOT NULL ORDER BY platform`,
@@ -51,7 +58,7 @@ export async function appsInfo() {
      * Either a file we serve or a page to send the shop to, and null when neither has been set — in which case
      * the setup screen says to ask support rather than showing a button that goes nowhere.
      */
-    driver: d?.has_file
+    driver: driverHasFile
       ? { url: DRIVER_PATH, hosted: true, version: (d.version as string) || '', bytes: (d.bytes as number) || 0, fileName: (d.file_name as string) || '', updatedAt: d.updated_at }
       : d?.link_url ? { url: d.link_url as string, hosted: false, version: (d.version as string) || '', bytes: 0, fileName: '', updatedAt: d.updated_at } : null,
     /**
@@ -152,6 +159,19 @@ export async function setDriver(by: string | null, b: { fileBase64?: string; fil
   if (b.linkUrl && !/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(b.linkUrl)) {
     throw badRequest('Paste the full address of the driver page, starting https://');
   }
+  /**
+   * Our own fingerprint service is a perfectly valid Windows installer, so every check above passes when it is
+   * uploaded here by mistake — and that is exactly what happened: the driver slot served
+   * Corpus360-Fingerprint-Setup.exe under the name MFS100-Driver.exe, byte for byte. A shop downloading it
+   * installed our service a second time, never got the driver, and the scanner stayed dead. The two files are
+   * compared by their hash, which is the one thing a rename cannot disguise.
+   */
+  if (file) {
+    const [bridge] = await query('SELECT sha256 FROM app_downloads WHERE platform = $1', ['bridge']);
+    if (bridge?.sha256 && bridge.sha256 === crypto.createHash('sha256').update(file).digest('hex')) {
+      throw badRequest('That is our own fingerprint service, not the scanner driver. The driver comes from Mantra — upload their file, or paste the address of their download page.');
+    }
+  }
   const version = (b.version ?? '').trim();
   await query(`INSERT INTO app_downloads (platform, version, file_name, file, bytes, sha256, link_url, uploaded_by, updated_at)
       VALUES ('driver', $1, $2, $3, $4, $5, $6, $7, now())
@@ -169,6 +189,9 @@ export async function setDriver(by: string | null, b: { fileBase64?: string; fil
 export async function driverFile() {
   const [r] = await query('SELECT file, version, sha256, file_name FROM app_downloads WHERE platform = $1 AND file IS NOT NULL', ['driver']);
   if (!r) return null;
+  // The same check as appsInfo: the address must not hand out our service dressed as Mantra's driver.
+  const [bridge] = await query('SELECT sha256 FROM app_downloads WHERE platform = $1', ['bridge']);
+  if (bridge?.sha256 && bridge.sha256 === r.sha256) return null;
   // Whatever it was uploaded as: a zip must arrive named .zip or Windows will not open it.
   const zip = (r.file as Buffer)[0] === 0x50 && (r.file as Buffer)[1] === 0x4b;
   return { file: r.file as Buffer, version: r.version as string, sha256: r.sha256 as string, fileName: zip ? 'MFS100-Driver.zip' : 'MFS100-Driver.exe' };

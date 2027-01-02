@@ -91,6 +91,25 @@ export function OtpSignIn({ remember, onSignedIn, onUseEmail, channels }: { reme
         <button type="button" className="btn btn-ghost btn-sm" disabled={busy || wait > 0} onClick={() => void send(sentBy)}>{wait > 0 ? `Resend in ${wait}s` : 'Resend code'}</button>
         <a href="#" onClick={(e) => { e.preventDefault(); onUseEmail(); }}>Use email instead</a>
       </div>
+      {/*
+        The other channel, when there is one. Someone whose WhatsApp code never arrives — the number is not on
+        WhatsApp, the template was not approved for their language, the message is sitting undelivered — could
+        only press Resend, which sent it the same way again. There was no way across to SMS short of giving up
+        on the mobile sign-in altogether, so this is the first thing to offer when a code does not turn up.
+      */}
+      {sms && wa && (
+        <p className="small muted" style={{ margin: '2px 0 0' }}>
+          Code not arrived?{' '}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={busy || wait > 0}
+            onClick={() => void send(sentBy === 'whatsapp' ? 'sms' : 'whatsapp')}
+          >
+            {sentBy === 'whatsapp' ? 'Send it by SMS instead' : 'Send it on WhatsApp instead'}
+          </button>
+        </p>
+      )}
     </form>
   );
 }

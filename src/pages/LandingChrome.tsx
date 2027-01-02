@@ -5,6 +5,7 @@ import { openHelpDesk } from '@/components/PublicHelp';
 import { BrandMark } from '@/components/Logo';
 import '@/styles/landing.css';
 import '@/styles/site.css';
+import { openCookieSettings } from '@/components/CookieBanner';
 
 /** Corpus360 Lite: navy + emerald mark and name. */
 export function LxBrand({ dark = false }: { dark?: boolean }) {
@@ -17,7 +18,7 @@ export function LxBrand({ dark = false }: { dark?: boolean }) {
 }
 
 const MENU: Array<{ label: string; to: string; items: Array<[string, string, string]> }> = [
-  { label: 'Product', to: '/#platform', items: [['Smart billing', 'GST invoices, quotes, challans', '/#billing'], ['Point of sale', 'Fast counter checkout', '/#pos'], ['Biometric attendance', 'Thumb scanner and phone check-in', '/#attendance'], ['Analytics', 'Reports and dashboard', '/#analytics']] },
+  { label: 'Product', to: '/#features', items: [['Smart billing', 'GST invoices, quotes, challans', '/#billing'], ['Point of sale', 'Fast counter checkout', '/#pos'], ['Biometric attendance', 'Thumb scanner and phone check-in', '/#attendance'], ['Analytics', 'Reports and dashboard', '/#analytics']] },
   { label: 'Solutions', to: '/#how', items: [['Billing & payments', 'Invoices, UPI, reminders', '/#billing'], ['Inventory & purchases', 'Stock, godowns, reorder', '/#inventory'], ['Staff & attendance', 'Roles, punch in / out, hours', '/#employees']] },
   { label: 'Features', to: '/#features', items: [['All features', 'Every module in depth', '/#features'], ['Dashboard', 'Your business at a glance', '/#dashboard'], ['Security', 'How your data is protected', '/#security']] },
   { label: 'Industries', to: '/#industries', items: [['Retail', 'Shops of every kind', '/#industries'], ['Supermarkets', 'High-volume counters', '/#industries'], ['Restaurants', 'Quick billing', '/#industries'], ['Wholesale', 'Distribution and credit', '/#industries']] },
@@ -103,7 +104,7 @@ export function LxFooter() {
       </div>
       <div className="st-wrap st-foot-bottom">
         <span>© {year} Aleta Software Labs Private Limited. All rights reserved.</span>
-        <span className="st-foot-legal"><Link to="/privacy">Privacy Policy</Link><Link to="/terms">Terms of Service</Link><Link to="/policies/refund-and-cancellation-policy">Refund Policy</Link><Link to="/policies">All Policies</Link></span>
+        <span className="st-foot-legal"><Link to="/policies/privacy-policy">Privacy Policy</Link><Link to="/policies/terms-of-service">Terms of Service</Link><Link to="/policies/refund-and-cancellation-policy">Refund Policy</Link><Link to="/policies">All Policies</Link><button type="button" className="st-foot-legal-btn" onClick={openCookieSettings}>Cookie settings</button></span>
       </div>
       <div className="st-foot-endorse">Corpus360 Lite — An AIRCST group company</div>
     </footer>

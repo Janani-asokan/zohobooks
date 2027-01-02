@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Headset, X } from 'lucide-react';
 import type { LeadSource } from '../../shared/support';
@@ -31,11 +31,38 @@ export function PublicHelp({ signedIn }: { signedIn?: boolean }) {
     window.addEventListener(OPEN_EVENT, show);
     return () => window.removeEventListener(OPEN_EVENT, show);
   }, []);
+  const popRef = useRef<HTMLDivElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  /**
+   * A dialog has to take the keyboard with it. This one opened behind the page: Tab went on walking the page
+   * underneath, so someone navigating by keyboard, or hearing the page read, was never told it had appeared
+   * and could not reach the form inside it. Focus now moves in, stays in while it is open, and goes back to
+   * the button that opened it on close.
+   */
   useEffect(() => {
     if (!open) return;
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
+    openerRef.current = document.activeElement as HTMLElement | null;
+    const focusables = () => Array.from(
+      popRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])') ?? [],
+    ).filter((el) => el.offsetParent !== null);
+    const t = window.setTimeout(() => (focusables()[0] ?? popRef.current)?.focus(), 30);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setOpen(false); return; }
+      if (e.key !== 'Tab') return;
+      const els = focusables();
+      if (!els.length) return;
+      const first = els[0]!;
+      const last = els[els.length - 1]!;
+      const here = document.activeElement as HTMLElement | null;
+      if (e.shiftKey && (here === first || !popRef.current?.contains(here))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && here === last) { e.preventDefault(); first.focus(); }
+    };
+    window.addEventListener('keydown', key);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('keydown', key);
+      openerRef.current?.focus?.();
+    };
   }, [open]);
   if (!source) return null;
   // On the sign-in and sign-up forms a phone's bottom edge holds the submit button, so Help sits at the top there.
@@ -46,7 +73,7 @@ export function PublicHelp({ signedIn }: { signedIn?: boolean }) {
   return (
     <>
       {open && (
-        <div className={`ph-pop${top}`} role="dialog" aria-label="Talk to our team">
+        <div ref={popRef} className={`ph-pop${top}`} role="dialog" aria-modal="true" aria-label="Talk to our team" tabIndex={-1}>
           <button type="button" className="icon-btn ph-close" aria-label="Close" onClick={() => setOpen(false)}><X size={18} /></button>
           <Suspense fallback={<div className="ph-loading" aria-busy="true" />}><SalesPanel source={source} compact /></Suspense>
         </div>

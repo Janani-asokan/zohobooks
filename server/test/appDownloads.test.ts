@@ -33,7 +33,9 @@ describe('apps on the website', () => {
     const dl = await request(app).get('/downloads/CorpusLite.apk').buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (d: Buffer) => c.push(d)); res.on('end', () => cb(null, Buffer.concat(c))); });
     expect(dl.status).toBe(200);
     expect(dl.headers['content-type']).toMatch(/android\.package-archive/);
-    expect(dl.headers['content-disposition']).toMatch(/CorpusLite-1\.3\.2\.apk/);
+    // The build is still called CorpusLite; what the shopkeeper saves carries the product's name.
+    expect(dl.headers['content-disposition']).toMatch(/Corpus360-Lite-1\.3\.2\.apk/);
+    expect(dl.headers['content-disposition'], 'the old build name is still what gets saved').not.toMatch(/"CorpusLite-/);
     expect(Buffer.compare(dl.body as Buffer, fakeApk())).toBe(0);
   });
 

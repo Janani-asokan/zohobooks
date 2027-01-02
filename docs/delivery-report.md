@@ -3235,3 +3235,121 @@ the amount where it actually lands — on the invoice — rather than only at th
 across 156 files. Five breaks were tried and each watched to fail, including making the thousands rule greedy
 so that `2 x 500` joins up into 2500. A bill written `1 250.00`, `1'250`, `1.25E3` and `1,250/-` four ways now
 totals ₹1,250 every time; `(500)`, `(2)` and `500-` create nothing and are reported.
+
+## The outside bug report, 1 January 2027
+
+Twenty issues from an external review of the public site. Seventeen are fixed here. Of the other three, one
+cannot be fixed from the code at all and two are flagged below as decisions rather than defects.
+
+The honest summary first: **the two criticals were both real, and the more serious of them was the cookie
+consent, not the driver.** The site promised in writing — in its own published Cookie Policy — that analytics
+cookies are set only after the visitor agrees, that a banner offers the choice on the first visit, and that a
+"Cookie settings" link in the footer can change it later. None of the three existed. Google Analytics and Tag
+Manager loaded on the first paint of every visit. A company that publishes a privacy promise and then breaks it
+is in a worse position than one that never promised.
+
+### C2 — analytics loaded before anyone was asked
+
+`src/lib/consent.ts` now holds the answer, `analytics.ts` will not load a tag without it, and
+`src/components/CookieBanner.tsx` asks, offering exactly the three choices the policy names: accept all, reject
+everything non-essential, or choose by category. The banner is drawn for every page rather than only the three
+with a marketing footer, because analytics ran on every page. It is deliberately **not** a modal — a visitor who
+wants to read the page first should be able to, and trapping someone in a dialog to extract a yes is the pattern
+this is supposed to avoid. Rejecting is one click, the same as accepting. The footer's "Cookie settings" link
+reopens it, which is the other thing the policy promised.
+
+Refusing also **deletes the `_ga` cookies already on the device**. Visitors who came before this existed are
+carrying cookies they were never asked about, and leaving them in place while recording a "no" would be the same
+fault in a new coat. The sign-in cookie is never touched.
+
+Verified in a clean browser profile: the banner appears, no analytics request is made before an answer, Reject
+stops it and survives a reload, and the footer link reopens it with the categories. On localhost analytics is
+off by configuration, so the Accept path is verified by its unit test and again live after deploy.
+
+### C1 — the driver download served our own installer
+
+Confirmed exactly as reported: `/downloads/mfs100-driver` and `/downloads/Corpus360-Fingerprint-Setup.exe` were
+2,109,666 bytes with an identical ETag. Somebody uploaded our fingerprint service into the driver slot. Every
+check we had passed, because our installer *is* a valid Windows executable — which is all the upload was testing
+for.
+
+**I cannot fix the cause:** the real driver is Mantra's file and is not mine to obtain. What I can do is make
+the mistake impossible to repeat and stop the wrong file being served meanwhile, and both are done. The upload
+now compares the file's SHA-256 against the bridge installer's and refuses a match, whatever it is named — a
+rename cannot disguise a hash. And `appsInfo` and `driverFile` make the same comparison **on the way out**, so
+the wrong file already sitting in that slot is no longer handed to shops: they are sent to Mantra's download page
+instead, which at least works. Four tests, each watched to fail with the guard removed.
+
+**Still needs you:** upload the genuine Mantra driver in Super admin → Configuration → App downloads, then
+confirm the checksum differs and run both files on a test PC. Until then thumb attendance cannot be set up by a
+shop on its own.
+
+### H1–H6, the high-severity set
+
+- **H1, three different payment gateways.** `/privacy` said Razorpay, the privacy and billing policies said PayU,
+  and the content security policy allowed only Cashfree — which is the one actually integrated. All published
+  copy now says Cashfree Payments. The two remaining mentions of the old names are in the super admin's own
+  screens, labelling historic payment records, and are correct there.
+- **H2, two privacy policies and two sets of terms**, dated nine days apart and disagreeing. The set under
+  `/policies` is kept: it is the fuller, DPDP-shaped set the payment gateway requires. The short pages' own
+  material — what the phone app asks for, location, fingerprints — was moved into it **first**, then `/privacy`
+  and `/terms` were made redirects, so old bookmarks and emails still work. The footer and the sign-up line now
+  point at the canonical addresses. *This is a judgement call you can reverse in one line if you would rather
+  keep the short pages; the reviewed prose is still in `Legal.tsx`, unrouted.*
+- **H3, retention: 72 months against 120 days.** Both are now true of different things, which is what the law
+  requires. The 60/120-day erasure schedule stands for data we are free to delete; the retention policy now names
+  the exception explicitly — GST records kept 72 months from the due date of the annual return, held apart from
+  the live service with restricted access and deleted when the period ends. *This aligns the documents with the
+  statute they already cite; it is not a substitute for your adviser signing it off.*
+- **H4, accounting sold twice.** The pricing page listed "P&L and balance sheet" among what every plan includes,
+  while Full accounting — chart of accounts, journals, ledger, trial balance, balance sheet, cash flow — is a
+  ₹199 a month add-on. The pricing page was the one that was wrong, and now reads "GSTR-1, GSTR-3B and your
+  sales, stock and dues reports".
+- **H5, "Billing is annual" while the page sells ₹1,199 a month.** The billing policy now states both cycles and
+  says a yearly plan costs less per month. Its add-on examples were invented — extra users and SMS credits are
+  not sold — and are replaced with the add-ons that exist. The refund table covered only annual plans, so a
+  monthly customer had no stated refund terms at all; there is now a 48-hour first-payment row, and the "no
+  refund" line names both cycles.
+- **H6, location and fingerprints.** The privacy page said "the app does not read your ... location". The Android
+  manifest holds `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION`, and the attendance screen calls
+  `getPosition` on every check-in. It was simply false, and there was no mention of fingerprints anywhere
+  although templates are stored. Both privacy documents now say what is actually collected: where a check-in was
+  taken and how far that is from the shop, the field-sales tracking, and for fingerprints that a template is
+  stored rather than an image, encrypted under a key held outside the database, never shared, deleted on request,
+  and never taken without recorded consent. This one mattered beyond the website: an app store review reads that
+  page against the manifest.
+
+### The mediums and lows
+
+- **M1** A mistyped address returned **200 and the sign-in page**, so a shopkeeper following a stale link thought
+  they had been signed out. There is now a real 404 page, the server answers 404, and the page asks not to be
+  indexed.
+- **M2** Every page declared the home page as its canonical — an instruction to search engines to drop /pricing
+  and every policy page. Each page now names itself, in the HTML as served, which is what a crawler reads.
+- **M3** Titles and descriptions are now per page, in the same place.
+- **M4** Shifts, holidays and leave were marked ADD-ON on the home page while the attendance cost box said they
+  were free. The cost box was right: `CORE_FEATURES` contains `attendance`, so they come with every plan, and
+  there is no add-on that sells them. The module list was corrected.
+- **M5** "A photograph of the device goes here." — a note to ourselves, live on the home page.
+- **M6** The demo dialog did not take the keyboard. Focus now moves in, is trapped while it is open, `aria-modal`
+  is set, and focus returns to the button that opened it.
+- **L1** The Product menu pointed at `/#platform`; no element has that id. It points at `#features`, which exists.
+- **L2** The Monthly/Yearly buttons showed which was chosen only by colour. They carry `aria-pressed`.
+- **L3** Fifteen links were under 24px tall on a 375px screen, some as small as 16px. Now **none** are: standalone
+  controls get 44px, and links inside a sentence get the 24px of WCAG 2.5.8 without breaking the line they sit in.
+- **L4** The front page preloaded `/img/hero-480.webp` on every visit for a hero that no longer shows a photo —
+  wasted bandwidth on a phone and a console warning on every load. Removed. The 401 from `/api/auth/me` is the
+  browser logging a signed-out visitor's expected answer and is left alone.
+- **L5** The list headed "every module" omitted Microfinance and HR & people, both of which are sold. Added, and
+  a test now fails if a module is sold that the home page does not mention.
+- **L6** Downloads saved as `CorpusLite…`; they now save under the product's name. The build keeps its own name;
+  only what the browser saves changed.
+
+### What is now checked rather than trusted
+
+These were all one sentence in one file disagreeing with a fact kept in another, which is how they rotted
+unnoticed between releases. Five new checks in `src/siteCopy.test.ts` fail if any of them comes back: a gateway
+we do not use named in published copy, a core feature marked as an add-on, an add-on's reports sold inside every
+plan, a module sold but missing from the "every module" list, or placeholder copy shipped. Plus
+`src/lib/consent.test.ts` (8), `server/test/pageMeta.test.ts` (13) and `server/test/driverNotBridge.test.ts` (4).
+Every one of them was run against a deliberately broken version first and watched to fail.
