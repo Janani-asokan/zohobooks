@@ -11,6 +11,7 @@
 import { one, query, type Db } from '../db';
 import { badRequest, HttpError } from '../http';
 import { trackedFetch } from './outbound';
+import { recordSend } from './deliveryReceipts';
 
 export interface SmsSettings {
   authKey: string; templateId: string; enabled: boolean; dailyPerShop: number;
@@ -78,7 +79,10 @@ export async function sendBillSms(b: BillSms, s?: SmsSettings, opts: { test?: bo
     const why = body?.message || `HTTP ${res.status}`;
     throw smsFailed(res.status === 401 || /auth/i.test(why) ? 502 : 400, why, !!opts.test, 'The SMS couldn’t be sent right now. Check the number, or try again in a few minutes.');
   }
-  return { requestId: body?.message ?? '', to };
+  const requestId = body?.message ?? '';
+  // MSG91 has accepted it; whether it arrives is what the delivery report will say, if one comes.
+  await recordSend({ channel: 'sms', feature: opts.test ? 'sms_test' : 'sms_invoice', providerRef: requestId, mobile: to });
+  return { requestId, to };
 }
 
 /** How many bill SMS this shop sent today (India time): the ones MSG91 accepted (each leaves an audit entry). */
@@ -100,7 +104,9 @@ export async function sendLoginOtp(mobile10: string, set: { authKey: string; tem
   });
   const body = await res.json().catch(() => null) as Msg91Reply;
   if (!res.ok || body?.type !== 'success') throw smsFailed(502, body?.message || `HTTP ${res.status}`, feature === 'otp_test', 'We couldn’t send the code right now. Try again in a minute, or sign in another way.');
-  return body.request_id ?? '';
+  const requestId = body.request_id ?? '';
+  await recordSend({ channel: 'sms', feature, providerRef: requestId, mobile: `91${mobile10}` });
+  return requestId;
 }
 
 /** True when the code is right. A wrong, expired or already-used code is false; an MSG91 outage throws. */
@@ -203,4 +209,5 @@ export async function sendAttendanceSms(to10: string, p: Punch, t: AttendanceSms
   const body = await res.json().catch(() => null) as { type?: string; message?: string } | null;
   if (res.status >= 500) throw new SmsRetryable(body?.message || `HTTP ${res.status}`);
   if (!res.ok || body?.type === 'error') throw smsFailed(502, body?.message || `HTTP ${res.status}`, feature === 'sms_attendance_test', 'The attendance SMS couldn’t be sent.');
+  await recordSend({ channel: 'sms', feature, providerRef: body?.message ?? '', mobile: `91${to10}` });
 }

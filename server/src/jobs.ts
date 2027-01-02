@@ -2,6 +2,7 @@ import { pruneIdempotencyKeys } from './idempotency';
 import { runLeadReminders } from './services/salesLeads';
 import { runAccountDeletions } from './services/accountDeletion';
 import { pruneOutboundLogs } from './services/outbound';
+import { trimReceipts } from './services/deliveryReceipts';
 import { config } from './config';
 import { query, withTenant } from './db';
 import { sendMail } from './mailer';
@@ -193,6 +194,8 @@ export function startJobs() {
     safe('account-deletions', runAccountDeletions)();
     // Email and API-call logs older than their keep periods (EMAIL_LOG_DAYS, API_LOG_DAYS).
     safe('outbound-logs', pruneOutboundLogs)();
+    // Delivery receipts older than RECEIPT_LOG_DAYS. Kept for less time than the API log: these rows hold numbers.
+    safe('delivery-receipts', trimReceipts)();
     safe('idempotency-keys', pruneIdempotencyKeys)();
     safe('sessions', () => query("DELETE FROM sessions WHERE expires_at < now(); DELETE FROM password_resets WHERE expires_at < now() - interval '7 days'; DELETE FROM signup_verifications WHERE expires_at < now() - interval '1 day' OR verified_at < now() - interval '1 day'"))();
   };

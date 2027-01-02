@@ -3412,3 +3412,50 @@ the system can currently tell you a code was accepted but never arrived.
    the widget's channel order at all.
 
 If you tell me what the API-call log says, I can take it from there.
+
+## Delivery receipts: knowing whether a text arrived
+
+The gap the bug-report work ended on was this: MSG91 answering `success` means it *accepted* a message, not that
+anyone received it. A template not approved for the recipient's language, a number that is not on WhatsApp and a
+handset switched off for a fortnight all looked identical from our side, so "the code never came" could not be
+answered with anything but a shrug. Super admin → Logs already promised to answer "did the customer get the
+code?" in its own description. It could not.
+
+**Every text is now recorded when it goes out**, on both channels and for every purpose — sign-in codes on SMS
+and on WhatsApp, bill messages, attendance alerts, payment confirmations. Each row starts at *accepted*. A
+delivery report from MSG91 moves it to *delivered*, *read* or *failed*. The rows that never move are the whole
+point: **Super admin → Logs → Texts sent**, filter "Never confirmed".
+
+### What MSG91 does not tell anybody
+
+MSG91 publishes its send APIs and its pull-style log APIs. It publishes **nothing** about the delivery-report
+callback — not the payload, not the field names, not a signature scheme. Its documentation page for delivery
+reports answers 404. So two decisions were made deliberately rather than guessed at:
+
+- **The reader does not trust a field name.** It looks for the reference under `requestId`, `request_id`,
+  `reqId`, `messageId`, `msgId` and `id`, the number under seven more, the status under six, and it searches
+  nested objects, because some providers wrap the report in `data` or `report`. JSON, form posts, a form field
+  that itself contains JSON, and a batch of reports in one request are all read.
+- **Anything it cannot read is kept, counted and shown.** An unrecognised status becomes *unknown*, never
+  *delivered*; an unreadable report is stored whole and appears in the log as "a report matching nothing we
+  sent". Guessing a field name and silently dropping every report would have been worse than building nothing,
+  because it would have looked like it worked.
+
+**Authentication is a secret in the URL**, which is what is left when a provider signs nothing. Meta's webhook
+verifies an HMAC and Cashfree's verifies its own signature; MSG91 offers neither. Set `MSG91_WEBHOOK_TOKEN` to a
+long random string and the callback lives at `/api/webhooks/msg91/<that string>`. The token is compared in
+constant time and never logged. Until it is set the route answers 404, sends are still recorded, and the screen
+says plainly that nothing can be confirmed — so a column of "accepted, not confirmed" reads as the configuration
+gap it is, rather than as a delivery disaster.
+
+A repeated "accepted" from the provider is explicitly **not** confirmation, and a late one cannot undo a delivery
+already recorded. Both are tested, because either would put the original fault back in a new coat.
+
+### What still needs doing, and by whom
+
+Setting `MSG91_WEBHOOK_TOKEN` on the droplet and pasting the URL into the MSG91 console is yours — I have no
+access to either. **I have not seen a real MSG91 delivery report**, because none can arrive until that is done.
+The reader is built to survive a payload I have not seen and to keep what it does not understand; the first real
+report will show in the log, and if its shape defeats the reader it will show up as "reported, not understood"
+with the raw payload stored, which is the evidence for a one-line fix. That is the honest state of it: the
+plumbing is tested, the provider's end is not, and no test here was run against MSG91 itself.

@@ -35,6 +35,9 @@ const NO_RLS = new Set(['users', 'user_shops', 'public_links', 'role_permissions
   'shop_features', // platform billing, read on every request before the shop context is set
   'ai_usage', 'ai_topups', // platform billing of AI credits, written outside the shop transaction
   'email_log', 'api_calls', // platform logs of outgoing emails and API calls, read by the super admin across shops
+  // What became of each text we sent. A sign-in code goes out *before* anybody is signed in, so there is no shop
+  // to scope the row to, and MSG91's delivery report arrives later with no session at all. Read across shops.
+  'message_sends',
   'wa_conversations', // WhatsApp support inbox: a message arrives before its shop is known
   'gstin_lookups', // public GST register data cached for every shop (Validate next to a GST number)
   'attendance_kiosks', // the shop's attendance tablet: found by its kiosk key before the shop is known (like public_links)

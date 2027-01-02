@@ -21,6 +21,7 @@
  */
 import { query } from '../db';
 import { HttpError } from '../http';
+import { recordSend } from './deliveryReceipts';
 import { trackedFetch } from './outbound';
 
 const WA_BASE = 'https://control.msg91.com/api/v5/whatsapp';
@@ -227,7 +228,7 @@ export async function sendWaTemplate(to: string, name: string, lang: string, val
   const sender = from || (await waSettings()).integratedNumber;
   if (!sender) throw new HttpError(501, 'No WhatsApp sender number is chosen.', 'not_configured');
   const components = Object.fromEntries(values.map((value, i) => [`body_${i + 1}`, { type: 'text', value }]));
-  return msg91Json(feature, `${WA_BASE}/whatsapp-outbound-message/bulk`, {
+  const out = await msg91Json(feature, `${WA_BASE}/whatsapp-outbound-message/bulk`, {
     method: 'POST',
     body: JSON.stringify({
       integrated_number: sender,
@@ -241,7 +242,18 @@ export async function sendWaTemplate(to: string, name: string, lang: string, val
         },
       },
     }),
-  }, key);
+  }, key) as Record<string, any>;
+  /*
+   * MSG91 has accepted it. Whether WhatsApp delivered it is a separate question, and one we could not answer at
+   * all until the delivery-report callback existed. The reference is whatever MSG91 hands back to match on.
+   */
+  await recordSend({
+    channel: 'whatsapp',
+    feature,
+    providerRef: String(out?.data?.requestId ?? out?.requestId ?? out?.message ?? ''),
+    mobile: to,
+  });
+  return out;
 }
 
 /**
@@ -297,6 +309,7 @@ export async function widgetSendOtp(identifier: string, widgetId?: string): Prom
   // `said` is MSG91's own wording. Whether the code reaches the phone is decided inside MSG91 — by the widget's
   // channels and the templates behind them — and nothing in the reply says so, which is why the test shows this
   // text and the reqId: those are what MSG91's own support needs to trace a code that never arrived.
+  await recordSend({ channel: 'whatsapp', feature: 'otp_widget_send', providerRef: reqId, mobile: identifier });
   return { reqId, said: typeof body.message === 'string' ? body.message : '' };
 }
 

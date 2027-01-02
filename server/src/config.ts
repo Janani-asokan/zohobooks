@@ -94,6 +94,13 @@ export const config = {
     template: env.WHATSAPP_TEMPLATE ?? '', templateLang: env.WHATSAPP_TEMPLATE_LANG ?? 'en', version: env.WHATSAPP_API_VERSION ?? 'v21.0',
   } : null,
   /**
+   * MSG91's delivery reports, which say whether a sign-in code or bill message actually arrived. MSG91 publishes
+   * no signature scheme for this callback, so the secret is the URL itself: put a long random string here (e.g.
+   * `openssl rand -hex 24`) and give MSG91 the matching URL. Empty means the route answers 404 and nothing is
+   * confirmed -- sends are still recorded as accepted, which is what we knew before.
+   */
+  msg91WebhookToken: env.MSG91_WEBHOOK_TOKEN ?? '',
+  /**
    * GSTIN lookup (Validate next to a GST number fills in the legal name and address). Any provider that returns the
    * GST portal's taxpayer record (lgnm, tradeNam, sts, pradr …) works. GSTIN_LOOKUP_URL holds {gstin} and, if the
    * key goes in the address, {key}; otherwise the key is sent in the header GSTIN_LOOKUP_KEY_HEADER (default x-api-key).

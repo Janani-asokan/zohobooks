@@ -31,6 +31,7 @@ const NO_POLICY_ON_PURPOSE: Record<string, string> = {
   wa_conversations: 'written by the WhatsApp callback, which has no session',
   email_log: 'platform-wide delivery log, read across shops in the console',
   api_calls: 'platform-wide call log, the same',
+  message_sends: 'what became of each text sent: a sign-in code goes out before anyone is signed in, and the delivery report arrives with no session',
   ai_usage: 'platform-wide AI usage, the same',
   ai_topups: 'platform-wide AI top-up requests, the same',
 };

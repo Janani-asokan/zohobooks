@@ -47,6 +47,7 @@ import { aiContext } from './services/aiUsage';
 import { outboundStore } from './services/outbound';
 import { whatsappWebhookRouter } from './routes/whatsappWebhook';
 import { cashfreeWebhookRouter } from './routes/cashfreeWebhook';
+import { msg91WebhookRouter } from './routes/msg91Webhook';
 import { isKnownPage, withPageMeta } from './services/pageMeta';
 
 /** Lets the email and API-call logs record which shop and person a request was for. */
@@ -117,6 +118,12 @@ export function createApp() {
   app.use('/api/webhooks/whatsapp', whatsappWebhookRouter);
   // Cashfree's payment webhook, for the same reason: it signs the raw body.
   app.use('/api/webhooks/cashfree', cashfreeWebhookRouter);
+  /*
+   * MSG91's delivery reports, before the JSON parser for the same reason -- it reads the raw body, because MSG91
+   * may send JSON or a form post and a wrong content-type must not lose the report. It has no signature to check;
+   * a secret token in the URL is what MSG91 offers.
+   */
+  app.use('/api/webhooks/msg91', msg91WebhookRouter);
   // Uploads (files sent as base64) get a larger body limit than everything else.
   const smallJson = express.json({ limit: '3mb' });
   const uploadJson = express.json({ limit: '15mb' });

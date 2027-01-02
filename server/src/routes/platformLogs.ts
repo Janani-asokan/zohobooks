@@ -8,6 +8,8 @@ import { query } from '../db';
 import { h, notFound, parse } from '../http';
 import { mailStatus } from '../mailer';
 import { LOG_DAYS } from '../services/outbound';
+import { RECEIPT_DAYS, receiptSummary } from '../services/deliveryReceipts';
+import { config } from '../config';
 import { toCsv } from '../../../shared/csv';
 import { featureLabel, INTEGRATIONS } from '../../../shared/integrations';
 
@@ -17,6 +19,8 @@ const PAGE = 50;
 const filters = z.object({
   q: z.string().trim().max(200).optional(),
   status: z.enum(['sent', 'failed', 'not_sent', 'problems']).optional(),
+  delivery: z.enum(['accepted', 'delivered', 'read', 'failed', 'unknown', 'unconfirmed']).optional(),
+  channel: z.enum(['sms', 'whatsapp']).optional(),
   kind: z.string().max(60).optional(),
   service: z.string().max(40).optional(),
   feature: z.string().max(60).optional(),
@@ -99,6 +103,77 @@ platformLogsRouter.get('/api-calls', h(async (req, res) => {
   if (csv) return sendCsv(res, 'api-calls', out, API_COLS);
   const [{ total }] = await query(`SELECT count(*)::int AS total FROM api_calls a LEFT JOIN shops s ON s.id = a.shop_id ${w.sql}`, w.params);
   res.json({ rows: out, total, page: f.page, pageSize: PAGE, keepDays: LOG_DAYS.api });
+}));
+
+const MESSAGE_COLS = [
+  { key: 'sentAt', label: 'Sent (UTC)' }, { key: 'channel', label: 'Channel' }, { key: 'featureLabel', label: 'Purpose' },
+  { key: 'mobile', label: 'To' }, { key: 'statusLabel', label: 'What happened' }, { key: 'statusDetail', label: 'Provider said' },
+  { key: 'reportedAt', label: 'Confirmed (UTC)' }, { key: 'shop', label: 'Shop' }, { key: 'ref', label: 'Reference' },
+];
+
+/** Plain words for what became of a message, rather than the status key. */
+const BECAME: Record<string, string> = {
+  accepted: 'Accepted, not confirmed',
+  delivered: 'Delivered',
+  read: 'Read',
+  failed: 'Failed',
+  unknown: 'Reported, not understood',
+};
+
+/**
+ * Texts we sent and what became of them. The filter that matters is `unconfirmed`: MSG91 took the message and has
+ * never mentioned it since. That is the case that used to be invisible, and the reason this log exists at all.
+ */
+platformLogsRouter.get('/messages', h(async (req, res) => {
+  const f = parse(filters, req.query);
+  const w: string[] = [];
+  const p: unknown[] = [];
+  const add = (sql: string, v: unknown) => { p.push(v); w.push(sql.replace('?', `$${p.length}`)); };
+  if (f.shopId) add('m.shop_id = ?', f.shopId);
+  if (f.from) add('m.sent_at >= (?::date)::timestamptz', f.from);
+  if (f.to) add('m.sent_at < (?::date + 1)::timestamptz', f.to);
+  if (f.channel) add('m.channel = ?', f.channel);
+  if (f.feature) add('m.feature = ?', f.feature);
+  if (f.delivery === 'unconfirmed') w.push("m.reported_at IS NULL AND m.feature <> 'unmatched_report'");
+  else if (f.delivery) add('m.status = ?', f.delivery);
+  if (f.q) {
+    p.push(`%${f.q.toLowerCase()}%`);
+    const n = p.length;
+    w.push(`(m.mobile LIKE $${n} OR lower(m.provider_ref) LIKE $${n} OR lower(m.status_detail) LIKE $${n} OR lower(s.name) LIKE $${n})`);
+  }
+  const sql = w.length ? `WHERE ${w.join(' AND ')}` : '';
+  const csv = f.format === 'csv';
+
+  const rows = await query(`SELECT m.*, s.name AS shop_name FROM message_sends m LEFT JOIN shops s ON s.id = m.shop_id ${sql}
+    ORDER BY m.sent_at DESC, m.id DESC LIMIT ${csv ? 50_000 : PAGE} OFFSET ${csv ? 0 : (f.page - 1) * PAGE}`, p);
+  const out = rows.map((r) => ({
+    id: String(r.id),
+    sentAt: new Date(r.sent_at).toISOString(),
+    channel: r.channel,
+    feature: r.feature,
+    featureLabel: r.feature === 'unmatched_report' ? 'A report matching nothing we sent' : featureLabel(r.feature),
+    mobile: r.mobile,
+    status: r.status,
+    statusLabel: BECAME[r.status as string] ?? r.status,
+    statusDetail: r.status_detail,
+    reportedAt: r.reported_at ? new Date(r.reported_at).toISOString() : '',
+    shopId: r.shop_id,
+    shop: r.shop_name ?? '',
+    ref: r.provider_ref,
+  }));
+  if (csv) return sendCsv(res, 'messages', out, MESSAGE_COLS);
+  const [{ total }] = await query(`SELECT count(*)::int AS total FROM message_sends m LEFT JOIN shops s ON s.id = m.shop_id ${sql}`, p);
+  res.json({
+    rows: out,
+    total,
+    page: f.page,
+    pageSize: PAGE,
+    keepDays: RECEIPT_DAYS,
+    summary: await receiptSummary(7),
+    // Without the callback configured nothing can ever be confirmed, and the screen must say so rather than
+    // leaving a wall of "accepted, not confirmed" looking like a delivery problem.
+    reportsConfigured: !!config.msg91WebhookToken,
+  });
 }));
 
 platformLogsRouter.get('/emails/:id', h(async (req, res) => {
