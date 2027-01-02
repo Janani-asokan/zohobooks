@@ -523,8 +523,12 @@
   .st-3d .st-feature-mock, .st-3d .st-feature.flip .st-feature-mock { transform: none; transition: none; }
 }
 
-/* The cookie banner. Fixed to the bottom, above everything, and never blocking the page behind it. */
-.ck-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9000; background: #0f172a; color: #e2e8f0;
+/*
+ * The cookie banner. Fixed to the bottom, above the page but BELOW every dialog: at a higher z-index it
+ * painted over the welcome dialog's own button, so a shop signing in for the first time could not get past it.
+ * A modal owns the screen while it is up; the banner waits its turn.
+ */
+.ck-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; background: #0f172a; color: #e2e8f0;
   border-top: 1px solid rgba(255,255,255,.14); box-shadow: 0 -10px 30px rgba(0,0,0,.28); }
 .ck-inner { max-width: 1180px; margin: 0 auto; padding: 14px 20px; display: flex; gap: 20px;
   align-items: center; justify-content: space-between; flex-wrap: wrap; }
@@ -575,3 +579,9 @@
  */
 .st-copy a, .bk-note a, .st-sub a, .st-head p a { padding-block: 4px; }
 @media (pointer: coarse) { .st-copy a, .bk-note a, .st-sub a, .st-head p a { padding-block: 6px; } }
+/*
+ * Room for the cookie banner. It is fixed to the bottom of the window, so without this it covers whatever is
+ * there — on the sign-in page that was the Sign in button, which no amount of scrolling would reveal. The
+ * variable is set to the banner's real height while it is shown and removed when it is not.
+ */
+body { padding-bottom: var(--ck-bar-h, 0); }

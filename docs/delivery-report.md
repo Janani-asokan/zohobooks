@@ -3353,3 +3353,19 @@ we do not use named in published copy, a core feature marked as an add-on, an ad
 plan, a module sold but missing from the "every module" list, or placeholder copy shipped. Plus
 `src/lib/consent.test.ts` (8), `server/test/pageMeta.test.ts` (13) and `server/test/driverNotBridge.test.ts` (4).
 Every one of them was run against a deliberately broken version first and watched to fail.
+
+#### Where the banner is allowed to appear
+
+The first version of the banner was fixed to the bottom at a very high z-index, and CI caught what that meant:
+it painted **over the welcome dialog's own button**, so a shop signing in for the first time could not dismiss
+the dialog, and over the sticky action bars inside the app — "Issue & record payment", the POS total. Eight of
+the eleven end-to-end journeys failed. That was not a test problem; it was the banner taking a strip of screen
+that belonged to something else.
+
+Three things changed. It sits below every dialog now, so a modal owns the screen while it is up. It reserves
+exactly its own height at the foot of the page, measured as it is drawn, so nothing is hidden behind it. And it
+is not shown inside the signed-in app at all: every route into the app passes through a public page where the
+question is asked, and where it has not been answered the answer counts as no — so nothing is set, and nothing
+is lost by not asking again over someone's till.
+
+All eleven journeys pass, and the deep sweep of 51 shop screens and 7 console screens reports no problems.
